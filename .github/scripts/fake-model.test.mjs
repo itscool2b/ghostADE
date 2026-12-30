@@ -155,6 +155,8 @@ test("a prompt can script its own calls, one after the other", () => {
   });
   assert.equal(shell(["propose", "it's a plan"]).args.command, "propose 'it'\\''s a plan'");
   assert.equal(shell(["ask", "<form></form>"]).name, "ask");
+  // With an object it is called as it stands, also where there is no such tool.
+  assert.deepEqual(shell(["edit", { path: "a.txt" }]), { name: "edit", args: { path: "a.txt" } });
   const cut = user(`A title for: ${textOf(prompt.content).slice(0, 60)}…`);
   assert.equal(decide({ messages: [cut], tools }).rule, "default");
 });

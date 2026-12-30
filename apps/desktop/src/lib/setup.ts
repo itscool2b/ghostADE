@@ -119,7 +119,10 @@ export const DEFAULT_GENERAL: GeneralPreferences = {
   default_agent: null,
   default_model: null,
   default_effort: null,
+  default_speed: null,
   default_autonomy: "full_auto",
+  default_autonomy_chosen: false,
+  loose_chats_folder: null,
   automatic_checkpoints: false,
   auto_archive_days: 10,
   auto_delete_days: 0,
@@ -140,6 +143,7 @@ export const DEFAULT_GENERAL: GeneralPreferences = {
   automatic_updates: true,
   coordinated_projects: false,
   continue_on_another_account: false,
+  wait_for_limit_reset: false,
   factory: DEFAULT_FACTORY,
   speech_voice: null,
 };

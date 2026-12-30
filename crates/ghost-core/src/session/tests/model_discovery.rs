@@ -120,6 +120,13 @@ async fn codex_reads_all_pages_or_none_and_never_starts_a_thread() {
                 &agent,
                 json!({"id":config["id"],"result":{"config":{"model":"first"}}}),
             );
+            // Whether it can plan, which is the same in every chat.
+            let modes = query(&mut agent).await;
+            assert_eq!(modes["method"], "collaborationMode/list");
+            reply(
+                &agent,
+                json!({"id":modes["id"],"result":{"data":[{"mode":"plan"},{"mode":"default"}]}}),
+            );
         }
         assert!(agent.from_client.recv().await.is_none());
         read.await.unwrap();
@@ -134,6 +141,7 @@ async fn codex_reads_all_pages_or_none_and_never_starts_a_thread() {
             let shared = rig.manager.shared();
             let catalog = shared.catalogs.get("codex").expect("a catalog");
             assert_eq!(catalog.default_model(), Some("first"));
+            assert!(catalog.control(ghost_drivers::controls::WORKFLOW).is_some());
             assert_eq!(
                 rig.manager.reported_thinking("codex", None)[1].value,
                 "high"

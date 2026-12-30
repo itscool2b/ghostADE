@@ -14,11 +14,14 @@ use std::{collections::BTreeMap, path::PathBuf, sync::Arc, time::Duration};
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 
+pub(crate) mod asker;
 mod elicitation;
 mod failures;
 mod identity;
 mod results;
 mod rewind;
+mod steer;
+mod speed;
 
 struct Quiet(Arc<FakeSpawner>);
 impl AgentSpawner for Quiet {
@@ -26,7 +29,7 @@ impl AgentSpawner for Quiet {
         self.0.spawn(spec, ProtocolLog::disabled())
     }
 }
-pub(super) fn setup() -> SessionSetup {
+pub(crate) fn setup() -> SessionSetup {
     SessionSetup {
         mcp_servers: Vec::new(),
         attachment_dir: None,
@@ -66,6 +69,7 @@ pub(super) fn setup() -> SessionSetup {
 pub(super) struct Harness {
     pub(super) tx: mpsc::UnboundedSender<DriverCommand>,
     pub(super) events: EventReceiver,
+    pub(super) spawner: Arc<FakeSpawner>,
     pub(super) end: FakeAgentEnd,
     pub(super) run: tokio::task::JoinHandle<DriverExit>,
 }
@@ -80,7 +84,7 @@ impl Harness {
         let run = tokio::spawn(Box::new(ClaudeDriver::new()).run(DriverContext {
             commands,
             events,
-            spawner: Arc::new(Quiet(spawner)),
+            spawner: Arc::new(Quiet(Arc::clone(&spawner))),
             setup,
         }));
         let end = timeout(Duration::from_secs(2), ends.recv())
@@ -90,6 +94,7 @@ impl Harness {
         Self {
             tx,
             events: rx,
+            spawner,
             end,
             run,
         }
@@ -192,6 +197,7 @@ impl Harness {
                 parts: vec![PromptPart::Text {
                     text: "hello".into(),
                 }],
+                speed: Default::default(),
             })
             .expect("command");
     }
@@ -260,6 +266,7 @@ async fn fork_uses_a_new_id_and_explicit_resume_at_and_checkpointing_options() {
             fork: true,
             resume_at: Some(message.into()),
             file_checkpointing: true,
+            ..Default::default()
         };
         let mut h = Harness::start_with(settings.clone()).await;
         h.ready().await;

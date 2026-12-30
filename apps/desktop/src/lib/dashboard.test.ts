@@ -60,6 +60,30 @@ describe("the Dashboard's lanes", () => {
     expect(holdsAgent(chat("d"), "finished")).toBe(false);
   });
 
+  it("keeps a chat that goes on after its usage limit with those at work, however long it waits", () => {
+    const at = NOW + 4 * FINISHED_WINDOW_MS;
+    const old = NOW - 2 * FINISHED_WINDOW_MS;
+    for (const status of ["ready", "stopped", "failed"] as const) {
+      const later = chat("a", { status, goes_on_at: at, updated_at: old });
+      expect(laneOf(later, NOW, undefined, () => true)).toBe("working");
+      expect(stateLine(later)).toMatch(/^Goes on /u);
+      // Stop calls it off: its card offers that rather than Clear.
+      expect(holdsAgent(later, "working")).toBe(true);
+    }
+    expect(laneOf(chat("b", { goes_on_at: at, needs_attention: true }), NOW)).toBe("attention");
+    // It is not counted as working.
+    const board = boardOf(
+      [
+        chat("a", { goes_on_at: at }),
+        chat("b", { goes_on_at: at }),
+        chat("c", { status: "running" }),
+      ],
+      NOW,
+    );
+    expect(boardSummary(board)).toBe("1 working, 2 go on later.");
+    expect(boardSummary(boardOf([chat("a", { goes_on_at: at })], NOW))).toBe("1 goes on later.");
+  });
+
   it("hides a cleared card until its chat changes", () => {
     const quiet = chat("a");
     const failed = chat("b", { status: "failed" });

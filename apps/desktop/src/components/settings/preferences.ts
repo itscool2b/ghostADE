@@ -54,6 +54,7 @@ export function withAction(preferences: SetupPreferences, action: SetupAction): 
               default_agent: action.agent_id,
               default_model: null,
               default_effort: null,
+              default_speed: null,
             },
           };
     case "default_model":
@@ -62,13 +63,21 @@ export function withAction(preferences: SetupPreferences, action: SetupAction): 
         general: {
           ...general,
           default_model: action.model,
+          default_speed: general.default_model === action.model ? general.default_speed : null,
           default_effort: general.default_model === action.model ? general.default_effort : null,
         },
       };
+    case "default_speed":
+      return { ...preferences, general: { ...general, default_speed: action.speed } };
     case "default_effort":
       return { ...preferences, general: { ...general, default_effort: action.effort } };
     case "default_autonomy":
-      return { ...preferences, general: { ...general, default_autonomy: action.value } };
+      return {
+        ...preferences,
+        general: { ...general, default_autonomy: action.value, default_autonomy_chosen: true },
+      };
+    case "loose_chats_folder":
+      return { ...preferences, general: { ...general, loose_chats_folder: action.folder } };
     case "auto_archive_days":
       return { ...preferences, general: { ...general, auto_archive_days: action.days } };
     case "auto_delete_days":
@@ -110,10 +119,14 @@ export function withAction(preferences: SetupPreferences, action: SetupAction): 
       return { ...preferences, general: { ...general, automatic_updates: action.enabled } };
     case "coordinated_projects":
       return { ...preferences, general: { ...general, coordinated_projects: action.enabled } };
-    case "continue_on_another_account":
+    case "after_limit":
       return {
         ...preferences,
-        general: { ...general, continue_on_another_account: action.enabled },
+        general: {
+          ...general,
+          continue_on_another_account: action.another_account,
+          wait_for_limit_reset: action.wait,
+        },
       };
     case "factory_mode":
       return {

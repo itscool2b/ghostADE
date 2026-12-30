@@ -5,7 +5,7 @@ import { agentLineup } from "../../lib/chat/agentLineup";
 import { agentChoice, NewChatDraft } from "../../lib/chat/appStore";
 import { type ChatState, ChatStore } from "../../lib/chat/chatStore";
 import { createdChatOpens } from "../../lib/chat/newChatContext";
-import { queueWaitView } from "../../lib/chat/queueWait";
+import { type QueueWaitContext, queueWaitView } from "../../lib/chat/queueWait";
 import {
   attachResult,
   chatSummary,
@@ -995,23 +995,24 @@ describe("the queue and the composer's stop button", () => {
           liveFirst={liveFirst}
           steerable={steerable}
           disabled={false}
-          agentName="Claude Code"
+          agentName="Grok Build"
           onSend={noop}
           onSteer={noop}
         />,
       );
-    // Claude Code and Pi during a turn: calm words where Steer would be, Queue as the action.
-    const claude = controls("running", false);
-    expect(claude).toContain('data-testid="composer-after-turn"');
-    expect(claude).toContain(">After this turn</span>");
-    expect(claude).not.toContain("composer-steer");
-    expect(buttons(claude)).toEqual([{ label: "Queue message", disabled: false }]);
-    expect(claude).toMatch(/aria-describedby="[^"]+"/);
-    expect(claude).toContain("Queue for Claude Code after this turn (Enter)");
-    // Codex steers: Steer in words beside the Queue disc, and no after-turn note.
-    const codex = controls("running", true);
-    expect(buttons(codex).map((b) => b.label)).toEqual(["Steer", "Queue message"]);
-    expect(codex).not.toContain("After this turn");
+    // An ACP agent during a turn: calm words where Steer would be, Queue as the action.
+    const grok = controls("running", false);
+    expect(grok).toContain('data-testid="composer-after-turn"');
+    expect(grok).toContain(">After this turn</span>");
+    expect(grok).not.toContain("composer-steer");
+    expect(buttons(grok)).toEqual([{ label: "Queue message", disabled: false }]);
+    expect(grok).toMatch(/aria-describedby="[^"]+"/);
+    expect(grok).toContain("Queue for Grok Build after this turn (Enter)");
+    // Claude Code, Codex and Pi steer: Steer in words beside the Queue disc, no after-turn note.
+    const steers = controls("running", true);
+    expect(buttons(steers).map((b) => b.label)).toEqual(["Steer", "Queue message"]);
+    expect(steers).toContain("Send this message into the running turn. Nothing stops.");
+    expect(steers).not.toContain("After this turn");
     expect(buttons(controls("running", true, true)).map((b) => b.label)).toEqual([
       "Queue",
       "Steer coordinator",
@@ -1021,12 +1022,34 @@ describe("the queue and the composer's stop button", () => {
     expect(buttons(controls("ready", false))).toEqual([{ label: "Send message", disabled: false }]);
   });
 
+  it("calls the other way to a coordinator that cannot steer by what it does", () => {
+    const html = renderToStaticMarkup(
+      <SendControls
+        status="running"
+        steerable={false}
+        disabled={false}
+        agentName="Grok Build"
+        onRedirect={noop}
+        onSend={noop}
+        onSteer={noop}
+      />,
+    );
+    expect(buttons(html).map((b) => b.label)).toEqual(["Stop and send", "Queue message"]);
+    expect(html).toContain(
+      "Stops the turn and what Grok Build runs in the background, then sends this message.",
+    );
+    expect(html).not.toContain("Interrupt");
+  });
+
   it("says why queued messages wait, with the one action that helps", () => {
     const queue = [
       { prompt_id: "p1", preview: "first", held: false, created_at: 1 },
       { prompt_id: "p2", preview: "second", held: false, created_at: 2 },
     ];
-    const render = (wait: QueueWait, context = { canInterrupt: true, canRecreate: false }) =>
+    const render = (
+      wait: QueueWait,
+      context: QueueWaitContext = { sends: "into_turn", canRecreate: false },
+    ) =>
       renderToStaticMarkup(
         <QueueList
           queue={queue}
@@ -1062,15 +1085,125 @@ describe("the queue and the composer's stop button", () => {
     expect(failed).toContain("data-failed");
     expect(buttons(failed)[0]?.label).toBe("Retry");
     expect(buttons(render({ reason: "stopped" }))[0]?.label).toBe("Start");
-    const missing = render({ reason: "folder_missing" }, { canInterrupt: true, canRecreate: true });
+    const missing = render({ reason: "folder_missing" }, { sends: "into_turn", canRecreate: true });
     expect(missing).toContain("This worktree&#x27;s folder is missing");
     expect(buttons(missing)[0]?.label).toBe("Recreate folder");
-    // An agent that cannot interrupt gets no Send now while it works.
-    expect(
-      buttons(render({ reason: "working" }, { canInterrupt: false, canRecreate: false })).map(
-        (b) => b.label,
-      ),
-    ).not.toContain("Send now");
+    // An agent that takes nothing in its turn and cannot be stopped gets no Send now while it works.
+    const neither = render({ reason: "working" }, { sends: "next", canRecreate: false });
+    expect(buttons(neither).map((b) => b.label)).toEqual([
+      "Remove from the queue",
+      "Remove from the queue",
+    ]);
+    expect(neither).not.toContain("queue-does");
+  });
+
+  it("says on the button, in its tooltip and beside it what sending at once does to the turn", () => {
+    const render = (sends: QueueWaitContext["sends"], held = false) =>
+      renderToStaticMarkup(
+        <QueueList
+          queue={[
+            { prompt_id: "p1", preview: "first", held, created_at: 1 },
+            { prompt_id: "p2", preview: "second", held, created_at: 2 },
+          ]}
+          held={held}
+          wait={queueWaitView(
+            held ? { reason: "held", after: "restart" } : { reason: "working" },
+            "Grok Build",
+            { sends, canRecreate: false },
+          )}
+          onRemove={noop}
+          onSendQueued={noop}
+          onSendNow={noop}
+        />,
+      );
+    /** The words a button is described by, as a screen reader reads them after its name. */
+    const described = (html: string, id: string) => {
+      const line = new RegExp(`data-testid="${id}"[^>]*aria-describedby="([^"]+)"`).exec(html)?.[1];
+      return html.split(`id="${line}"`)[1]?.split(">")[1]?.split("<")[0];
+    };
+    const steers = render("into_turn");
+    expect(buttons(steers)[0]?.label).toBe("Send now");
+    expect(steers).toContain('title="Goes into the running turn. Nothing stops."');
+    expect(described(steers, "queue-send-now")).toBe(
+      "Sent now, it goes into the running turn. Nothing stops.",
+    );
+    const stops = render("stops_turn");
+    expect(buttons(stops)[0]?.label).toBe("Stop and send");
+    expect(stops).not.toContain("Send now");
+    expect(stops).toContain(
+      'title="Stops the turn and what Grok Build runs in the background, then sends this message"',
+    );
+    expect(described(stops, "queue-send-now")).toBe(
+      "Stop and send ends the turn and what Grok Build runs in the background.",
+    );
+    // Held ones while a turn runs are the same: the first in the head, a later one on its row.
+    const held = render("stops_turn", true);
+    expect(buttons(held).map((b) => b.label)).toEqual([
+      "Stop and send",
+      "Discard",
+      "Send all",
+      "Remove from the queue",
+      "Stop and send this message",
+      "Remove from the queue",
+    ]);
+    for (const id of ["queue-send-held", "queued-send"])
+      expect(described(held, id)).toMatch(/ends the turn and what Grok Build runs/);
+    // With no turn in the way there is nothing to say about one.
+    const idle = render("next", true);
+    expect(idle).not.toContain("queue-does");
+    expect(buttons(idle)[0]?.label).toBe("Send it now");
+  });
+
+  it("calls it sending again when the agent may have read the message already", () => {
+    const render = (sends: QueueWaitContext["sends"]) =>
+      renderToStaticMarkup(
+        <QueueList
+          queue={[{ prompt_id: "p1", preview: "first", held: true, created_at: 1 }]}
+          held={true}
+          wait={queueWaitView({ reason: "held", after: "unconfirmed" }, "Claude Code", {
+            sends,
+            canRecreate: false,
+          })}
+          onRemove={noop}
+          onSendQueued={noop}
+          onSendNow={noop}
+        />,
+      );
+    for (const sends of ["next", "into_turn"] as const)
+      expect(buttons(render(sends)).map((b) => b.label)).toEqual([
+        "Send it again",
+        "Discard",
+        "Remove from the queue",
+      ]);
+    expect(render("next")).toContain("Held because Claude Code may have read it already");
+  });
+
+  it("says on a message's own row what went wrong with it", () => {
+    const render = (promptId: string | null) =>
+      renderToStaticMarkup(
+        <QueueList
+          queue={[
+            { prompt_id: "p1", preview: "first", held: false, created_at: 1 },
+            { prompt_id: "p2", preview: "second", held: false, created_at: 2 },
+          ]}
+          held={false}
+          wait={queueWaitView({ reason: "working" }, "Claude Code", {
+            sends: "into_turn",
+            canRecreate: false,
+          })}
+          error={promptId === null ? null : { promptId, message: "It is first in the queue." }}
+          onRemove={noop}
+          onSendQueued={noop}
+          onSendNow={noop}
+        />,
+      );
+    expect(render(null)).not.toContain("queued-error");
+    const rows = render("p2").split("<li").slice(1);
+    expect(rows[0]).not.toContain("queued-error");
+    expect(rows[1]).toContain('role="alert"');
+    expect(rows[1]).toContain("It is first in the queue.");
+    // A message that has gone takes what was said of it along.
+    expect(render("gone")).not.toContain("It is first in the queue.");
   });
 
   it("says what held the messages and lets one be sent on its own", () => {
@@ -1082,7 +1215,7 @@ describe("the queue and the composer's stop button", () => {
         ]}
         held={true}
         wait={queueWaitView({ reason: "held", after: "restart" }, "Grok Build", {
-          canInterrupt: true,
+          sends: "next",
           canRecreate: false,
         })}
         onRemove={noop}
@@ -1111,7 +1244,7 @@ describe("the queue and the composer's stop button", () => {
       { prompt_id: "new", preview: "typed after it", held: false, created_at: 2 },
     ];
     const wait = queueWaitView({ reason: "held", after: "restart" }, "Claude Code", {
-      canInterrupt: true,
+      sends: "next",
       canRecreate: false,
     });
     const html = renderToStaticMarkup(
@@ -1549,6 +1682,47 @@ describe("turns and the transcript", () => {
     expect(done).not.toContain('data-testid="working-line"');
     expect(done).toContain('data-testid="turn-footer"');
     expect(done).toContain("4.2 s");
+    // At the ordinary speed nothing is said of it.
+    expect(done).not.toContain("speed-mark");
+  });
+
+  it("says that a turn runs fast while it does, and in its facts once it has", async () => {
+    const running = await stateWith(
+      historyPage(
+        "c1",
+        items(
+          numbered([
+            ["t1", ev.turnStarted("t1")],
+            ["t1", ev.user("t1.u", "Check the layout")],
+          ]),
+        ),
+      ),
+      { session: sessionInfo({ status: "running", speed: "Fast" }) },
+    );
+    const working = renderToStaticMarkup(
+      <Transcript state={running} live={true} actions={ACTIONS} onLoadEarlier={noop} />,
+    );
+    expect(working).toMatch(/data-testid="working-line"[\s\S]*data-testid="speed-mark"/);
+    const ended = await stateWith(
+      historyPage(
+        "c1",
+        items(
+          numbered([
+            ["t1", ev.turnStarted("t1")],
+            ["t1", ev.user("t1.u", "Check the layout")],
+            ["t1", ev.message("t1.m", "The layout holds.")],
+            ["t1", ev.messageDone("t1.m")],
+            ["t1", ev.turnEnded("t1", "end_turn", { durationMs: 4200, speed: "Fast" })],
+          ]),
+        ),
+      ),
+      { session: sessionInfo({ status: "ready" }) },
+    );
+    const done = renderToStaticMarkup(
+      <Transcript state={ended} live={true} actions={ACTIONS} onLoadEarlier={noop} />,
+    );
+    expect(done).toMatch(/data-testid="turn-footer"[\s\S]*4\.2 s[\s\S]*data-testid="speed-mark"/);
+    expect(done).toContain("Speed: Fast");
   });
 
   it("unsaved_marker_and_reattach: marks the unsaved rows where they are missing", async () => {

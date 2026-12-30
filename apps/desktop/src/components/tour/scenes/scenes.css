@@ -321,6 +321,14 @@
   line-height: var(--g-leading-meta);
 }
 
+/* Under the message box, where the chat works: New chat's own quiet line. */
+.scene-place {
+  display: flex;
+  align-items: center;
+  gap: var(--g-space-6);
+  padding: var(--g-space-12) var(--g-space-16) 0;
+}
+
 .scene-mono {
   font-family: var(--g-mono);
   font-size: var(--g-text-meta);
@@ -471,6 +479,10 @@
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
   white-space: nowrap;
+}
+
+.scene-working .scene-turned > span {
+  justify-self: start;
 }
 
 /* A chip in the message box: a picture, a file, an element from a page. */
@@ -679,30 +691,7 @@
   margin-top: var(--g-space-4);
 }
 
-/* What waits for the agent, on the tray behind the box. */
-.scene-tray {
-  padding: var(--g-space-6) var(--g-space-12);
-  border-radius: var(--g-radius-14) var(--g-radius-14) 0 0;
-  background-color: var(--ui-tray-fill);
-}
-
-.scene-tray > .scene-quiet {
-  display: flex;
-  align-items: center;
-  gap: var(--g-space-6);
-}
-
-.scene-tray-row {
-  display: flex;
-  align-items: center;
-  gap: var(--g-space-8);
-  margin-top: var(--g-space-4);
-}
-
-.scene-tray-row > svg {
-  color: var(--g-fg-3);
-}
-
+/* A word on a button of the message box. */
 .scene-word {
   display: inline-flex;
   align-items: center;
@@ -804,6 +793,39 @@
 
 .scene-stack > * {
   grid-area: 1 / 1;
+}
+
+.scene-rules {
+  padding: var(--g-space-12) var(--g-space-16);
+}
+
+/* What you wrote, at the side it stands on in a chat. */
+.scene-rules-said {
+  display: flex;
+  flex-wrap: wrap;
+  place-content: start end;
+  gap: var(--g-space-6);
+}
+
+.scene-rule {
+  display: grid;
+  gap: var(--g-space-4);
+  align-content: start;
+  padding: var(--g-space-12);
+}
+
+.scene-rule > .settings-check {
+  display: flex;
+  gap: var(--g-space-8);
+}
+
+.scene-rule > .settings-check > span,
+.scene-rule .scene-quiet {
+  display: block;
+}
+
+.scene-rule > .g-button {
+  justify-self: end;
 }
 
 .scene-customize {
@@ -1728,6 +1750,16 @@
 .scene-settings > .scene-window-side {
   isolation: isolate;
   gap: var(--g-space-2);
+}
+
+/* A sidebar with its two groups, as the app's own stands. */
+.scene-computers {
+  gap: var(--g-space-8);
+  padding: var(--g-space-4) var(--g-space-8);
+}
+
+.scene-computers .chat-section-label {
+  margin: 0;
 }
 
 /* A window that turns: the next look comes out of the button that was pressed, in a circle. */

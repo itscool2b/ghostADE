@@ -20,6 +20,7 @@ import { counted } from "../app/counted.ts";
 import { directoryId, GROUPS } from "../app/feature-catalog.ts";
 import { FEATURE_NAMES } from "../app/feature-names.ts";
 import { CHAPTERS } from "../app/home/film-story.ts";
+import { FORMER_HOSTS, onApple } from "../app/remote/home.ts";
 import { FREE_FOR_NOW } from "../app/remote-access.ts";
 
 const root = new URL("../build/client/", import.meta.url);
@@ -71,7 +72,8 @@ test("only this repository's current and earlier release URLs go through the cou
  * `__changelog-….js`.
  */
 test("every built file is one the website Worker accepts", async () => {
-  const served = /\.(?:js|css|json|txt|md|xml|svg|png|jpe?g|webp|ico|woff2?)$|(?:^|\/)index\.html$/;
+  const served =
+    /\.(?:js|css|json|webmanifest|txt|md|xml|svg|png|jpe?g|webp|ico|woff2?)$|(?:^|\/)index\.html$/;
   const folder = fileURLToPath(root);
   const files = (await readdir(folder, { recursive: true, withFileTypes: true }))
     .filter((entry) => entry.isFile())
@@ -827,14 +829,14 @@ test("Ghost Plus describes both plans and has no links from pages served everywh
   const plus = await pageHtml("plus");
   const lead = /<p class="page-lead">([^<]+)<\/p>/.exec(plus)?.[1];
   // The numbers the site's Worker enforces (apps/web-worker/src/account.rs), and in each plan a
-  // place for every connection there may be, with a ghost in those it has.
+  // place for every computer there may be, with a ghost in those it has.
   const plans = [
     ...plus.matchAll(/<article class="tier" data-plan="(\w+)">([\s\S]*?)<\/article>/g),
   ];
   assert.deepEqual(
     plans.map(([, plan, card]) => [
       plan,
-      Number(/(\d+) connections at once/.exec(words(card))?.[1]),
+      Number(/(\d+) computers at once/.exec(words(card))?.[1]),
       count(card, '<svg class="place"'),
       count(card, '<svg class="place" data-open=""'),
     ]),
@@ -845,10 +847,14 @@ test("Ghost Plus describes both plans and has no links from pages served everywh
   );
   assert.match(
     lead,
-    /Remote access is free for now\. From late January or early February 2027, more than 2 connections at once will need a paid plan\./,
+    /Remote access is free for now\. From late January or early February 2027, more than 2 computers at once will need a paid plan\. Phones and bots never count\./,
   );
   assert.ok(plus.includes(`<meta name="description" content="${lead}"/>`));
-  assert.match(plus, /free Ghost account gives you 25 connections at once/);
+  assert.match(plus, /free Ghost account has room for 25 computers at once/);
+  // What counts is a computer: nothing on the page still calls a phone, a bot or an automation a
+  // place, and no other number of computers stands beside the plan's own.
+  assert.doesNotMatch(words(plus), /connections? at once|[Uu]p to \d+ computers/);
+  assert.match(words(plus), /linked bots and automations never count/);
   assert.match(plus, /\$5/);
   assert.match(plus, /\$48 a year/);
   const done = await pageHead("plus/done");
@@ -892,11 +898,11 @@ test("the app needs no account; remote access needs a free one, made in the app"
   assert.match(home, /Remote access requires a free Ghost account in the app\./);
   assert.doesNotMatch(home, /There is no Ghost account|without an account/);
   // What will cost something is said before it does (owner, 1 December 2026): remote access is
-  // free for now, and when and past how many connections that ends.
+  // free for now, when and past how many computers that ends, and what never counts.
   assert.match(home, /Is remote access free\?/);
   assert.match(
     home,
-    /From late January or early February 2027, more than 2 connections at once will need a paid plan\./,
+    /From late January or early February 2027, more than 2 computers at once will need a paid plan\. Phones and bots never count\./,
   );
   const privacy = await readFile(new URL("privacy/index.html", root), "utf8");
   assert.match(privacy, /There is no Ghost account, no sign-in, and no payment/);
@@ -981,6 +987,72 @@ test("the remote page is a tool of its own, never cached, framed or indexed", as
     connect,
     "'self' wss://onghost.dev wss://preview.onghost.dev wss://o7.codes wss://auracode.si",
   );
+  // Its worker and what it is as an app are this site's own files.
+  assert.match(headers, /; worker-src 'self'; manifest-src 'self'; /);
+});
+
+test("the remote page is an app of its own, in the look of the computer it is with", async () => {
+  const head = await pageHead("remote");
+  assert.deepEqual(head.match(/<link rel="manifest"[^>]*>/g), [
+    '<link rel="manifest" href="/remote.webmanifest"/>',
+  ]);
+  assert.match(head, /<meta name="apple-mobile-web-app-title" content="Ghost"\/>/);
+  for (const path of allPages.filter((path) => path !== "remote"))
+    assert.deepEqual(
+      (await pageHead(path)).match(/<link rel="manifest"[^>]*>/g),
+      ['<link rel="manifest" href="/manifest.json"/>'],
+      path,
+    );
+  const read = async (name) => JSON.parse(await readFile(new URL(name, root), "utf8"));
+  const { icons } = await read("manifest.json");
+  const tokens = await readFile(
+    new URL("../../../packages/ui/src/graphite/tokens.css", import.meta.url),
+    "utf8",
+  );
+  const { light, dark } = baseTokens(tokens);
+  for (const [name, { window }] of [
+    ["remote.webmanifest", light],
+    ["remote-dark.webmanifest", dark],
+  ]) {
+    const { description, ...manifest } = await read(name);
+    assert.ok(description, name);
+    // One app, whichever of the two a browser reads: they differ in the ground it opens on.
+    assert.deepEqual(
+      manifest,
+      {
+        id: "/remote",
+        name: "Ghost",
+        short_name: "Ghost",
+        lang: "en",
+        start_url: "/remote",
+        scope: "/remote",
+        display: "standalone",
+        background_color: window,
+        theme_color: window,
+        icons,
+      },
+      name,
+    );
+  }
+  // Beside a notification Android draws one colour through what is opaque.
+  const { width, height, rgba } = pixels(await readFile(new URL("remote-badge.png", root)));
+  assert.deepEqual([width, height], [96, 96]);
+  const drawn = Array.from({ length: width * height }, (_, at) => rgba[at * 4 + 3]);
+  assert.ok(drawn.some((alpha) => alpha === 255) && drawn[0] === 0, "the ghost on nothing");
+});
+
+test("the remote page's own words for where it was, and for an iPhone, are the right ones", async () => {
+  // At an address the site had before, the page still answers for a while, and no worker of its own
+  // may stay there after it is gone (apps/web-worker/src/lib.rs).
+  const worker = await readFile(new URL("../../web-worker/src/lib.rs", import.meta.url), "utf8");
+  const former = /const FORMER_HOSTS: &\[&str\] = &\[([^\]]*)\]/.exec(worker)?.[1];
+  assert.deepEqual(FORMER_HOSTS, former?.match(/[\w.]+/g));
+  const iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15";
+  const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15";
+  assert.equal(onApple({ userAgent: iphone, maxTouchPoints: 5 }), true);
+  assert.equal(onApple({ userAgent: mac, maxTouchPoints: 5 }), true, "an iPad says it is a Mac");
+  assert.equal(onApple({ userAgent: mac, maxTouchPoints: 0 }), false);
+  assert.equal(onApple({ userAgent: "Mozilla/5.0 (Linux; Android 16)", maxTouchPoints: 5 }), false);
 });
 
 test("a page that is not there says so, on the site's own page", async () => {

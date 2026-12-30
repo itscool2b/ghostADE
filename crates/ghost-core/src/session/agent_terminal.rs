@@ -261,6 +261,7 @@ impl SessionManager {
             .start(StartSpec {
                 chat_id: chat_id.to_owned(),
                 command,
+                check: None,
                 shell,
                 folder: folder.to_path_buf(),
                 env,
@@ -440,7 +441,7 @@ impl SessionManager {
 }
 
 /// The shell an agent asked for, or this computer's default.
-fn pick_shell(shells: Vec<Shell>, wanted: Option<String>) -> Result<Shell, String> {
+pub(super) fn pick_shell(shells: Vec<Shell>, wanted: Option<String>) -> Result<Shell, String> {
     let names = || {
         shells
             .iter()
@@ -475,8 +476,10 @@ fn pick_shell(shells: Vec<Shell>, wanted: Option<String>) -> Result<Shell, Strin
     }
 }
 
+/// The agent's own: the project's checks are the person's, and it hears of them from Ghost.
 fn terminal_list(terminals: &AgentTerminals, chat_id: &str) -> String {
-    let listed = terminals.list(chat_id);
+    let mut listed = terminals.list(chat_id);
+    listed.retain(|info| !info.check);
     if listed.is_empty() {
         return "This chat has no terminals yet.".into();
     }
@@ -514,6 +517,7 @@ mod tests {
             kind,
             label: label.into(),
             program: PathBuf::from(label),
+            distro: None,
         }
     }
 

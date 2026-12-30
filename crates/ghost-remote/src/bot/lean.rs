@@ -14,6 +14,7 @@ use serde_json::Value;
 use super::{
     Answer, MAX_DIFF, MAX_MEMORY, NO_APPROVAL, NO_FULL_ACCESS, Rights, act, arguments, count, find,
     message,
+    place::{self, Place},
 };
 use crate::{
     backend::{Action, Backend, ChatOptions, Choice, Outcome, PictureOf, Statuses},
@@ -491,6 +492,17 @@ pub(crate) enum HandedBy {
     Terminal,
 }
 
+impl HandedBy {
+    pub(super) fn words(self) -> &'static str {
+        match self {
+            Self::Assistant => {
+                "This is a task handed to you through Ghost by the person's assistant."
+            }
+            Self::Phone => "This is a task the person handed to you from Ghost on their phone.",
+        }
+    }
+}
+
 /// The brief a task's agent is given: the goal, then how to go about it.
 fn brief(goal: &str, branch: Option<&str>, by: HandedBy) -> String {
     let place = match branch {
@@ -499,15 +511,7 @@ fn brief(goal: &str, branch: Option<&str>, by: HandedBy) -> String {
         ),
         None => "the project folder itself, which others may use too".to_owned(),
     };
-    let handed = match by {
-        HandedBy::Assistant => {
-            "This is a task handed to you through Ghost by the person's assistant."
-        }
-        HandedBy::Phone => "This is a task the person handed to you from Ghost on their phone.",
-        HandedBy::Terminal => {
-            "This is a task handed to you from a terminal of the person's, with the ghost command."
-        }
-    };
+    let handed = by.words();
     format!(
         "{goal}\n\n---\n{handed} Work on it end to end, without waiting for more instructions:\n- You are in {place}.\n- Plan briefly, then make the change.\n- Run the project's own checks (its tests, type checks and linters) and fix what fails.\n- Commit your work{} with a clear message. Do not push, merge or open a pull request unless the task asks for it.\n- Finish with a short summary: what changed, how you checked it, and anything left or uncertain.",
         if branch.is_some() {
@@ -615,15 +619,14 @@ async fn queue(
     )
     .await?;
     Ok(Answer::ok(format!(
-        "Queued for tonight as {id}: \"{}\" in {project}. Ghost starts it between {} and {} in the morning, computer time, as a task now starts (its own branch, then a review), one at a time and at most {NIGHT_BUDGET} a night. {} inbox lists the queue; task with cancel {id} takes it off.",
+        "Queued for tonight as {id}: \"{}\" in {}. Ghost starts it between {} and {} in the morning, computer time, as a task now starts{}, one at a time and at most {NIGHT_BUDGET} a night. If this link has a call back, Ghost tells you when each is done. inbox lists the queue; task with cancel {id} takes it off.",
         render::cut(goal.lines().next().unwrap_or("Task").trim(), 60),
+        project.as_deref().unwrap_or(place::NO_FOLDER),
         NIGHT_HOURS.start,
         NIGHT_HOURS.end,
-        if later.woken() {
-            "Ghost tells you when each is done."
-        } else {
-            "inbox says when each is done."
-        },
+        project
+            .as_ref()
+            .map_or("", |_| " (its own branch, then a review)"),
     )))
 }
 
@@ -656,7 +659,7 @@ fn pick_folder<'a>(
 
 /// Leaves a task for tonight with `later`, which names who queued it. Its project and agent are
 /// checked now, so a wrong name is said while whoever asked is still there. `access` is what the
-/// person chose for it, set when it starts. Answers its id and its project's name.
+/// person chose for it, set when it starts. Answers its id and its project's name, if it has one.
 pub(crate) async fn queue_task(
     backend: &Arc<dyn Backend>,
     goal: &str,
@@ -665,13 +668,13 @@ pub(crate) async fn queue_task(
     review: Option<bool>,
     access: Option<String>,
     later: &dyn super::Later,
-) -> Result<(String, String), Answer> {
+) -> Result<(String, Option<String>), Answer> {
     message(goal)?;
     let overview = backend.overview().await?;
-    let project = pick_project(&overview, place.project)?;
-    if place.folder.is_some() {
-        pick_folder(project, place.folder)?;
-    }
+    let (project, name) = match place::pick(&overview, place.project)? {
+        Place::Project(project) => (project.id.clone(), Some(project.name.clone())),
+        Place::NoFolder => (crate::loose::CHATS.to_owned(), None),
+    };
     if let Some(agent) = agent
         && !overview.agents.iter().any(|known| known.id == agent)
     {
@@ -693,7 +696,7 @@ pub(crate) async fn queue_task(
             bot: String::new(),
             // Whole (at most 64 KiB, as a message): it is the brief the task starts with.
             goal: goal.to_owned(),
-            project: Some(project.id.clone()),
+            project: Some(project),
             folder: place.folder.map(str::to_owned),
             agent: agent.map(str::to_owned),
             review,
@@ -703,9 +706,10 @@ pub(crate) async fn queue_task(
             failed_at: None,
             by: crate::registry::By::Bot,
             access,
+            here: false,
         })
         .map_err(Answer::failed)?;
-    Ok((id, project.name.clone()))
+    Ok((id, name))
 }
 
 /// A task, started: what the bot is told, its chat, and what the service keeps for its review.
@@ -760,8 +764,11 @@ pub(crate) async fn start_task(
 ) -> Result<Started, Answer> {
     message(goal)?;
     let overview = backend.overview().await?;
-    let project = pick_project(&overview, project)?;
-    let folder = pick_folder(project, handover.folder)?;
+    let place = place::pick(&overview, project)?;
+    let folder = match place {
+        Place::Project(project) => pick_folder(project, handover.folder)?,
+        Place::NoFolder => crate::loose::CHATS.to_owned(),
+    };
     if let Some(agent) = agent
         && !overview
             .agents
@@ -773,7 +780,15 @@ pub(crate) async fn start_task(
         )));
     }
     let title: String = render::cut(goal.lines().next().unwrap_or("Task").trim(), 60);
-    let made = backend.create_task_chat(&folder.id, agent, &title).await?;
+    let made = match place {
+        Place::Project(_) => backend.create_task_chat(&folder, agent, &title).await?,
+        Place::NoFolder => crate::backend::TaskChat {
+            chat: backend.create_loose(agent).await?,
+            branch: None,
+            path: None,
+            base: None,
+        },
+    };
     let chat_id = made.chat.chat.id.clone();
     super::hold_access(backend, &chat_id, handover.most).await?;
     let model = handover.model.map(|model| Action::SetModel {
@@ -803,16 +818,19 @@ pub(crate) async fn start_task(
     }
     let builder_agent = made.chat.chat.agent_id.clone();
     // The review: by another agent where one is ready, so a second vendor looks at the work; and
-    // only where the work is on a branch of its own, which the reviewer can read with Git.
-    let reviewer = (review != Some(false) && made.branch.is_some())
-        .then(|| {
-            overview
-                .agents
-                .iter()
-                .filter(|agent| agent.available)
-                .find(|agent| ghost_like(&agent.id) != ghost_like(&builder_agent))
-        })
-        .flatten();
+    // only where the work is on a branch of its own, which the reviewer can read with Git. Nobody
+    // names it, so it is one that may start without the person.
+    let reviewer = if review != Some(false) && made.branch.is_some() {
+        let offered = super::for_links(backend).overview().await;
+        offered
+            .map(|offered| offered.agents)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|agent| agent.available)
+            .find(|agent| ghost_like(&agent.id) != ghost_like(&builder_agent))
+    } else {
+        None
+    };
     let brief = brief(goal, made.branch.as_deref(), handover.by);
     let sent = if handover.images.is_empty() {
         backend.send(&chat_id, brief).await
@@ -830,14 +848,21 @@ pub(crate) async fn start_task(
     })?;
     let mut text = format!(
         "Started task {chat_id} in {} with {}",
-        project.name, made.chat.chat.agent_name
+        match place {
+            Place::Project(project) => project.name.as_str(),
+            Place::NoFolder => place::NO_FOLDER,
+        },
+        made.chat.chat.agent_name
     );
-    match &made.branch {
-        Some(branch) => text.push_str(&format!(", on its own branch {branch}.")),
-        None => text
+    match (&made.branch, place) {
+        (Some(branch), _) => text.push_str(&format!(", on its own branch {branch}.")),
+        (None, Place::Project(_)) => text
             .push_str(", in the project folder (not a Git repository, so no branch of its own)."),
+        (None, Place::NoFolder) => {
+            text.push_str(". Its files go in a new folder Ghost made for it on the computer.")
+        }
     }
-    match (reviewer, review) {
+    match (&reviewer, review) {
         (Some(agent), _) => text.push_str(&format!(
             " When the work is done, {} reviews it in a chat of its own.",
             agent.name
@@ -854,17 +879,18 @@ pub(crate) async fn start_task(
         task: crate::registry::Task {
             bot: String::new(),
             builder: chat_id,
-            folder_id: folder.id.clone(),
+            folder_id: folder,
             goal: goal.chars().take(GOAL_KEPT).collect(),
             branch: made.branch,
             path: made.path,
             base: made.base,
-            review_agent: reviewer.map(|agent| agent.id.clone()),
+            review_agent: reviewer.map(|agent| agent.id),
             reviewer: None,
             asks: false,
             created_at: 0,
             by: crate::registry::By::Bot,
             access: handover.access.map(str::to_owned),
+            here: false,
         },
     })
 }
@@ -922,7 +948,10 @@ async fn sent(
             ));
         }
     }
-    let ack = match backend.send(&chat_id, args.text).await {
+    let ack = match backend
+        .send_unattended(&chat_id, args.text, Vec::new(), None)
+        .await
+    {
         Ok(ack) => ack,
         Err(error) => {
             return Err(Answer::failed_for(
@@ -1530,7 +1559,7 @@ fn chats(overview: &Overview, query: Option<&str>, page: usize) -> String {
         out.push_str(&format!(
             "{} | {} | {} | {} | {}\n",
             entry.chat.id,
-            render::status(&entry.chat),
+            render::listed(&entry.chat, crate::host::now()),
             render::title(&entry.chat),
             project(&entry.project_id),
             entry.chat.agent_name
@@ -1547,7 +1576,9 @@ fn chats(overview: &Overview, query: Option<&str>, page: usize) -> String {
 fn projects(overview: &Overview) -> String {
     let mut out = String::new();
     if overview.projects.is_empty() {
-        out.push_str("There are no projects yet.\n");
+        out.push_str(
+            "There are no projects yet. A task without a project gets a chat without a folder.\n",
+        );
     }
     for project in &overview.projects {
         out.push_str(&format!("Project {} \"{}\"", project.id, project.name));

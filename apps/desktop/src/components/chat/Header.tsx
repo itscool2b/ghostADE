@@ -25,11 +25,19 @@ import { hasProcess } from "../../lib/chat/transcript";
 import type { ChatInterface } from "../../lib/chatInterface";
 import { agentVersion, builtInPath } from "../../lib/format";
 import { inTauri } from "../../lib/ipc";
+import { type LooseAct, looseActs } from "../../lib/looseChats";
 import { steady } from "../../lib/steady";
 import { projectName } from "./ChatList";
 import { FolderContext } from "./FolderContext";
 import { commandKey, Keys } from "./Keys";
 import { closePopover, Popover } from "./Popover";
+
+/** What a chat without a folder can become, in its More menu. */
+export interface LooseMenu {
+  /** How many projects it could move to. */
+  readonly projects: number;
+  readonly onAct: (what: LooseAct) => void;
+}
 
 /**
  * What the header says to screen readers alone. A chat at rest has nothing to say; one at work says so
@@ -50,6 +58,7 @@ function ChatHeader({
   listed = null,
   project = null,
   folderLabel = null,
+  loose,
   onProject,
   onVariables,
   agent,
@@ -65,6 +74,8 @@ function ChatHeader({
   terminal,
   onExport,
   onDebug,
+  onSetAside,
+  onBringBack,
   changesOpen = false,
   run,
   view,
@@ -86,6 +97,8 @@ function ChatHeader({
   readonly project?: string | null;
   /** Rust's selected folder label retains the managed worktree's branch and source. */
   readonly folderLabel?: string | null;
+  /** The chat runs without a folder: the ways it turns into real work, and its files. */
+  readonly loose?: LooseMenu;
   /** Opens the project's page: the project's name beside the title is its button. */
   readonly onProject?: () => void;
   /** Opens the project's variables and secrets, from the More menu. */
@@ -127,6 +140,10 @@ function ChatHeader({
   };
   readonly onExport?: () => void;
   readonly onDebug?: () => void;
+  /** Asks until when the chat is set aside. */
+  readonly onSetAside?: () => void;
+  /** Brings the chat back that is set aside; there only while it is. */
+  readonly onBringBack?: () => void;
   readonly changesOpen?: boolean;
   /**
    * The browser beside the chat (the Browser plugin), in Chat view while the plugin is on. The
@@ -439,6 +456,7 @@ function ChatHeader({
           label="Chat details and controls"
           tip="More"
           className="chat-header-menu"
+          round
           trigger={<Ellipsis size={16} data-tour="chat-more" />}
         >
           <div className="chat-session-info">
@@ -451,6 +469,21 @@ function ChatHeader({
               </span>
             ) : null}
           </div>
+          {loose ? (
+            <div className="chat-header-actions">
+              {looseActs(loose.projects).map(({ act, label }) => (
+                <button
+                  key={act}
+                  type="button"
+                  className="g-menu-item"
+                  data-testid={`chat-loose-${act}`}
+                  onClick={item(() => loose.onAct(act))}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          ) : null}
           {onGit || tools || onHistory || compact || onGame || onVariables ? (
             <div className="chat-header-actions">
               {onVariables ? (
@@ -524,6 +557,16 @@ function ChatHeader({
             </button>
           </div>
           <div className="chat-header-actions">
+            {onSetAside || onBringBack ? (
+              <button
+                type="button"
+                className="g-menu-item"
+                data-testid="chat-set-aside-menu"
+                onClick={item(() => (onBringBack ?? onSetAside)?.())}
+              >
+                {onBringBack ? "Bring back" : "Set aside…"}
+              </button>
+            ) : null}
             {live ? (
               <button
                 type="button"

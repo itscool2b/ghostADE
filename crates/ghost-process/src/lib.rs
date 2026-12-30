@@ -62,8 +62,11 @@ pub use registry::{
 pub use shutdown::{ShutdownPlan, ShutdownReport, ShutdownStep};
 pub use spawn::{
     DaemonMatch, HelperEnv, HelperOutput, HelperSpec, LaunchSpec, ProcessCwd, ProcessSpawner,
-    SpawnError, SpawnSpec, SpawnedProcess, Spawner, run_helper, run_helper_input, spawn_command,
+    SpawnError, SpawnSpec, SpawnedProcess, Spawner, run_helper, run_helper_input, run_helper_tail,
+    spawn_command,
 };
+
+pub use stderr::strip_ansi;
 
 /// The longest stdout line an agent may write (Hermes' own limit is 50 MiB). A longer line is
 /// skipped, and only its top-level `id`, `method` and `type` reach the driver

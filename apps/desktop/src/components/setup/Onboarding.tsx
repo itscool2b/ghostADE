@@ -45,7 +45,7 @@ import { type RemoteApi, remoteApi } from "../../lib/remote";
 import { type SetupApi, setMotionPreference, setupApi } from "../../lib/setup";
 import { type CloneApi, cloneApi } from "../../lib/setup-actions/api";
 import type { CloneDraft } from "../../lib/setup-actions/clone";
-import type { WorkspaceStore } from "../../lib/workspace";
+import { listedProjects, type WorkspaceStore } from "../../lib/workspace";
 import { projectName } from "../chat/ChatList";
 import { phoneReady, SetupPhone } from "../mobile/SetupPhone";
 import { Select } from "../Select";
@@ -101,6 +101,7 @@ export function Onboarding({
   transport,
   workspace,
   restart = false,
+  onProject,
   onDone,
   onDemo,
   api = setupApi,
@@ -112,6 +113,8 @@ export function Onboarding({
   readonly transport: Transport;
   readonly workspace?: WorkspaceStore;
   readonly restart?: boolean;
+  /** The first project was added, or chosen among those there are. */
+  readonly onProject?: (project: ProjectSummary) => void;
   readonly onDone: () => void;
   readonly onDemo: () => void;
   readonly api?: SetupApi;
@@ -325,7 +328,7 @@ export function Onboarding({
     void workspace.api.snapshot().then(
       (value) => {
         if (!live) return;
-        setExisting(value.projects);
+        setExisting(listedProjects(value));
       },
       (reason) => {
         if (live) setError(errorMessage(reason));
@@ -497,6 +500,7 @@ export function Onboarding({
         }));
       setProject(selected);
       await apply({ type: "project", project_id: selected.id });
+      onProject?.(selected);
       await workspace.refresh();
     });
   const saveProject = () => addProject(folder, name, project);
@@ -878,6 +882,7 @@ export function Onboarding({
                               if (selected) {
                                 void run(async () => {
                                   await apply({ type: "project", project_id: selected.id });
+                                  onProject?.(selected);
                                   setProject(selected);
                                   setFolder("");
                                 });

@@ -13,7 +13,6 @@ import type {
   QueueWait,
   SessionLists,
   SessionStatus,
-  UsageLimit,
 } from "../bindings";
 import { ChatList } from "../components/chat/ChatList";
 import { flyGhost, SidebarBand } from "../components/chat/ChatsScreen";
@@ -46,6 +45,7 @@ import { createAccountsFixture } from "./accountsFixture";
 import { busySidebar } from "./busySidebarFixture";
 import { installFixture } from "./installFixture";
 import { late } from "./late";
+import { limitFixture } from "./limitFixture";
 import { MISSING_FOLDER, missingWorktreeGit } from "./missingWorktreeFixture";
 import { NewChatPreview } from "./newChatPreview";
 import type { NewChatScenario } from "./newChatWorktreeFixture";
@@ -55,6 +55,7 @@ import { remoteFixture } from "./remoteFixture";
 import { CUT_REQUEST } from "./requests";
 import { LAYOUT_REQUEST, layoutTurn, outcomesTurn, sidebarTurn } from "./sidebarChat";
 import { speechFixture } from "./speechFixture";
+import { chosen, ranAt, SPEED_CASE, SPEED_MODEL, speedNow, withSpeed } from "./speedFixture";
 import { taskPreviewEvents, taskPreviewRecords } from "./tasksPreview";
 import { agentTerminalFixture, runFixture, terminalPanelFixture } from "./terminalPanelFixture";
 
@@ -76,7 +77,7 @@ const NEW_CHAT_SCENARIOS: Readonly<Record<string, NewChatScenario>> = {
  * mode per wait a person meets: the agent starting, working, finishing its turn (a hook or a
  * background task), a permission to answer, held after a restart, a failed start and a missing
  * worktree folder, `queue-limited`: a usage limit ended the turn, its message held under the limit
- * card, and `queue-notes`: both messages were sent from Annotate. The fake shell answers Send now,
+ * card (`&limit=`, limitFixture.ts), and `queue-notes`: both messages were sent from Annotate. The fake shell answers Send now,
  * Send queued and Start, and lists what was asked on `window.queuePreview.calls()`. A switch of
  * agent takes what waits along at once, as Rust does (`carried:<id>` for the message that goes
  * first). No agent runs.
@@ -135,13 +136,6 @@ const QUEUE_PREVIEWS: Readonly<
   },
 };
 
-/** The limit `queue-limited` stopped at, in Claude Code's words. */
-const PREVIEW_LIMIT: UsageLimit = {
-  message: "You've hit your 5-hour limit · resets 5:30pm (America/New_York)",
-  resets_at: Date.UTC(2026, 10, 1, 22, 30),
-  kind: "session",
-};
-
 const QUEUED_WORDS = [
   "Also add the changelog entry for the sidebar change",
   "Then run the layout checks at 960 pixels",
@@ -163,7 +157,7 @@ const AGENT: AgentEntry = {
 /** A Claude session as its driver reports it, with its own file checkpointing on. */
 const NATIVE_REWIND_CAPABILITIES: Capabilities = {
   images: true,
-  steer: false,
+  steer: true,
   interrupt: true,
   resume: true,
   fork: true,
@@ -200,7 +194,9 @@ const PREVIEW_MODELS: readonly (readonly [string, string, string])[] = [
   ["claude-opus-4-7", "Opus 4.7", "For complex work and everyday tasks"],
   ["claude-opus-4-6", "Opus 4.6", "For complex work and everyday tasks"],
 ];
-const requestedModel = new URLSearchParams(location.search).get("model");
+// With speeds to show (`&speed=`, speedFixture.ts) the chat opens on a model that has them.
+const requestedModel =
+  new URLSearchParams(location.search).get("model") ?? (SPEED_CASE ? SPEED_MODEL : null);
 const previewModel = PREVIEW_MODELS.find(([value]) => value === requestedModel)?.[0] ?? "sonnet";
 
 /**
@@ -1307,6 +1303,9 @@ function Preview() {
     ? requested
     : "settled";
   const queued = QUEUE_PREVIEWS[mode] ?? null;
+  // What the usage limit came to, and the time the chat's row in the sidebar shows.
+  const [limit] = useState(() => (queued?.limit ? limitFixture() : null));
+  const [goesOnAt, setGoesOnAt] = useState(() => limit?.goesOnAt() ?? null);
   // The chat's transcript: a queue case shows the chat it waits in.
   const shown = queued?.events ?? mode;
   // `?preview=terminal-panel&tabs=2&height=280`: the settled chat with its docked terminals open;
@@ -1370,6 +1369,7 @@ function Preview() {
     mode === "settled" && new URLSearchParams(location.search).has("native-rewind");
   const signedOut = mode === "settled" && PILL_CASE === "signin";
   const status: SessionStatus =
+    limit?.status ??
     queued?.status ??
     (signedOut
       ? "auth_required"
@@ -1403,7 +1403,8 @@ function Preview() {
       }),
     [shown, status],
   );
-  const busy = useMemo(() => (BUSY_SIDEBAR ? busySidebar(chat) : null), [chat]);
+  const row = useMemo(() => ({ ...chat, goes_on_at: goesOnAt }), [chat, goesOnAt]);
+  const busy = useMemo(() => (BUSY_SIDEBAR ? busySidebar(row) : null), [row]);
   const publishPreview = useRef<((updates: GhostEvent[]) => void) | null>(null);
   const attached = useRef(false);
   useEffect(() => {
@@ -1522,25 +1523,26 @@ function Preview() {
     };
   }, []);
   const transport = useMemo(() => {
-    const events =
+    const events = ranAt(
       mode === "recorded-thinking"
         ? recorded(thinking)
         : mode === "recorded-tools"
           ? recorded(fullAuto)
-          : synthetic(mode === "terminal-panel" ? "settled" : shown);
+          : synthetic(mode === "terminal-panel" ? "settled" : shown),
+    );
     let seq = events.length;
     // A queue case: two messages waiting, and the session's word on why.
     let queue: QueuedPrompt[] = queued
       ? (queued.messages ?? QUEUED_WORDS).map((preview, index) => ({
           prompt_id: `queued-${index + 1}`,
           preview,
-          held: queued.held === true,
+          held: limit?.held ?? queued.held === true,
           created_at: index + 1,
         }))
       : [];
-    let wait: QueueWait | null = queued?.wait ?? null;
+    let wait: QueueWait | null = limit?.wait ?? queued?.wait ?? null;
     // The limit card shows until the chat moves on: a switch of agent clears it, as Rust's does.
-    let limited = queued?.limit === true;
+    let limited = limit !== null;
     const queueCalls: string[] = [];
     // What a plan card asked of the agent, for the plan check to read.
     const planCalls: string[] = [];
@@ -1555,7 +1557,9 @@ function Preview() {
         queue_held: queue.some((row) => row.held),
         queue_wait: queue.length > 0 ? wait : null,
         revision: choices.revision,
-        usage_limit: limited ? PREVIEW_LIMIT : null,
+        usage_limit: limited ? (limit?.limit ?? null) : null,
+        goes_on: limited ? (limit?.goesOn() ?? null) : null,
+        speed: currentStatus === "running" ? speedNow(choices) : null,
       });
     const history = items(numbered(events.map((event) => [null, event] as const)));
     const before =
@@ -1576,9 +1580,10 @@ function Preview() {
     let choices = lists(1, {
       agent_updated: new URLSearchParams(location.search).has("agent-updated"),
       // A plan comes from Claude Code, which takes a plan back as the person edited it;
-      // `&edits=none` is an agent that does not.
+      // `&edits=none` is an agent that does not. The queue asks what Send now does to its turn.
       capabilities:
         nativeRewind ||
+        queued ||
         (mode === "plan" && new URLSearchParams(location.search).get("edits") !== "none")
           ? NATIVE_REWIND_CAPABILITIES
           : null,
@@ -1695,7 +1700,7 @@ function Preview() {
         },
       ],
     });
-    choices = connectionLists(choices);
+    choices = withSpeed(connectionLists(choices));
     const publish = (updates: GhostEvent[]) => {
       receive?.(frame("preview", seq, updates));
       seq += updates.length;
@@ -1714,8 +1719,8 @@ function Preview() {
         // Claude Code chats show the account picker: one added account beside the main one, the
         // main one a third used (all of it in `queue-limited`, which stopped at its limit, and 92%
         // with `usage=near`, which Claude grades a warning).
-        accounts: createAccountsFixture(["Work"], {
-          mainSession: queued?.limit
+        accounts: createAccountsFixture(limit?.accounts ?? ["Work"], {
+          mainSession: limit
             ? 100
             : new URLSearchParams(location.search).get("usage") === "near"
               ? 92
@@ -1755,25 +1760,12 @@ function Preview() {
         setOption: async (_chatId, id, value) => {
           if (new URLSearchParams(location.search).get("refuse") === id)
             throw new Error("The agent refused this model.");
-          const option = choices.options.find((option) => option.id === id);
-          if (option?.kind.type !== "select" || value.type !== "choice")
-            throw new Error(`This agent has no option "${id}".`);
-          if (!option.kind.choices.some((choice) => choice.value === value.value))
-            throw new Error(`"${value.value}" isn't one of the choices for ${option.name}.`);
           if (currentStatus === "starting" || currentStatus === "stopping")
             throw new Error(
               "Wait for the agent to finish starting or stopping, then choose again.",
             );
           const before = choices;
-          choices = {
-            ...before,
-            revision: before.revision + 1,
-            options: before.options.map((option) =>
-              option.id === id && option.kind.type === "select"
-                ? { ...option, kind: { ...option.kind, current: value.value } }
-                : option,
-            ),
-          };
+          choices = chosen(before, id, value);
           // A stopped chat keeps the choice for its next start and answers with it.
           if (currentStatus === "stopped" || currentStatus === "failed") return choices;
           // A running agent answers first and sends the lists that show the change after it,
@@ -1818,15 +1810,33 @@ function Preview() {
           currentStatus = "stopped";
           publish([ev.session(header())]);
         },
-        // Send now and Send: the message goes, and the next one waits behind its turn.
+        // Send now and Send: the message goes into the turn that runs, or starts one, and the next
+        // one waits behind that turn.
         sendNow: async (_chatId, promptId) => {
           queueCalls.push(`sendNow:${promptId}`);
-          queue = queue.filter((row) => row.prompt_id !== promptId);
+          const row = queue.find((item) => item.prompt_id === promptId);
+          const into = currentStatus === "running" && wait?.reason === "working";
+          queue = queue.filter((item) => item !== row);
           currentStatus = "running";
-          wait = queue.some((row) => !row.held)
+          wait = queue.some((item) => !item.held)
             ? { reason: "working" }
             : { reason: "held", after: "restart" };
-          publish([ev.lifecycle(promptId, "started"), ev.session(header())]);
+          const message_id = `now-${promptId}`;
+          publish([
+            ...(into
+              ? [
+                  ev.lifecycle(promptId, "cancelled"),
+                  {
+                    type: "steering_status" as const,
+                    message_id,
+                    state: "accepted" as const,
+                    detail: null,
+                  },
+                  ev.user(message_id, row?.preview ?? ""),
+                ]
+              : [ev.lifecycle(promptId, "started")]),
+            ev.session(header()),
+          ]);
           return queue;
         },
         // Discard: the message leaves the queue; the next one goes unless it is held too.
@@ -1840,6 +1850,21 @@ function Preview() {
           queueCalls.push("resumeQueue");
           queue = queue.map((row) => ({ ...row, held: false }));
           wait = { reason: "working" };
+          const first = limited ? queue[0] : undefined;
+          if (first) {
+            // Past the limit: the first message goes and takes the limit's card with it.
+            limited = false;
+            setGoesOnAt(null);
+            queue = queue.slice(1);
+            currentStatus = "running";
+            publish([ev.lifecycle(first.prompt_id, "started")]);
+          }
+          publish([ev.session(header())]);
+        },
+        goOnAfterLimit: async (_chatId, on) => {
+          queueCalls.push(`goOnAfterLimit:${on}`);
+          limit?.plan(on);
+          setGoesOnAt(limit?.goesOnAt() ?? null);
           publish([ev.session(header())]);
         },
         start: async () => {
@@ -1950,7 +1975,7 @@ function Preview() {
     return shown === "missing-worktree"
       ? Object.assign(context, { git: missingWorktreeGit() })
       : context;
-  }, [mode, shown, queued, status, chat, nativeRewind, signedOut, stopped]);
+  }, [mode, shown, queued, limit, status, chat, nativeRewind, signedOut, stopped]);
   return (
     // Mirrors ChatsScreen's frame: the drag bands, the sidebar toggle, the panes.
     <div
@@ -1969,7 +1994,7 @@ function Preview() {
             location.href = "/?preview=customize";
           }}
           onAutomations={() => {
-            location.href = "/?preview=settings&page=remote";
+            location.href = "/?preview=automations";
           }}
           onProjectNewChat={() => {
             setProjectNew(true);
@@ -2003,7 +2028,7 @@ function Preview() {
                   ],
                 },
               ],
-              chats: [chat, chatSummary("older")].map((item) => ({
+              chats: [row, chatSummary("older")].map((item) => ({
                 chat: item,
                 project_id: "project-auracode",
                 folder_id: "folder-auracode",
@@ -2015,7 +2040,7 @@ function Preview() {
           onSearch={() => setPalette(true)}
           chats={
             busy?.chats ?? [
-              chat,
+              row,
               chatSummary("older", {
                 title: "Set up the project",
                 folder: chat.folder,
@@ -2073,7 +2098,7 @@ function Preview() {
             terminals={terminals}
             chatId="preview"
             transport={transport}
-            listed={chat}
+            listed={row}
             storage={null}
             agents={agents}
             roles={roles}
@@ -2105,7 +2130,7 @@ function Preview() {
             {
               id: "new",
               title: "New chat",
-              detail: "Choose an agent and project",
+              detail: "Choose an agent, and a project if you like",
               run: () => {
                 setLaunching(false);
                 setSelected(null);

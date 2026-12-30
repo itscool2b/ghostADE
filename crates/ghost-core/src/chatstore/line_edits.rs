@@ -297,6 +297,11 @@ fn blob(attachments: &Attachments, cut: &Truncation, read: &mut u64) -> Option<V
     Some(bytes)
 }
 
+/// The lines a call changed as far as its own row tells, without the files a cut row names.
+pub(crate) fn call_lines(call: &ToolCall) -> u64 {
+    edit_lines(call, &mut |_| None)
+}
+
 /// The lines one completed call changed; 0 for a call that edits nothing readable here.
 fn edit_lines(call: &ToolCall, blob: &mut impl FnMut(&Truncation) -> Option<Vec<u8>>) -> u64 {
     let mut diffs = false;
@@ -887,6 +892,7 @@ mod tests {
                         usage: None,
                         duration_ms: None,
                         recovered: false,
+                        speed: None,
                     },
                 ),
             ],

@@ -14,6 +14,7 @@ pub(crate) mod fence;
 mod lean;
 pub mod log;
 pub(crate) mod once;
+mod place;
 pub mod preview;
 pub mod rules;
 pub(crate) mod within;
@@ -490,6 +491,11 @@ pub(crate) async fn hold_access(
         })
 }
 
+/// The computer as what the person did not ask for reaches it ([`Backend::for_links`]).
+pub(crate) fn for_links(backend: &Arc<dyn Backend>) -> Arc<dyn Backend> {
+    backend.for_links().unwrap_or_else(|| Arc::clone(backend))
+}
+
 /// A bot link's own queue of work for tonight, as its calls reach it (`task` with
 /// `when: "tonight"` or `cancel`, and `inbox`). The service keeps it.
 pub trait Later: std::marker::Send + Sync {
@@ -692,7 +698,9 @@ async fn run(
         "send_message" => {
             let args: Send = arguments(args)?;
             message(&args.text)?;
-            let ack = backend.send(&args.chat_id, args.text).await?;
+            let ack = backend
+                .send_unattended(&args.chat_id, args.text, Vec::new(), None)
+                .await?;
             Ok(Answer::ok(if ack.queued {
                 "Queued: the agent is working, and gets this message when its turn ends. Call wait_for_chat for the result."
             } else {
@@ -753,7 +761,10 @@ async fn run(
                 .await?;
             let id = created.chat.id;
             hold_access(backend, &id, Most::of(rights)).await?;
-            match backend.send(&id, args.text).await {
+            match backend
+                .send_unattended(&id, args.text, Vec::new(), None)
+                .await
+            {
                 Ok(_) => Ok(Answer::ok(format!(
                     "Started chat {id} with {}. The agent is working on the message; call wait_for_chat with this chat id.",
                     created.chat.agent_name
@@ -1021,7 +1032,7 @@ fn chats(overview: &Overview) -> String {
             render::title(&entry.chat),
             project,
             entry.chat.agent_name,
-            render::status(&entry.chat)
+            render::listed(&entry.chat, crate::host::now())
         ));
     }
     if open.len() > LISTED_CHATS {

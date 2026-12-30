@@ -16,6 +16,7 @@ pub mod card;
 pub mod command;
 pub mod crypto;
 pub mod host;
+pub mod loose;
 mod place;
 pub mod plan;
 pub mod push;
@@ -23,6 +24,7 @@ pub mod registry;
 pub mod relay;
 pub mod render;
 pub mod signals;
+pub mod webpush;
 pub mod wire;
 
 pub use backend::{

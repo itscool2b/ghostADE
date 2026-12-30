@@ -664,8 +664,12 @@ ul.chat-user-memory-changed {
   }
 }
 
-.chat-working-time {
+/* The time and, on a turn that runs fast, its small bolt: they glide together after the verb. */
+.chat-working-facts {
+  display: inline-flex;
   flex: none;
+  align-items: center;
+  gap: var(--g-space-8);
   color: var(--g-fg-3);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
@@ -2055,7 +2059,8 @@ ul.chat-user-memory-changed {
  * answer with Retry beside it. The agent's own commands fold away under a quiet line; where they
  * are all there is, they show.
  */
-.chat-block[data-kind="auth"] {
+.chat-block[data-kind="auth"],
+.chat-block[data-kind="gone"] {
   gap: var(--g-space-8);
 }
 
@@ -3477,7 +3482,6 @@ ul.chat-user-memory-changed {
  */
 .chat-queue-reason {
   display: flex;
-  flex: 1;
   align-items: center;
   gap: var(--g-space-8);
   min-width: 0;
@@ -3503,6 +3507,26 @@ ul.chat-user-memory-changed {
 }
 
 .chat-queue-count {
+  color: var(--g-fg-3);
+}
+
+/*
+ * What the button beside it does to the turn that runs: it stops nothing, or it ends the turn and
+ * what the agent runs in the background. It is read before the press, so it is never cut.
+ */
+.chat-queue-said {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Two lines, with the room over and under them that one has in a row. */
+.chat-queue-said:has(> .chat-queue-does) {
+  padding-block: var(--g-space-6) var(--g-space-4);
+}
+
+.chat-queue-does {
+  display: block;
+  padding-left: calc(var(--g-space-6) + var(--g-space-8));
   color: var(--g-fg-3);
 }
 
@@ -3553,6 +3577,17 @@ ul.chat-user-memory-changed {
 
 .chat-queue li .g-button-icon {
   color: var(--g-fg-3);
+}
+
+/* What went wrong with a message takes a line of its own under it, and is never cut. */
+.chat-queue li[data-failed] {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.chat-queue li > .chat-queue-error {
+  flex: 1 0 100%;
+  padding-bottom: var(--g-space-6);
 }
 
 /*
@@ -4389,42 +4424,11 @@ ul.chat-user-memory-changed {
 
 /*
  * "+" (owner, 23 November 2026: a simpler message box): files, images and the canvas in one menu,
- * where a paperclip and a pen sat side by side. Bare at rest like its neighbours; open, it holds
- * the pressed step and its plus turns to a cross.
+ * where a paperclip and a pen sat side by side. A round button like every other; open, its plus
+ * turns to a cross.
  */
-.chat-add-popover > summary {
-  display: grid;
-  place-items: center;
-  width: var(--g-control);
-  height: var(--g-control);
-  border-radius: var(--g-radius-pill);
-  background-color: transparent;
-  color: var(--g-fg-3);
-  cursor: pointer;
-  list-style: none;
-  transition:
-    background-color var(--g-dur-micro) var(--g-ease),
-    color var(--g-dur-micro) var(--g-ease);
-}
-
-.chat-add-popover > summary::-webkit-details-marker {
-  display: none;
-}
-
 .chat-add-popover > summary > svg {
   transition: transform var(--g-dur-fast) var(--g-ease);
-}
-
-@media (hover: hover) {
-  .chat-add-popover > summary:hover {
-    background-color: var(--g-glass-control);
-    color: var(--g-fg-1);
-  }
-}
-
-.chat-add-popover[open]:not([data-closing]) > summary {
-  background-color: var(--g-glass-control-hover);
-  color: var(--g-fg-1);
 }
 
 .chat-add-popover[open]:not([data-closing]) > summary > svg {

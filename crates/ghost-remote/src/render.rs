@@ -7,6 +7,7 @@ use ghost_protocol::{
     GhostEvent, PermissionRequest, PromptOrigin, PromptSender, SessionStatus, StopReason, ToolCall,
     ToolStatus, UiPrompt, UiRequest,
     commands::{CommandRun, first_error, hide_secret_flags},
+    composer::SteeringState,
     session::{ChatSummary, HistoryItem},
     workspace::WorkspaceChat,
 };
@@ -112,6 +113,7 @@ pub fn digest(items: &[HistoryItem]) -> Digest {
     let mut users: HashMap<&str, (usize, Option<usize>)> = HashMap::new();
     // Who sent a steering message is said with its first state, before its text.
     let mut steered: HashMap<&str, &PromptSender> = HashMap::new();
+    let mut unread: Vec<(usize, usize)> = Vec::new();
     let mut messages: HashMap<&str, (usize, usize)> = HashMap::new();
     let mut tools: HashMap<&str, (usize, usize)> = HashMap::new();
     let mut waiting: Vec<Waiting> = Vec::new();
@@ -168,6 +170,16 @@ pub fn digest(items: &[HistoryItem]) -> Digest {
                 match place {
                     (turn, None) => turns[turn].prompt.push_str(text),
                     (turn, Some(steer)) => turns[turn].steers[steer].text.push_str(text),
+                }
+            }
+            // The turn did not read it: it waits, or stands in a later turn.
+            GhostEvent::SteeringStatus {
+                message_id,
+                state: SteeringState::Rejected,
+                ..
+            } => {
+                if let Some(&(turn, Some(steer))) = users.get(message_id.as_str()) {
+                    unread.push((turn, steer));
                 }
             }
             GhostEvent::MessageDelta { message_id, text } => {
@@ -240,6 +252,11 @@ pub fn digest(items: &[HistoryItem]) -> Digest {
             _ => {}
         }
     }
+    unread.sort_unstable();
+    unread.dedup();
+    for (turn, steer) in unread.into_iter().rev() {
+        turns[turn].steers.remove(steer);
+    }
     // An agent may ask by naming the call it announced, and no more: what that call holds is what
     // it asks for. The window shows the call above the request.
     for request in &mut waiting {
@@ -288,6 +305,25 @@ pub fn status(chat: &ChatSummary) -> String {
     } else {
         status.to_owned()
     }
+}
+
+/// A chat's status in a list of chats, with how much longer its owner set it aside for. The bot
+/// does not know the owner's clock, so it reads a length and no time.
+pub fn listed(chat: &ChatSummary, now: i64) -> String {
+    let status = status(chat);
+    let Some(snooze) = chat.snoozed else {
+        return status;
+    };
+    let Some(until) = snooze.until else {
+        return format!("{status}, set aside until it needs its owner");
+    };
+    let minutes = until.saturating_sub(now).max(0).div_euclid(60_000) + 1;
+    let left = match minutes {
+        ..=90 => format!("{minutes} min"),
+        91..=2_880 => format!("{} h", (minutes + 30) / 60),
+        _ => format!("{} days", (minutes + 720) / 1_440),
+    };
+    format!("{status}, set aside for another {left}")
 }
 
 /// Whether a chat is between turns, or its agent asks something: waiting for it would wait for
@@ -612,6 +648,7 @@ pub fn question(prompt: &UiPrompt) -> String {
 pub const RECENT_MS: i64 = 24 * 60 * 60 * 1000;
 
 /// The open chats as an inbox sorts them. The bot's `inbox` and the iPhone app's read the same.
+/// One that is set aside is in none of them until it is back.
 pub struct Sorted<'a> {
     /// Waiting for an answer.
     pub asking: Vec<&'a WorkspaceChat>,
@@ -621,7 +658,10 @@ pub struct Sorted<'a> {
 }
 
 pub fn sorted(chats: &[WorkspaceChat], now: i64) -> Sorted<'_> {
-    let open: Vec<&WorkspaceChat> = chats.iter().filter(|entry| !entry.archived).collect();
+    let open: Vec<&WorkspaceChat> = chats
+        .iter()
+        .filter(|entry| !entry.archived && entry.chat.snoozed.is_none())
+        .collect();
     let busy = |chat: &ChatSummary| {
         matches!(
             chat.status,
@@ -1278,7 +1318,7 @@ mod tests {
     use super::*;
     use ghost_protocol::{
         PermissionDecision, PermissionOption, PermissionOptionKind, ResolvedBy, ToolCall, ToolKind,
-        ToolUpdate,
+        ToolUpdate, workspace::Snooze,
     };
 
     fn items(events: Vec<GhostEvent>) -> Vec<HistoryItem> {
@@ -1370,6 +1410,7 @@ mod tests {
             usage: None,
             duration_ms: None,
             recovered: false,
+            speed: None,
         }
     }
 
@@ -1413,6 +1454,69 @@ mod tests {
             "updated_at": 0,
         }))
         .expect("summary")
+    }
+
+    /// A bot reads how much longer a chat is set aside for, never a time of its owner's clock.
+    #[test]
+    fn a_list_says_what_is_set_aside_and_for_how_much_longer() {
+        const MINUTE: i64 = 60_000;
+        let mut chat = summary(SessionStatus::Ready, false);
+        assert_eq!(listed(&chat, 0), "idle");
+        let mut said = |until: Option<i64>, now: i64| {
+            chat.snoozed = Some(Snooze { set_at: 0, until });
+            listed(&chat, now)
+        };
+        assert_eq!(said(None, 5), "idle, set aside until it needs its owner");
+        for (left, words) in [
+            (-5 * MINUTE, "1 min"),
+            (0, "1 min"),
+            (20 * MINUTE - 1, "20 min"),
+            (89 * MINUTE, "90 min"),
+            (90 * MINUTE, "2 h"),
+            (14 * 60 * MINUTE, "14 h"),
+            (47 * 60 * MINUTE, "47 h"),
+            (3 * 24 * 60 * MINUTE, "3 days"),
+        ] {
+            let words = format!("idle, set aside for another {words}");
+            assert_eq!(said(Some(1_000 + left), 1_000), words, "{left}");
+        }
+    }
+
+    /// An inbox leaves out what is set aside, whatever it does or asks.
+    #[test]
+    fn an_inbox_leaves_out_what_is_set_aside() {
+        let entry = |status, asks, aside: bool| -> WorkspaceChat {
+            let mut chat = summary(status, asks);
+            chat.updated_at = 5;
+            chat.snoozed = aside.then_some(Snooze {
+                set_at: 1,
+                until: None,
+            });
+            serde_json::from_value(serde_json::json!({
+                "chat": chat, "project_id": "p1", "folder_id": "f1", "pinned": false, "archived": false,
+            }))
+            .expect("entry")
+        };
+        let stages = [
+            (SessionStatus::Running, true),
+            (SessionStatus::Running, false),
+            (SessionStatus::Ready, false),
+            (SessionStatus::Failed, false),
+        ];
+        let count = |aside| {
+            let chats: Vec<WorkspaceChat> = stages
+                .iter()
+                .map(|(status, asks)| entry(*status, *asks, aside))
+                .collect();
+            let sorted = sorted(&chats, 6);
+            (
+                sorted.asking.len(),
+                sorted.working.len(),
+                sorted.finished.len(),
+            )
+        };
+        assert_eq!(count(false), (1, 1, 2));
+        assert_eq!(count(true), (0, 0, 0));
     }
 
     #[test]
@@ -1468,6 +1572,37 @@ mod tests {
         assert_eq!(turn.ended, None);
         assert_eq!(digest.waiting.len(), 1);
         assert_eq!(digest.waiting[0].id(), "p2");
+    }
+
+    /// A message the turn did not read is told in the turn that did.
+    #[test]
+    fn a_message_that_moved_on_is_told_once() {
+        let status = |id: &str, state| GhostEvent::SteeringStatus {
+            message_id: id.into(),
+            state,
+            detail: None,
+            step: None,
+        };
+        let digest = digest(&items(vec![
+            started("t1"),
+            user("t1.u", "Fix it"),
+            status("s1", SteeringState::Pending),
+            user("s1", "And the docs"),
+            status("s2", SteeringState::Pending),
+            user("s2", "Use pnpm"),
+            status("s2", SteeringState::Accepted),
+            ended("t1", StopReason::EndTurn),
+            status("s1", SteeringState::Rejected),
+            started("s1"),
+            user("s1.u", "And the docs"),
+        ]));
+        assert_eq!(digest.turns.len(), 2);
+        assert_eq!(
+            digest.turns[0].steers,
+            [(PromptOrigin::Person, "Use pnpm".into())]
+        );
+        assert_eq!(digest.turns[1].prompt, "And the docs");
+        assert!(digest.turns[1].steers.is_empty());
     }
 
     #[test]

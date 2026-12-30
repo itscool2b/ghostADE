@@ -4,6 +4,9 @@
  * and none can read it. A browser without IndexedDB (some private windows) pairs for the visit
  * only.
  */
+
+import { shelf } from "./shelf.ts";
+
 /**
  * How a computer looks: light, dark, or as its system is. Kept with the pairing, so the page wears it
  * before the computer answers. A pairing from before Ghost 0.31 has a theme beside it, which says
@@ -23,8 +26,7 @@ export interface SavedHost {
   readonly look?: Look;
 }
 
-const NAME = "auracode-remote";
-const STORE = "hosts";
+const run = shelf("auracode-remote", "hosts", { keyPath: "hostId" });
 const memory = new Map<string, SavedHost>();
 let persistent = true;
 
@@ -50,38 +52,14 @@ export function onHostsChanged(listener: () => void): () => void {
   return () => channel.close();
 }
 
-function database(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(NAME, 1);
-    request.onupgradeneeded = () => {
-      request.result.createObjectStore(STORE, { keyPath: "hostId" });
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
-
-async function run<T>(
-  mode: IDBTransactionMode,
-  work: (store: IDBObjectStore) => IDBRequest<T>,
-): Promise<T> {
-  const db = await database();
-  try {
-    return await new Promise<T>((resolve, reject) => {
-      const transaction = db.transaction(STORE, mode);
-      const request = work(transaction.objectStore(STORE));
-      transaction.oncomplete = () => resolve(request.result);
-      transaction.onerror = () => reject(transaction.error);
-      transaction.onabort = () => reject(transaction.error);
-    });
-  } finally {
-    db.close();
-  }
-}
-
 /** Whether pairings survive closing the page. */
 export function keepsPairings(): boolean {
   return persistent;
+}
+
+/** How many computers are paired: the worker names one in its notifications only among several. */
+export async function countHosts(): Promise<number> {
+  return run("readonly", (store) => store.count()).catch(() => memory.size);
 }
 
 export async function loadHosts(): Promise<SavedHost[]> {

@@ -13,6 +13,7 @@ import { chatSummary, FakeTransport } from "../lib/chat/testing";
 import { WorkspaceStore } from "../lib/workspace";
 import { worktreeRecoveryApi } from "../lib/worktreeRecovery";
 import { fixtureFolderMatches } from "./folderMatches";
+import { looseWorkspace } from "./looseFixture";
 import { FIXTURE_FOLDER, newChatFixture } from "./newChatWorktreeFixture";
 
 export async function mountNewChatSelectionFixture(
@@ -102,6 +103,7 @@ export async function mountNewChatSelectionFixture(
       target.folders.push(folder);
       return folder;
     },
+    ...looseWorkspace(data),
   });
   await workspace.refresh();
   const draft = new NewChatDraft(

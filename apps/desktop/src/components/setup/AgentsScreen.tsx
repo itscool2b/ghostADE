@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -12,9 +13,12 @@ import { workingChats } from "../../lib/agentUpdates";
 import { realAgents } from "../../lib/chat/agentLineup";
 import type { AppStore } from "../../lib/chat/appStore";
 import type { Transport } from "../../lib/chat/transport";
+import { bringIntoView } from "../../lib/hooks";
+import { moreAgentsStore } from "../../lib/moreAgents";
 import { PAGE_LEADS } from "../settings/settingsIndex";
 import { AgentConnect, type ConnectAgent, connectState } from "./AgentConnect";
 import { type AgentPhase, AgentRow } from "./AgentRow";
+import { MoreAgents } from "./MoreAgents";
 import "../settings/settings.css";
 import "./agents.css";
 import "./setup.css";
@@ -159,18 +163,21 @@ export function AgentsScreen({
   }, [app, embedded]);
   const agents = state.agents;
   const { connect, onPhase } = useConnectAgents(agents);
-  // The counts are about this computer, as setup's are: the built-in demo is not installed here.
-  const counted = agents === null ? null : realAgents(agents);
+  // The counts are about this computer, as setup's are: the built-in demo is not installed here,
+  // and what the person added themselves is counted by itself.
+  const counted = agents === null ? null : realAgents(agents).filter((agent) => !agent.added);
+  const yours = agents?.filter((agent) => agent.added).length ?? 0;
   const installed = counted?.filter((agent) => agent.availability.state === "ready").length ?? 0;
   const looking = counted?.filter((agent) => agent.availability.state === "checking").length ?? 0;
   const refresh = () => app.refreshAgents();
+  const more = transport.moreAgents;
   const summary = (
     <p aria-live="polite">
       {agents === null
         ? "Looking for the agents on this computer."
         : looking > 0
           ? `${installed} found so far. Still looking for ${looking}.`
-          : `${installed} of ${counted?.length ?? 0} installed on this computer.`}
+          : `${installed} of ${counted?.length ?? 0} installed on this computer${yours > 0 ? `, and ${yours} you added` : ""}.`}
     </p>
   );
   const refreshButton = (
@@ -178,7 +185,10 @@ export function AgentsScreen({
       type="button"
       className="g-button g-button-outline g-button-28"
       disabled={state.agentsRefreshing}
-      onClick={() => void refresh()}
+      onClick={() => {
+        void refresh();
+        if (more) void moreAgentsStore(more).read(true);
+      }}
     >
       {state.agentsRefreshing ? (
         <span className="agents-refreshing" aria-hidden="true">
@@ -202,6 +212,20 @@ export function AgentsScreen({
   const [chosen, setChosen] = useState<string | null>(null);
   const [pane, setPane] = useState<HTMLElement | null>(null);
   const paneId = useId();
+  // One that was just added is opened as soon as it stands in the list, in view and in hand.
+  const [arrives, setArrives] = useState<string | null>(null);
+  const split = useRef<HTMLDivElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: It stands there once the agents do.
+  useEffect(() => {
+    if (arrives === null) return;
+    const tab = [...(split.current?.querySelectorAll<HTMLElement>('[role="tab"]') ?? [])].find(
+      (one) => one.dataset.agent === arrives,
+    );
+    if (!tab) return;
+    setArrives(null);
+    tab.focus({ preventScroll: true });
+    bringIntoView(tab);
+  }, [arrives, agents]);
   const openId = agents?.some((agent) => agent.id === chosen)
     ? chosen
     : ((here[0] ?? agents?.[0])?.id ?? null);
@@ -242,7 +266,7 @@ export function AgentsScreen({
         <p>Looking for agents…</p>
       </div>
     ) : (
-      <div className="agents-split">
+      <div className="agents-split" ref={split}>
         <ul
           className="agent-list"
           data-glide=""
@@ -283,11 +307,22 @@ export function AgentsScreen({
       {list}
     </section>
   );
+  const others = more ? (
+    <MoreAgents
+      api={more}
+      agents={agents}
+      onOpen={(agentId) => {
+        setChosen(agentId);
+        setArrives(agentId);
+      }}
+    />
+  ) : null;
   if (embedded)
     return (
       <div className="agents-page" data-embedded="" data-setting="Agents">
         {joined}
         {section}
+        {others}
       </div>
     );
   return (
@@ -309,6 +344,7 @@ export function AgentsScreen({
         </header>
         {joined}
         {section}
+        {others}
       </div>
     </main>
   );

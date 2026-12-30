@@ -94,11 +94,12 @@ pub(crate) fn unknown_agent(headless: &Headless, id: &str) -> CliError {
 
 /// Ghost's own tools for an agent, which it starts from the program its session runs in
 /// (`ghost_core::paths::helper_program`): here this one, as the app answers the same flags. A chat
-/// without a window gets these two.
+/// without a window gets the first two, and a side chat's agent the last.
 fn helper(flag: Option<&OsString>) -> Option<fn()> {
     match flag?.to_str()? {
         "--ghost-memory-helper" => Some(ghost_core::memory_service::run_helper),
         "--ghost-terminal-helper" => Some(ghost_core::terminal_service::run_helper),
+        "--ghost-files-helper" => Some(ghost_core::files_service::run_helper),
         _ => None,
     }
 }

@@ -33,7 +33,7 @@ fn invalid(message: impl Into<String>) -> SessionError {
 
 /// A chat's folder: where every file is looked up, and how references may spell it.
 #[derive(Debug)]
-pub(super) struct Folder {
+pub(crate) struct Folder {
     /// Canonical; every check walks down from here.
     canonical: PathBuf,
     /// The canonical folder as tools spell it, then the saved spelling when it differs (a folder
@@ -42,7 +42,7 @@ pub(super) struct Folder {
 }
 
 impl Folder {
-    pub(super) fn new(saved: &Path) -> Option<Folder> {
+    pub(crate) fn new(saved: &Path) -> Option<Folder> {
         let canonical = saved.canonicalize().ok().filter(|path| path.is_dir())?;
         let mut spellings = vec![crate::fsutil::plain_path(&canonical)];
         let saved = crate::fsutil::plain_path(saved);
@@ -54,11 +54,32 @@ impl Folder {
             spellings,
         })
     }
+
+    pub(crate) fn root(&self) -> &Path {
+        &self.canonical
+    }
+
+    /// The folder as a person writes it.
+    pub(crate) fn shown(&self) -> String {
+        self.spellings
+            .last()
+            .unwrap_or(&self.canonical)
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    /// How a path may name the folder.
+    pub(crate) fn spellings(&self) -> Vec<&str> {
+        self.spellings
+            .iter()
+            .filter_map(|path| path.to_str())
+            .collect()
+    }
 }
 
 /// The file a reference names.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Found {
+pub(crate) struct Found {
     pub absolute: PathBuf,
     /// From the folder, with `/` between parts.
     pub relative: String,
@@ -181,7 +202,7 @@ fn position(line: Option<u32>, column: Option<u32>) -> Option<Position> {
 }
 
 /// The files `references` name, in order.
-pub(super) fn resolve(folder: &Folder, references: &[String]) -> Vec<Option<Found>> {
+pub(crate) fn resolve(folder: &Folder, references: &[String]) -> Vec<Option<Found>> {
     let mut found = Vec::with_capacity(references.len());
     let mut unanchored = Vec::new();
     for (index, reference) in references.iter().enumerate() {

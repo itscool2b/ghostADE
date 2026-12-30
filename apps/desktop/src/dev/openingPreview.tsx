@@ -117,7 +117,7 @@ function Opening({
           }}
           onNewChat={() => {}}
           onNewProject={() => {}}
-          onShowArchived={() => {}}
+          onView={() => {}}
         />
       </aside>
       <main className="chat-main">

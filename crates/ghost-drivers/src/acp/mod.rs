@@ -18,10 +18,12 @@
 
 pub mod callbacks;
 pub mod dialect;
+pub mod errand;
 pub mod map;
 pub mod options;
 pub mod permissions;
 pub mod requests;
+mod speed;
 pub mod terminals;
 mod vendor_updates;
 pub mod wire;
@@ -42,7 +44,7 @@ use ghost_process::{
     STDERR_TAIL_BYTES, ShutdownPlan, ShutdownReport, SpawnError, SpawnSpec, SpawnedProcess,
     StdoutItem, TopKeys,
 };
-use ghost_protocol::session::{AuthCommand, AuthPrompt, ConfigCategory, ConfigValue};
+use ghost_protocol::session::{AuthCommand, AuthPrompt, ConfigCategory, ConfigOption, ConfigValue};
 use ghost_protocol::{
     AutoAnswer, Autonomy, AutonomyState, Capabilities, ErrorKind, GhostEvent, NoticeLevel,
     PermissionRequest, PromptPart, SlashCommand, StopReason, TokenUsage, UiAnswer, UiRequest,
@@ -55,8 +57,8 @@ use tokio::time::Instant;
 
 use crate::driver::{
     AgentDriver, ChannelClosed, DriverCommand, DriverContext, DriverError, DriverEvent, DriverExit,
-    DriverStatus, EventPermit, EventSender, LoggedCommand, PermissionOutcome, ReadyInfo,
-    ReplaySummary, ResumeOutcome, SessionSetup, StopPlan,
+    DriverStatus, EventPermit, EventSender, LoggedCommand, PermissionOutcome, PromptSpeed,
+    ReadyInfo, ReplaySummary, ResumeOutcome, SessionSetup, StopPlan,
 };
 use crate::jsonrpc::{Incoming, RpcError, RpcOut, codes, parse_line};
 use dialect::{AcpDialect, AutonomyCandidate, DialectReply, dialect_for};
@@ -92,6 +94,9 @@ pub const EXIT_AFTER_EOF_GRACE: Duration = Duration::from_secs(2);
 /// `MODE_RETRY_WAIT` times the attempt before each.
 pub const MODE_RETRIES: u32 = 3;
 pub const MODE_RETRY_WAIT: Duration = Duration::from_millis(250);
+
+/// How long an agent has to sign in again on a chat's own connection (`Session::sign_in_here`).
+pub const SIGN_IN_HERE: Duration = Duration::from_secs(3 * 60);
 
 /// The reason a resume falls back to a new session when the agent can continue none.
 pub const CANNOT_CONTINUE: &str = "this agent can't continue earlier sessions";
@@ -131,6 +136,9 @@ async fn run(ctx: DriverContext) -> DriverExit {
         spawner,
         setup,
     } = ctx;
+    if let Err(refused) = crate::asker::admit(ghost_protocol::DriverKind::Acp, &setup) {
+        return refused;
+    }
     let mut outbox = Outbox::new(events);
     let mut held = VecDeque::new();
     outbox.push(DriverEvent::Status(DriverStatus::Spawning));
@@ -365,6 +373,8 @@ enum End {
 enum Purpose {
     Initialize,
     Open(OpenKind),
+    /// The sign-in the open waits for.
+    SignIn(OpenKind),
     Prompt,
     SetOption(SetOptionOp),
     /// An autonomy candidate's mode change; `in_effect` when its policy already applies.
@@ -420,6 +430,35 @@ struct PromptState {
     request: i64,
     turn_id: String,
     cancelling: bool,
+    /// How fast it may run.
+    rule: PromptSpeed,
+    /// The speed last passed on for it.
+    speed: Option<String>,
+    /// The agent got faster by itself during it and was told to go back.
+    taken_back: bool,
+}
+
+/// A prompt on its way to the agent.
+struct WaitingPrompt {
+    turn_id: String,
+    parts: Vec<PromptPart>,
+    rule: PromptSpeed,
+    /// The speeds asked for because of this prompt. Each is asked for once.
+    tried: Vec<String>,
+    /// Why the agent did not take the last of them.
+    refused: Option<String>,
+}
+
+impl WaitingPrompt {
+    fn new(turn_id: String, parts: Vec<PromptPart>, rule: PromptSpeed) -> WaitingPrompt {
+        WaitingPrompt {
+            turn_id,
+            parts,
+            rule,
+            tried: Vec::new(),
+            refused: None,
+        }
+    }
 }
 
 /// One change to options or autonomy; they run one at a time, in order. On a dialect that changes
@@ -450,6 +489,8 @@ enum Origin {
     Desired,
     /// A mode change that waited for the turn to end.
     Deferred,
+    /// The speed the waiting prompt runs at.
+    Speed,
 }
 
 /// One change of autonomy (spec 5.5.2). A `SetAutonomy` takes effect at once for the policy: each
@@ -630,9 +671,11 @@ struct Session {
     op_busy: bool,
     /// An autonomy op whose refused mode change goes out again at this time; later ops wait.
     mode_retry: Option<(Instant, AutonomyOp)>,
-    /// A prompt that arrived while mode or option changes were on their way: it goes out once
-    /// they land, so it never runs under the agent's previous mode.
-    waiting_prompt: Option<(String, Vec<PromptPart>)>,
+    /// A prompt that arrived while mode or option changes were on their way, or that needs another
+    /// speed than the agent stands at: it goes out once they land, so it never runs under the
+    /// agent's previous mode or speed.
+    waiting_prompt: Option<WaitingPrompt>,
+    speeds: speed::Speeds,
     /// Mode changes parked until the turn ends (dialects that change mode only while idle).
     after_turn: Vec<Op>,
     /// Commands that arrived before `Ready`, with when they arrived.
@@ -815,6 +858,7 @@ impl Session {
             op_busy: false,
             mode_retry: None,
             waiting_prompt: None,
+            speeds: speed::Speeds::default(),
             after_turn: Vec::new(),
             held,
             dropped_before_ready: 0,
@@ -991,9 +1035,11 @@ impl Session {
                 "ACP does not advertise MCP status or OAuth management. Use this agent's native customization route; restart an idle chat to reconnect its configured MCP servers.",
             ),
             DriverCommand::Shutdown { plan } => self.begin_close(End::Closed, plan),
-            DriverCommand::Prompt { turn, parts } => self.on_prompt(turn.turn_id, &parts),
+            DriverCommand::Prompt { turn, parts, speed } => {
+                self.on_prompt(WaitingPrompt::new(turn.turn_id, parts, speed));
+            }
             DriverCommand::Interrupt => {
-                if let Some((turn_id, _)) = self.waiting_prompt.take() {
+                if let Some(WaitingPrompt { turn_id, .. }) = self.waiting_prompt.take() {
                     // It never reached the agent.
                     self.outbox.push(DriverEvent::TurnEnded {
                         turn_id,
@@ -1281,6 +1327,10 @@ impl Session {
         match purpose {
             Purpose::Initialize => self.on_initialized(result),
             Purpose::Open(kind) => self.on_opened(kind, result),
+            Purpose::SignIn(kind) => match result {
+                Ok(_) => self.send_open(kind),
+                Err(_) => self.needs_sign_in(),
+            },
             Purpose::Prompt => self.on_prompt_reply(request_id, result),
             Purpose::SetOption(op) => {
                 self.op_busy = false;
@@ -1358,9 +1408,16 @@ impl Session {
         } = &kind
         {
             let notice = fresh_notice(reason);
-            self.push_notice(NoticeLevel::Info, notice);
+            self.push_fresh(notice);
         }
         self.send_open(kind);
+    }
+
+    /// Says that a new session was started in place of the one asked for.
+    fn push_fresh(&mut self, notice: String) {
+        if !self.setup.native_start.caller_tells {
+            self.push_notice(NoticeLevel::Info, notice);
+        }
     }
 
     fn send_open(&mut self, kind: OpenKind) {
@@ -1450,20 +1507,16 @@ impl Session {
             {
                 self.replay = None;
                 let reason = self.not_found_reason(&error).unwrap_or_default();
-                self.push_notice(NoticeLevel::Info, fresh_notice(&reason));
+                self.push_fresh(fresh_notice(&reason));
                 self.send_open(OpenKind::New {
                     fresh: Some(reason),
                 });
             }
-            (_, Err(Failure::Rpc(error))) if error.code == codes::AUTH_REQUIRED => {
-                let prompt = self.auth_prompt();
-                self.outbox.push(DriverEvent::AuthRequired(prompt));
-                let error = DriverError {
-                    kind: ErrorKind::AuthRequired,
-                    message: format!("{} needs you to sign in.", self.agent_label()),
-                    detail: None,
-                };
-                self.fail_start(error, false, ShutdownPlan::STANDARD);
+            (kind, Err(Failure::Rpc(error))) if error.code == codes::AUTH_REQUIRED => {
+                match self.last_sign_in() {
+                    Some(method) => self.sign_in_here(&method, kind),
+                    None => self.needs_sign_in(),
+                }
             }
             (_, Err(Failure::Rpc(error))) => {
                 self.fail_start(agent_error(&error), true, ShutdownPlan::STANDARD);
@@ -1480,6 +1533,50 @@ impl Session {
                 self.fail_start(protocol_error(message), false, ShutdownPlan::STANDARD);
             }
         }
+    }
+
+    /// The way the person last signed in, when the agent still offers it. Once per start.
+    fn last_sign_in(&mut self) -> Option<String> {
+        let method = self.setup.native_start.sign_in.take()?;
+        self.init
+            .auth_methods
+            .iter()
+            .any(|offered| offered.id == method && offered.kind == wire::AuthMethodKind::Agent)
+            .then_some(method)
+    }
+
+    /// The agent asks for a sign-in although the person signed in to it: it keeps one only for
+    /// the connection it was made on. It is asked for here too, then the session is opened.
+    fn sign_in_here(&mut self, method: &str, open: OpenKind) {
+        let notice = format!(
+            "{} signs in again for this chat. It may open a page in your browser.",
+            self.agent_label()
+        );
+        self.push_notice(NoticeLevel::Info, notice);
+        // A failed write means the agent is gone; its exit ends the start.
+        if let Ok(id) = self
+            .rpc
+            .request(methods::AUTHENTICATE, requests::authenticate(method))
+        {
+            self.pending.insert(
+                id,
+                Request {
+                    purpose: Purpose::SignIn(open),
+                    deadline: Some(Instant::now() + SIGN_IN_HERE),
+                },
+            );
+        }
+    }
+
+    fn needs_sign_in(&mut self) {
+        let prompt = self.auth_prompt();
+        self.outbox.push(DriverEvent::AuthRequired(prompt));
+        let error = DriverError {
+            kind: ErrorKind::AuthRequired,
+            message: format!("{} needs you to sign in.", self.agent_label()),
+            detail: None,
+        };
+        self.fail_start(error, false, ShutdownPlan::STANDARD);
     }
 
     /// When an error answer to a resume or load means the session does not exist (spec 5.3.2):
@@ -1549,8 +1646,15 @@ impl Session {
                 return;
             }
         }
-        self.outbox.push(DriverEvent::Options(model.options()));
+        // A saved speed is asked for by the first prompt that runs at it, and waits without a word
+        // while the model has none.
+        for (id, value) in &self.setup.desired {
+            if speed::Speeds::is_one(&model, id) {
+                self.speeds.choose(id, value.clone());
+            }
+        }
         self.options = Some(model);
+        self.push_options();
         // Updates that arrived before the session had a name.
         self.early_bytes = 0;
         for params in std::mem::take(&mut self.early) {
@@ -1585,6 +1689,13 @@ impl Session {
                 continue;
             }
             if restored_plan && option_id == crate::controls::ACCESS {
+                continue;
+            }
+            if self
+                .options
+                .as_ref()
+                .is_some_and(|options| speed::Speeds::is_one(options, &option_id))
+            {
                 continue;
             }
             self.ops.push_back(Op::SetOption(SetOptionOp {
@@ -1681,9 +1792,16 @@ impl Session {
         if commands.is_empty() {
             commands = self.dialect.fallback_auth_commands(launch, env);
         }
+        // Ghost's own agents have a dialect of their own and a sign-in Ghost knows.
+        let methods = if self.dialect.id() == "generic" {
+            errand::answer(&self.init, 0).sign_in
+        } else {
+            Vec::new()
+        };
         AuthPrompt {
             message: format!("{} needs you to sign in.", self.agent_label()),
             commands,
+            methods,
         }
     }
 
@@ -1819,9 +1937,14 @@ impl Session {
             return;
         };
         let before = options.current_mode().map(str::to_owned);
+        let earlier = options.clone();
         options.replace_real(raw);
         let after = options.current_mode().map(str::to_owned);
+        self.speeds.listed();
+        self.follow_speeds(&earlier);
         self.push_options();
+        self.report_speed();
+        self.take_speed_back();
         if before != after
             && let Some(mode) = after
         {
@@ -1858,20 +1981,177 @@ impl Session {
 
     fn push_options(&mut self) {
         if let Some(options) = &self.options {
-            self.outbox.push(DriverEvent::Options(options.options()));
+            let shown = self.speeds.show(options.options(), self.dialect.id());
+            self.outbox.push(DriverEvent::Options(shown));
         }
+    }
+
+    // ---- speeds ----------------------------------------------------------------------------
+
+    /// Whether a prompt runs, or waits to run, at another speed than the chat is set to.
+    fn at_another_speed(&self) -> bool {
+        let rule = self
+            .prompt
+            .as_ref()
+            .map(|prompt| &prompt.rule)
+            .or_else(|| self.waiting_prompt.as_ref().map(|prompt| &prompt.rule));
+        rule.is_some_and(|rule| *rule != PromptSpeed::Chosen)
+    }
+
+    /// The agent changed its options by itself. A speed it changed is the chat's from now on,
+    /// unless Ghost's own change or prompt is behind it, or another model brought its own.
+    fn follow_speeds(&mut self, earlier: &OptionModel) {
+        let Some(options) = &self.options else {
+            return;
+        };
+        let model = |options: &OptionModel| {
+            options
+                .by_category(ConfigCategory::Model)
+                .map(ConfigOption::current)
+        };
+        let ours = self.pending.values().any(|request| {
+            matches!(&request.purpose, Purpose::SetOption(op) if op.origin == Origin::Speed)
+        });
+        if ours || self.at_another_speed() || model(earlier) != model(options) {
+            return;
+        }
+        let changed: Vec<(String, ConfigValue)> = options
+            .speeds()
+            .filter(|option| {
+                earlier
+                    .get(&option.id)
+                    .is_some_and(|before| before.current() != option.current())
+            })
+            .map(|option| (option.id.clone(), option.current()))
+            .collect();
+        for (option_id, value) in changed {
+            self.speeds.follow(&option_id, value);
+        }
+    }
+
+    /// Passes on the speed the agent stands at while a turn runs, when that is another than the
+    /// one last passed on.
+    fn report_speed(&mut self) {
+        let (Some(options), Some(prompt)) = (&self.options, &mut self.prompt) else {
+            return;
+        };
+        let speed = speed::faster(options);
+        if speed == prompt.speed {
+            return;
+        }
+        prompt.speed.clone_from(&speed);
+        self.outbox.push(DriverEvent::TurnSpeed {
+            turn_id: prompt.turn_id.clone(),
+            speed,
+        });
+    }
+
+    /// The agent got faster by itself during a prompt of Ghost's, as a `/fast` of its own does. It
+    /// is told to go back, once.
+    fn take_speed_back(&mut self) {
+        let (Some(options), Some(prompt)) = (&self.options, &mut self.prompt) else {
+            return;
+        };
+        if prompt.rule == PromptSpeed::Chosen
+            || prompt.taken_back
+            || speed::faster(options).is_none()
+        {
+            return;
+        }
+        let Some(change) = self.speeds.change(options, &prompt.rule, &[]) else {
+            return;
+        };
+        prompt.taken_back = true;
+        self.ops.push_back(Op::SetOption(SetOptionOp {
+            option_id: change.option_id,
+            value: change.value,
+            reply: None,
+            origin: Origin::Speed,
+            deadline: None,
+        }));
+        self.pump_ops();
+    }
+
+    /// Brings the agent to the speed `prompt` runs at. The prompt when it may go now; otherwise it
+    /// waits for the change it needs, or ended without being sent.
+    fn at_its_speed(&mut self, mut prompt: WaitingPrompt) -> Option<WaitingPrompt> {
+        let Some(options) = &self.options else {
+            return Some(prompt);
+        };
+        if let Some(change) = self.speeds.change(options, &prompt.rule, &prompt.tried) {
+            self.speeds.keep_own(options, &change.option_id);
+            prompt.tried.push(change.option_id.clone());
+            prompt.refused = None;
+            self.waiting_prompt = Some(prompt);
+            self.ops.push_back(Op::SetOption(SetOptionOp {
+                option_id: change.option_id,
+                value: change.value,
+                reply: None,
+                origin: Origin::Speed,
+                deadline: None,
+            }));
+            self.pump_ops();
+            return None;
+        }
+        // What was asked for and did not come about.
+        let Some(missed) = self.speeds.change(options, &prompt.rule, &[]) else {
+            return Some(prompt);
+        };
+        let why = prompt
+            .refused
+            .take()
+            .map_or_else(String::new, |message| format!(" ({message})"));
+        let Some(option) = options.get(&missed.option_id) else {
+            return Some(prompt);
+        };
+        let agent = self.agent_label();
+        let wanted = speed::named(option, &missed.value);
+        let current = option.current();
+        if option.faster_speed(&missed.value).is_none()
+            && let Some(faster) = self.speeds.may_be_at(option)
+        {
+            let stands = if self.speeds.is_unsure(&missed.option_id) {
+                "may still be at"
+            } else {
+                "stayed at"
+            };
+            self.outbox.push(DriverEvent::TurnEnded {
+                turn_id: prompt.turn_id,
+                stop_reason: StopReason::Error,
+                usage: None,
+                error: Some(DriverError {
+                    kind: ErrorKind::NotSent,
+                    message: format!(
+                        "{agent} {stands} {faster}{why}, so this prompt was not sent."
+                    ),
+                    detail: None,
+                }),
+            });
+            return None;
+        }
+        // It did not get faster, or not slower than ordinary. The prompt goes; it is said once, and
+        // the chat is set to what the agent has.
+        self.push_notice(
+            NoticeLevel::Warning,
+            format!("{agent} did not switch to {wanted}{why}. It goes on at the speed it had."),
+        );
+        if prompt.rule == PromptSpeed::Chosen {
+            self.speeds.choose(&missed.option_id, current);
+            self.push_options();
+        }
+        Some(prompt)
     }
 
     // ---- turns -----------------------------------------------------------------------------
 
-    fn on_prompt(&mut self, turn_id: String, parts: &[PromptPart]) {
+    fn on_prompt(&mut self, prompt: WaitingPrompt) {
         if !self.ready || self.session_id.is_none() {
-            self.outbox.push(not_ready(turn_id));
+            self.outbox.push(not_ready(prompt.turn_id));
             return;
         }
         if self.prompt.is_some() || self.waiting_prompt.is_some() {
             self.outbox.push(DriverEvent::TurnEnded {
-                turn_id,
+                turn_id: prompt.turn_id,
                 stop_reason: StopReason::Error,
                 usage: None,
                 error: Some(internal("A turn is already running.")),
@@ -1879,14 +2159,14 @@ impl Session {
             return;
         }
         let blocks = match crate::attachments::acp(
-            parts,
+            &prompt.parts,
             self.setup.attachment_dir.as_deref(),
             self.init.image,
         ) {
             Ok(blocks) => blocks,
             Err(message) => {
                 self.outbox.push(DriverEvent::TurnEnded {
-                    turn_id,
+                    turn_id: prompt.turn_id,
                     stop_reason: StopReason::Error,
                     usage: None,
                     error: Some(internal(&message)),
@@ -1897,9 +2177,12 @@ impl Session {
         // Sent now, it would run under the agent's previous mode (and Hermes refuses a mode change
         // that races a prompt), so it waits for the changes queued before it.
         if self.ops_pending() {
-            self.waiting_prompt = Some((turn_id, parts.to_vec()));
+            self.waiting_prompt = Some(prompt);
             return;
         }
+        let Some(WaitingPrompt { turn_id, rule, .. }) = self.at_its_speed(prompt) else {
+            return;
+        };
         let session_id = self.session_id.clone().unwrap_or_default();
         for event in self.mapper.begin_turn(&turn_id, Instant::now()) {
             self.push(event);
@@ -1922,7 +2205,11 @@ impl Session {
                     request,
                     turn_id,
                     cancelling: false,
+                    rule,
+                    speed: None,
+                    taken_back: false,
                 });
+                self.report_speed();
             }
             Err(_) => {
                 for event in self.mapper.end_turn(Instant::now()) {
@@ -2199,13 +2486,27 @@ impl Session {
                 option_id,
                 value,
                 reply,
-            } => self.ops.push_back(Op::SetOption(SetOptionOp {
-                option_id,
-                value,
-                reply: Some(reply),
-                origin: Origin::User,
-                deadline: Some(arrived + self.setup.timings.request),
-            })),
+            } => {
+                // A prompt of Ghost's runs at its own speed: what the person chooses meanwhile
+                // holds from their next one.
+                if self.at_another_speed()
+                    && let Some(options) = &self.options
+                    && speed::Speeds::is_one(options, &option_id)
+                    && options.validate(&option_id, &value).is_ok()
+                {
+                    self.speeds.choose(&option_id, value);
+                    self.push_options();
+                    let _ = reply.send(Ok(()));
+                    return;
+                }
+                self.ops.push_back(Op::SetOption(SetOptionOp {
+                    option_id,
+                    value,
+                    reply: Some(reply),
+                    origin: Origin::User,
+                    deadline: Some(arrived + self.setup.timings.request),
+                }));
+            }
             DriverCommand::SetAutonomy { autonomy, reply } => {
                 if !self.dialect.autonomy_levels().contains(&autonomy) {
                     let _ = reply.send(Err(protocol_error(format!(
@@ -2245,9 +2546,9 @@ impl Session {
         }
         if self.phase == Phase::Running
             && !self.ops_pending()
-            && let Some((turn_id, parts)) = self.waiting_prompt.take()
+            && let Some(prompt) = self.waiting_prompt.take()
         {
-            self.on_prompt(turn_id, &parts);
+            self.on_prompt(prompt);
         }
     }
 
@@ -2306,10 +2607,13 @@ impl Session {
                         detail: None,
                     }),
                 ),
+                Origin::Speed => self.speed_refused(message),
             }
             return;
         }
-        let already = options.is_current(&op.option_id, &op.value);
+        let already =
+            options.is_current(&op.option_id, &op.value) && !self.speeds.is_unsure(&op.option_id);
+        let is_speed = speed::Speeds::is_one(options, &op.option_id);
         let is_mode = self.mode_option_id().as_deref() == Some(op.option_id.as_str())
             || matches!(
                 op.option_id.as_str(),
@@ -2323,6 +2627,11 @@ impl Session {
                 if let Some(mode) = self.current_mode() {
                     self.check_hand_picked(&mode);
                 }
+            }
+            // The agent stands at it because of a prompt of Ghost's: only the chat's own changes.
+            if is_speed && op.origin == Origin::User && self.speeds.choose(&op.option_id, op.value)
+            {
+                self.push_options();
             }
             send(op.reply, Ok(()));
             return;
@@ -2347,7 +2656,9 @@ impl Session {
                 Origin::User => self.defer_mode_change(op),
                 // A parked change whose turn ended while another request was on its way, with a
                 // new turn begun meanwhile: it waits for this turn too.
-                Origin::Deferred | Origin::Desired => self.park(Op::SetOption(op)),
+                Origin::Deferred | Origin::Desired | Origin::Speed => {
+                    self.park(Op::SetOption(op));
+                }
             }
             return;
         }
@@ -2446,6 +2757,15 @@ impl Session {
     }
 
     fn finish_set_option(&mut self, op: SetOptionOp, result: Result<Value, Failure>) {
+        let is_speed = self
+            .options
+            .as_ref()
+            .is_some_and(|options| speed::Speeds::is_one(options, &op.option_id));
+        if is_speed && matches!(result, Err(Failure::Timeout)) {
+            self.speeds.not_answered(&op.option_id, op.value.clone());
+        } else if result.is_ok() {
+            self.speeds.answered(&op.option_id);
+        }
         let is_mode = self.mode_option_id().as_deref() == Some(op.option_id.as_str())
             || matches!(
                 op.option_id.as_str(),
@@ -2460,11 +2780,13 @@ impl Session {
                         options.set_pending(&op.option_id, None);
                     }
                 }
+                let answer = self.speed_changed(&op);
                 self.push_options();
+                self.report_speed();
                 if is_mode && let Some(mode) = self.current_mode() {
                     self.check_hand_picked(&mode);
                 }
-                send(op.reply, Ok(()));
+                send(op.reply, answer);
             }
             Err(failure) => {
                 let message = failure_message(&failure, &self.setup);
@@ -2482,6 +2804,7 @@ impl Session {
                             detail: failure_detail(&failure),
                         }),
                     ),
+                    Origin::Speed => self.speed_refused(message),
                     Origin::Desired => {
                         let notice = format!(
                             "Ghost could not restore the {name} you chose earlier ({message})."
@@ -2505,6 +2828,47 @@ impl Session {
                 }
             }
         }
+    }
+
+    /// The agent did not take the speed the waiting prompt asked for.
+    fn speed_refused(&mut self, message: String) {
+        if let Some(prompt) = &mut self.waiting_prompt {
+            prompt.refused = Some(message);
+        }
+    }
+
+    /// The agent answered a change of an option. A speed the person chose is the chat's from now
+    /// on; an agent that says yes and stands at another speed said no.
+    fn speed_changed(&mut self, op: &SetOptionOp) -> Result<(), DriverError> {
+        let Some(option) = self
+            .options
+            .as_ref()
+            .and_then(|options| options.get(&op.option_id))
+            .filter(|option| option.category == ConfigCategory::Speed)
+        else {
+            return Ok(());
+        };
+        let current = option.current();
+        let kept = "it kept the speed it had";
+        match op.origin {
+            Origin::User => {
+                let taken = current == op.value;
+                self.speeds.choose(&op.option_id, current);
+                if !taken {
+                    return Err(DriverError {
+                        kind: ErrorKind::AgentError,
+                        message: format!(
+                            "{} did not change its speed: {kept}.",
+                            self.agent_label()
+                        ),
+                        detail: None,
+                    });
+                }
+            }
+            Origin::Speed if current != op.value => self.speed_refused(kept.to_owned()),
+            Origin::Speed | Origin::Desired | Origin::Deferred => {}
+        }
+        Ok(())
     }
 
     /// The next candidate worth trying (spec 5.5.2): its mode is offered, or it changes none.
@@ -2871,7 +3235,7 @@ impl Session {
         self.mode_retry = None;
         self.after_turn.clear();
         self.held.clear();
-        if let Some((turn_id, _)) = self.waiting_prompt.take() {
+        if let Some(WaitingPrompt { turn_id, .. }) = self.waiting_prompt.take() {
             // Rule: every prompt ends once; this one never reached the agent.
             let closed = matches!(self.end, Some(End::Closed));
             self.outbox.push(DriverEvent::TurnEnded {

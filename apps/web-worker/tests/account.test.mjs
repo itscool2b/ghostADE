@@ -441,7 +441,7 @@ test("a session is needed, and is exactly the token that was given", async () =>
   assert.equal((await call("me", { token: other.token })).status, 200);
 });
 
-test("an entitlement is what the relay checks, for up to five computers", async () => {
+test("an entitlement is what the relay checks, for one computer of an account", async () => {
   const { token, account } = await signIn("computers@example.com");
   for (const computer of [undefined, "short", `${"A".repeat(21)}!`, "A".repeat(23)])
     assert.equal(
@@ -474,22 +474,97 @@ test("an entitlement is what the relay checks, for up to five computers", async 
   assert.equal(body.expires, said.exp);
   // The same computer again is the same computer, renamed.
   await call("entitlement", { token, body: { computer: COMPUTER, name: "Desk\u0007top" } });
-  const tag = (letter) => letter.repeat(22);
-  for (const letter of ["B", "C", "D", "E"])
+  const listed = await (await call("me", { token })).json();
+  assert.deepEqual(
+    listed.computers.map((one) => [one.rid, one.name]),
+    [[COMPUTER, "Desktop"]],
+  );
+});
+
+test("an account signs in on as many computers as the largest plan serves", async () => {
+  const { token, account, maxComputers, limit } = await signIn("many-computers@example.com");
+  // How many can be reached at once is the relay's to say: a free account signs in on as many.
+  assert.deepEqual([limit, maxComputers], [2, 25]);
+  const tag = (number) => String(number).padStart(22, "0");
+  const asks = async (number) =>
+    call("entitlement", { token, body: { computer: tag(number), name: `Computer ${number}` } });
+  const listed = async () =>
+    (await (await call("me", { token })).json()).computers
+      .map((one) => Number(one.rid))
+      .sort((a, b) => a - b);
+  const heard = (number, ago) =>
+    site
+      .prepare("UPDATE account_computers SET last_seen = ?3 WHERE account_id = ?1 AND rid = ?2")
+      .bind(account.id, tag(number), now() - ago)
+      .run();
+  for (let number = 1; number <= 25; number += 1)
+    assert.equal((await asks(number)).status, 200, String(number));
+  const refused = await asks(26);
+  assert.equal(refused.status, 409);
+  assert.equal(
+    (await refused.json()).error,
+    "This account is signed in on 25 computers already. Remove one in Settings, Remote access, then try again.",
+  );
+  // Those that are on the list stay signed in, however full it is.
+  assert.equal((await asks(1)).status, 200);
+  assert.equal((await listed()).length, 25);
+  // Taking one off makes room, and so does one that was not heard from for thirty days. It is
+  // still listed, and it is refused nothing: with room it is simply there again.
+  assert.equal((await call("forget", { token, body: { computer: tag(2) } })).status, 200);
+  assert.equal((await asks(26)).status, 200);
+  await heard(3, 30 * 86400 - 60);
+  assert.equal((await asks(27)).status, 409);
+  await heard(3, 30 * 86400);
+  assert.equal((await asks(27)).status, 200);
+  assert.ok((await listed()).includes(3));
+  assert.equal((await listed()).length, 26);
+  assert.equal((await asks(3)).status, 200);
+  assert.equal((await asks(28)).status, 409);
+  // Not heard from for as long as a sign-in lasts, it is signed out by now, and leaves the list.
+  await heard(3, 90 * 86400 - 60);
+  assert.equal((await asks(28)).status, 409);
+  await heard(4, 90 * 86400);
+  await heard(5, 90 * 86400);
+  assert.equal((await asks(28)).status, 200);
+  const left = await listed();
+  assert.ok(left.includes(3) && left.includes(28));
+  assert.ok(!left.includes(4) && !left.includes(5));
+});
+
+test("signing out takes the computer off the list when the app names it", async () => {
+  const one = await signIn("signing-out@example.com");
+  const other = await signIn("signing-out@example.com");
+  const stranger = await signIn("somebody-else@example.com");
+  const laptop = "L".repeat(22);
+  const listed = async (token) =>
+    (await (await call("me", { token })).json()).computers.map((computer) => computer.rid).sort();
+  for (const [session, computer] of [
+    [one, COMPUTER],
+    [other, laptop],
+    [stranger, laptop],
+  ])
     assert.equal(
-      (await call("entitlement", { token, body: { computer: tag(letter) } })).status,
+      (await call("entitlement", { token: session.token, body: { computer } })).status,
       200,
     );
-  const sixth = await call("entitlement", { token, body: { computer: tag("F") } });
-  assert.equal(sixth.status, 409);
-  assert.match((await sixth.json()).error, /five computers/);
-  const listed = await (await call("me", { token })).json();
-  assert.equal(listed.computers.length, 5);
-  assert.ok(listed.computers.some((one) => one.rid === COMPUTER && one.name === "Desktop"));
-  // Taking one off frees its place.
-  const freed = await call("forget", { token, body: { computer: tag("B") } });
-  assert.equal((await freed.json()).computers.length, 4);
-  assert.equal((await call("entitlement", { token, body: { computer: tag("F") } })).status, 200);
+  assert.deepEqual(await listed(other.token), [COMPUTER, laptop].sort());
+  // Its place at the relay is free, so it is gone from the account's list, and from no other.
+  const out = await call("signout", { token: other.token, body: { computer: laptop } });
+  assert.equal(out.status, 200);
+  assert.deepEqual(await out.json(), { signedOut: true });
+  assert.equal((await call("me", { token: other.token })).status, 401);
+  assert.deepEqual(await listed(one.token), [COMPUTER]);
+  assert.deepEqual(await listed(stranger.token), [laptop]);
+  // An app that could not give the place back names nothing, and nothing odd is taken for a
+  // computer: signed out all the same, and still on the list, where it can be removed.
+  for (const body of [{}, { computer: "short" }, { computer: 7 }]) {
+    const { token } = await signIn("signing-out@example.com");
+    assert.equal((await call("signout", { token, body })).status, 200);
+    assert.equal((await call("me", { token })).status, 401);
+    assert.deepEqual(await listed(one.token), [COMPUTER], JSON.stringify(body));
+    // Three codes an hour is the rule, not this test's subject.
+    await site.prepare("DELETE FROM account_codes").run();
+  }
 });
 
 test("a code for a bot says whose computers it may ask, and opens nothing", async () => {

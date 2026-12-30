@@ -26,8 +26,8 @@ import { oneProfile } from "./profilesFixture";
 
 type Mode = "delete-data" | "delete-data-worktrees" | "delete-data-macos";
 
-const WINDOWS_ROOT = "C:\\Users\\you\\AppData\\Local\\si.auracode.desktop";
-const MAC_ROOT = "/Users/you/Library/Application Support/si.auracode.desktop";
+const WINDOWS_ROOT = "C:\\Users\\you\\AppData\\Local\\dev.onghost.desktop";
+const MAC_ROOT = "/Users/you/Library/Application Support/dev.onghost.desktop";
 
 function review(mode: Mode): DataCleanupReview {
   const mac = mode === "delete-data-macos";
@@ -42,25 +42,35 @@ function review(mode: Mode): DataCleanupReview {
     items: mac
       ? [
           { kind: "data", path: root, bytes: 1_288_490_189 },
-          { kind: "app", path: "/Users/you/Library/Caches/si.auracode.desktop", bytes: 48_234_496 },
-          { kind: "app", path: "/Users/you/Library/WebKit/si.auracode.desktop", bytes: 3_145_728 },
+          { kind: "app", path: "/Users/you/Library/Caches/dev.onghost.desktop", bytes: 48_234_496 },
+          { kind: "app", path: "/Users/you/Library/WebKit/dev.onghost.desktop", bytes: 3_145_728 },
           {
             kind: "app",
-            path: "/Users/you/Library/Preferences/si.auracode.desktop.plist",
+            path: "/Users/you/Library/Preferences/dev.onghost.desktop.plist",
             bytes: 2048,
+          },
+          {
+            kind: "start",
+            path: "/Users/you/Library/LaunchAgents/dev.onghost.open-at-sign-in.plist",
+            bytes: 712,
           },
         ]
       : [
           { kind: "data", path: root, bytes: 1_288_490_189 },
           {
             kind: "app",
-            path: "C:\\Users\\you\\AppData\\Roaming\\si.auracode.desktop",
+            path: "C:\\Users\\you\\AppData\\Roaming\\dev.onghost.desktop",
             bytes: 312,
           },
           {
             kind: "temporary",
             path: "C:\\Users\\you\\AppData\\Local\\Temp\\Ghost-0.2.0-updater-k3d9",
             bytes: 9_437_184,
+          },
+          {
+            kind: "start",
+            path: "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\Ghost",
+            bytes: null,
           },
         ],
     worktrees: [

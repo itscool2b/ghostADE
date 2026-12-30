@@ -25,10 +25,11 @@ import "./select.css";
  * menus: the raised layer at 14px, with its rows 6px in.
  *
  * It takes the same <option> and <optgroup> children and hands onChange the part of a change event
- * callers read (`event.currentTarget.value`), so a native select becomes this by its tag alone. The
- * list opens in the top layer (the Popover API), above dialogs and anything clipping the field, and
- * marks itself as covering a browser page. Keys follow the select-only combobox pattern: focus
- * stays on the field and the list's active row is its aria-activedescendant.
+ * callers read (`event.currentTarget.value`), so a native select becomes this by its tag alone. Where
+ * the rows show more than words, `choices` gives them as data instead. The list opens in the top layer
+ * (the Popover API), above dialogs and anything clipping the field, and marks itself as covering a
+ * browser page. Keys follow the select-only combobox pattern: focus stays on the field and the list's
+ * active row is its aria-activedescendant.
  */
 
 export interface SelectChoice {
@@ -39,6 +40,17 @@ export interface SelectChoice {
   readonly group?: string;
   /** The option's own title, shown under the pointer as a native option's is. */
   readonly title?: string;
+  /** Drawn before the label. */
+  readonly icon?: ReactNode;
+  /** A few words more after the label, in grey. */
+  readonly note?: string;
+  /** A hairline over the row, where another kind of choice begins. */
+  readonly line?: boolean;
+  /**
+   * The row does something instead of being chosen, as a folder's picker does: it stays at the
+   * list's foot while the others scroll, and typing on the closed field never picks it.
+   */
+  readonly acts?: boolean;
 }
 
 /** What onChange receives: the part of a native select's change event that callers read. */
@@ -61,6 +73,10 @@ export interface SelectProps {
    */
   readonly many?: { readonly values: readonly string[]; readonly says: string };
   readonly children?: ReactNode;
+  /** The choices as data, in place of children. */
+  readonly choices?: readonly SelectChoice[];
+  /** What the closed field shows, in place of the chosen choice's own words. */
+  readonly face?: ReactNode;
   readonly id?: string;
   readonly className?: string;
   readonly disabled?: boolean;
@@ -143,6 +159,16 @@ export function typedChoice(choices: readonly SelectChoice[], from: number, type
   return from;
 }
 
+/** A choice in words: its label, and its note in grey. */
+const words = ({ label, note }: SelectChoice) =>
+  note ? (
+    <>
+      {label} <span className="ui-select-option-note">{note}</span>
+    </>
+  ) : (
+    label
+  );
+
 const supportsPopover = () =>
   typeof HTMLElement !== "undefined" && typeof HTMLElement.prototype.showPopover === "function";
 
@@ -157,6 +183,8 @@ export function Select({
   repick = false,
   many,
   children,
+  choices: given,
+  face,
   id,
   className,
   disabled = false,
@@ -165,7 +193,7 @@ export function Select({
   onBlur,
   ...rest
 }: SelectProps) {
-  const choices = choicesOf(children);
+  const choices = given ?? choicesOf(children);
   const picked = (choice: SelectChoice) =>
     many ? many.values.includes(choice.value) : choice.value === value;
   const selected = choices.findIndex(picked);
@@ -301,7 +329,7 @@ export function Select({
           const choice = choices[match];
           // Of several, a letter only finds one: what is picked changes under the eye alone.
           if (many) show(match);
-          else if (choice)
+          else if (choice && !choice.acts)
             onChange?.({ currentTarget: { value: choice.value }, target: { value: choice.value } });
         }
       }
@@ -369,6 +397,7 @@ export function Select({
       : (field.current?.closest("dialog, details") ?? document.body);
 
   const rows: ReactNode[] = [];
+  const foot: ReactNode[] = [];
   let group: string | undefined;
   choices.forEach((choice, index) => {
     if (choice.group !== undefined && choice.group !== group) {
@@ -379,7 +408,11 @@ export function Select({
       );
     }
     group = choice.group;
-    rows.push(
+    if (choice.line)
+      rows.push(
+        <div key={`line-${choice.value}`} className="g-menu-separator" role="presentation" />,
+      );
+    (choice.acts ? foot : rows).push(
       // biome-ignore lint/a11y/useKeyWithClickEvents: The field keeps focus and handles every key (aria-activedescendant).
       // biome-ignore lint/a11y/useFocusableInteractive: Options are pointed at through aria-activedescendant, never focused.
       <div
@@ -399,7 +432,8 @@ export function Select({
           if (!choice.disabled) choose(index);
         }}
       >
-        <span className="ui-select-option-label">{choice.label}</span>
+        {choice.icon}
+        <span className="ui-select-option-label">{words(choice)}</span>
         {picked(choice) ? <Check size={14} aria-hidden="true" /> : null}
       </div>,
     );
@@ -453,7 +487,7 @@ export function Select({
             </span>
           ))}
         </span>
-        <span className="ui-select-value">{many ? many.says : (chosen?.label ?? "")}</span>
+        <span className="ui-select-value">{many ? many.says : face ?? (chosen ? words(chosen) : "")}</span>
         <ChevronDown className="ui-select-chevron" size={14} aria-hidden="true" />
       </button>
       {open && portalTarget
@@ -473,6 +507,12 @@ export function Select({
               onMouseDown={(event) => event.preventDefault()}
             >
               {rows}
+              {foot.length > 0 ? (
+                <div className="ui-select-foot" role="presentation">
+                  <div className="g-menu-separator" role="presentation" />
+                  {foot}
+                </div>
+              ) : null}
             </div>,
             portalTarget,
           )

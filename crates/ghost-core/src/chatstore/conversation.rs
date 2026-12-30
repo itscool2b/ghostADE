@@ -29,7 +29,7 @@ pub(crate) struct PendingContinuation {
 impl PendingContinuation {
     /// Nothing left for the next prompt to carry: the handoff went out with the continuation's
     /// first turn and its session has started. The row stays as the chat's lineage.
-    fn is_spent(&self) -> bool {
+    pub(crate) fn is_spent(&self) -> bool {
         self.handoff.is_empty()
             && !self.force_fresh
             && self.resume_source.is_none()
@@ -48,6 +48,8 @@ pub(crate) struct ConversationSnapshot {
     pub selected: Option<ContextTurn>,
     pub target_session: Option<AgentSessionRow>,
     pub target_last_turn: Option<u32>,
+    /// What the next prompt carries already, from a change before this one.
+    pub pending: Option<PendingContinuation>,
     pub truncated: bool,
 }
 
@@ -125,6 +127,24 @@ pub(crate) fn pending(
     json.map(|json| serde_json::from_str(&json).map_err(|_| invalid("The saved continuation is damaged. Keep the source chat and create a new continuation."))).transpose()
 }
 
+/// Leaves what the chat's next prompt carries on the chat itself. A fork keeps saying which chat it
+/// came from.
+pub(super) fn put_pending(
+    conn: &Connection,
+    device: &str,
+    now: i64,
+    chat_id: &str,
+    pending: &PendingContinuation,
+) -> rusqlite::Result<()> {
+    let json = serde_json::to_string(pending)
+        .map_err(|_| invalid("The continuation could not be saved."))?;
+    conn.execute(
+        "INSERT INTO chat_continuations (chat_id,source_chat_id,source_turn_id,pending_json,created_at,device_id) VALUES (?1,?1,NULL,?2,?3,?4) ON CONFLICT(chat_id) DO UPDATE SET pending_json=excluded.pending_json,created_at=excluded.created_at,device_id=excluded.device_id,deleted=0",
+        params![chat_id, json, now, device],
+    )?;
+    Ok(())
+}
+
 pub(crate) fn execute(
     conn: &Connection,
     device: &str,
@@ -135,10 +155,13 @@ pub(crate) fn execute(
         ConversationCommand::Pending { chat_id } => {
             let chat =
                 rows::chat(conn, device, &chat_id)?.ok_or(rusqlite::Error::QueryReturnedNoRows)?;
-            // A spent continuation is not a handoff: the chat would announce one forever.
+            // A spent continuation is not a handoff: the chat would announce one forever. Nor is
+            // one that says nothing, which only makes the agent start anew.
             Ok(ConversationReply::Pending(
                 pending(conn, &chat_id)?
-                    .filter(|value| !value.is_spent())
+                    .filter(|value| {
+                        !value.is_spent() && (!value.handoff.is_empty() || value.native_start.fork)
+                    })
                     .map(|value| ghost_protocol::conversation::PendingHandoff {
                         agent_id: chat.agent_id,
                         handoff: value.handoff,
@@ -246,6 +269,7 @@ pub(crate) fn execute(
                     selected,
                     target_session,
                     target_last_turn,
+                    pending: pending(conn, &chat_id)?.filter(|value| !value.is_spent()),
                     truncated,
                 },
             )))
@@ -332,7 +356,11 @@ fn read_commands(
     Ok(calls.iter().filter_map(CommandRun::of).collect())
 }
 
-fn read_turn(conn: &Connection, chat_id: &str, turn_id: &str) -> rusqlite::Result<ContextTurn> {
+pub(super) fn read_turn(
+    conn: &Connection,
+    chat_id: &str,
+    turn_id: &str,
+) -> rusqlite::Result<ContextTurn> {
     let (ordinal,agent_id,status,json,prefix): (u32,String,String,String,Option<String>) = conn.query_row("SELECT t.seq,COALESCE(t.source_agent,s.agent_id,c.active_agent,''),t.status,t.prompt_parts_json,t.continuation_prefix FROM turns t JOIN chats c ON c.id=t.chat_id LEFT JOIN agent_sessions s ON s.id=t.agent_session_id WHERE t.id=?1 AND t.chat_id=?2", params![turn_id,chat_id], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?)))?;
     if json.len() > 2 * 1024 * 1024 {
         return Err(invalid(

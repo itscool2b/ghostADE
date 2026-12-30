@@ -1,5 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
-import { type AccountStatus, commands } from "../bindings";
+import { type AccountStatus, commands, type RemotePlan } from "../bindings";
 import { inTauri, settle } from "./ipc";
 
 /**
@@ -72,20 +72,20 @@ function kept(status: AccountStatus): AccountStatus {
  */
 export const PLUS_PRICE = { month: "$5 a month", year: "$48 a year" } as const;
 
-/** How many connections a free account holds, as the site has it (docs/accounts.md). */
-export const FREE_CONNECTIONS = 2;
+/** How many computers a free account has room for at once, as the site has it (docs/accounts.md). */
+export const FREE_COMPUTERS = 2;
 
 /**
- * What the page says while accounts are not turned on (owner, 1 December 2026: "offer free
- * tunnels but say by later jan early feb it wont be available will need to pay for more than 2
- * connections"). Remote access is free and needs no account until then.
+ * What the page says until the paywall (owner, 1 December 2026: "offer free tunnels but say by
+ * later jan early feb it wont be available will need to pay for more than 2 connections"). A
+ * connection is a computer. The website has the same sentence (apps/web/app/remote-access.ts).
  */
-export const FREE_FOR_NOW = `Remote access is free for now. From late January or early February 2027, more than ${FREE_CONNECTIONS} connections at once will need a paid plan.`;
+export const FREE_FOR_NOW = `Remote access is free for now. From late January or early February 2027, more than ${FREE_COMPUTERS} computers at once will need a paid plan. Phones and bots never count.`;
 
 /**
  * Whether remote access is still free for everyone: the site has no accounts, or has them with
- * no paywall date yet, or one still to come. From then on a free account holds
- * `FREE_CONNECTIONS`.
+ * no paywall date yet, or one still to come. From then on a free account has room for
+ * `FREE_COMPUTERS`.
  */
 export function freeForNow(
   status: Pick<AccountStatus, "available" | "paywall_from"> | null,
@@ -149,6 +149,42 @@ export function accountDay(seconds: number): string {
 /** The plan's name as a person reads it. */
 export function planName(plan: string): string {
   return plan === "plus" ? "Ghost Plus" : "Free";
+}
+
+const computers = (count: number): string => `${count} ${count === 1 ? "computer" : "computers"}`;
+
+/** While remote access is free for everyone, the limit of a free account is not the point. */
+const unlimited = (status: AccountStatus): boolean => status.plan !== "plus" && freeForNow(status);
+
+/**
+ * The plan and how much of it is taken, once the relay counted the account's computers: "Free ·
+ * 1 of 2 computers". Else what it has room for. Until the paywall only how many there are is said.
+ */
+export function planLine(status: AccountStatus, plan: RemotePlan | null): string {
+  const name = unlimited(status) ? "Free for now" : planName(status.plan);
+  if (plan?.settled !== true || plan.computers === null)
+    return unlimited(status) ? name : `${name} · ${computers(status.limit)} at once`;
+  if (unlimited(status)) return `${name} · ${computers(plan.computers)}`;
+  return `${name} · ${plan.computers} of ${computers(plan.limit)}`;
+}
+
+/** How much of the plan is taken, from 0 to 1, where the relay counted and there is a limit. */
+export function planShare(status: AccountStatus, plan: RemotePlan | null): number | null {
+  if (plan?.settled !== true || plan.computers === null || unlimited(status)) return null;
+  return plan.limit > 0 ? Math.min(1, plan.computers / plan.limit) : null;
+}
+
+/**
+ * Why nothing outside reaches this computer though somebody is signed in, or nothing while it has
+ * its place: the account's plan has no room for it, or the relay could not ask the account. What is
+ * paired or linked here never counts, so nothing on a computer is ever one too many.
+ */
+export function noRoom(plan: RemotePlan | null | undefined): string | null {
+  if (plan?.settled !== true || !plan.no_room) return null;
+  if (plan.computers === null)
+    return "Ghost could not check your plan just now. It asks again by itself.";
+  const more = plan.name === "plus" ? "" : ", or get Ghost Plus";
+  return `Your plan has room for ${computers(plan.limit)}. Sign out on one of them${more}.`;
 }
 
 /**

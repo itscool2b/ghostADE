@@ -30,8 +30,8 @@ including in the tray.
      devices, a closed link), and offers the way back to the computer the page was with.
    - Ghost for iPhone pairs from the same code or link, scanned or pasted in the app. It asks
      first, as the page does, and nothing is sent before the tap.
-3. **Use it.** Open a chat to follow it live, send a message (it queues behind a running turn, as
-   in the app), stop a turn, answer a permission request or a question, start a chat in a
+3. **Use it.** Open a chat to follow it live, send a message (it queues behind a running turn, and
+   stops nothing), stop a turn, answer a permission request or a question, start a chat in a
    project's folder. Use **Model and agent** to change a model or thinking level. The computer
    confirms each change. Switching agents takes a separate tap and waits for the chat to be idle.
    Ghost follows the chat the computer returns, which can be the same chat.
@@ -53,11 +53,11 @@ including in the tray.
    the page. Either ends every session of that device at once.
 
 While remote access is on, a light stands beside the bell at the sidebar's foot: green while this
-computer can be reached, amber while it connects or tries again, the glyph in ink while a device
-is connected, and its tip names that device ("Remote access is on, iPhone connected") or counts
-several. A press opens Settings > Remote access. It reads only what this computer already knows
-(the status Settings reads, and its change event), so it adds no request to the relay; with remote
-access off it is not drawn at all.
+computer can be reached, amber while it connects, tries again or has no place in its account's
+plan ("Plans" below), the glyph in ink while a device is connected, and its tip names that device
+("Remote access is on, iPhone connected") or counts several. A press opens Settings > Remote
+access. It reads only what this computer already knows (the status Settings reads, and its change
+event), so it adds no request to the relay; with remote access off it is not drawn at all.
 
 For a bot: **Settings > Remote access** names four assistants (Grok Bot, Muse, Hermes and
 OpenClaw) where its list of bots is empty, and **Link a bot** asks which one, what it can do and
@@ -259,9 +259,10 @@ many files are changed and not committed, and its agent's usage as last reported
 `task` with `when: "tonight"` (tool set 6, 23 November 2026) queues the task instead of starting
 it. Its project and agent are checked when it is queued, so a wrong name is said while the bot
 is listening; the answer names the queued task (`q` and a few letters). Between 1 and 6 in the
-morning on the computer's own clock, while remote access is on, Ghost starts the oldest queued task
-of the open workspace exactly as `task` starts one now (its own branch, the brief, a review),
-one at a time (the next waits while the last one or its review works) and at most three a night.
+morning on the computer's own clock, Ghost starts the oldest queued task of the open workspace
+exactly as `task` starts one now (its own branch, the brief, a review), one at a time (the next
+waits while the last one or its review works) and at most three a night. With remote access off it
+starts only what a bot on this computer left; the rest waits until it is on again.
 The point is the person's subscriptions: work that can wait runs on capacity nobody is using.
 
 - `inbox` lists the link's queue, and what could not start in the last day with why (an agent
@@ -352,7 +353,19 @@ An assistant that runs on the same computer as Ghost (Hermes, OpenClaw and other
 helper as a local MCP server instead of the address: `"<Ghost's program>" --ghost-bot-helper`, with
 the bot link's address in the environment variable `GHOST_LINK` (Settings shows both under "If your
 assistant runs on this computer" when a link is made). Its calls then never leave the computer.
-It works while Ghost runs with remote access on, even when the relay cannot be reached.
+It works while Ghost runs, and needs nothing else: no Ghost account, no relay, and no remote access,
+which can stay off. Only a program of this person's own account on this computer gets as far as the
+door, so turning remote access off, which ends what is reached from outside, does not end it.
+
+- **What a bot on this computer asked for goes on with remote access off**: the task, its review,
+  what it left for tonight, the look at its pull requests, and being told, at an address on this
+  computer only (127.0.0.1 and the rest of 127.0.0.0/8, ::1, `localhost`). What came from outside
+  waits until remote access is on again, and no phone hears of anything. The mark is how the call
+  came in (`here` on a task and on what is queued, in `remote.json`), not the link: the same link
+  called through the relay is from outside.
+- **Linking a bot is never refused**, also while nobody is signed in or the plan has no room for this
+  computer. Where somebody is signed in and there is room, linking one turns remote access on, as
+  pairing does. Otherwise it stays as it is, and the link is there for a bot on this computer.
 
 For Hermes this is the first way offered, as one command (29 November 2026), and the address goes in
 a file instead of the environment:
@@ -720,26 +733,41 @@ nothing touched for ten minutes is dropped (the five-second sweep), and a sessio
 when it ends. Its pieces are taken at once, in order, and hold none of the 16 places for
 calls.
 
-### Plans: how many connections an account may hold
+### Plans: how many computers of an account are served
 
-The owner's decision of 1 December 2026: the relay is what Ghost charges for. Using it takes a
-Ghost account, every account holds two connections for free, and more takes a subscription.
-Later that day the owner put it off: remote access stays free, with no account, until late
-January or early February 2027, and the app and the site say so meanwhile
-([accounts.md](accounts.md)).
-This section is the relay's half, which is built and **off**: nothing below happens until the
-owner sets `PLAN_KEYS`, and no computer is turned away until `ENFORCE_FROM`. The account, the
-subscription and the app's half are in [accounts.md](accounts.md); the desktop's side of what
-follows is `crates/ghost-remote/src/plan.rs`.
+The relay is what Ghost charges for (owner, 1 December 2026). Using it takes a Ghost account, an
+account has room for two computers at once, and more takes a subscription. Nobody pays yet: until
+the paywall date a free account has room for as many as Ghost Plus ([accounts.md](accounts.md)).
+This section is the relay's half: `apps/relay/src/plan.ts`, and `Room` in `index.ts`. The
+account, the subscription and the app's half are in [accounts.md](accounts.md); the desktop's side
+of what follows is `crates/ghost-remote/src/plan.rs`.
 
-**What is counted.** A connection is a paired browser or iPhone, a bot link, or an automation's
-address. Each is a *slot*, named by the computer that holds it: `d:<device id>`, `b:<link id>`,
-and `p:<pairing id>` for a pairing link that has not been opened yet. The limit is how many an
-account holds at once, over every computer signed in to it. Removing a connection frees its slot
-at once. A computer lists the connections of the workspace that is open, the ones the relay can
-be asked for. Every bot link is one of them, also a link Hermes or OpenClaw uses only through
-the door on the same computer: the desktop tells the relay of every link, so each is counted. A
-link the relay never hears of is not built.
+**What is counted.** A connection is a computer of the account that can be reached from outside:
+somebody is signed in on it, and its remote access is on. What is paired with it or linked to it
+never counts: browsers, iPhones, bots and automations are served while their computer is, however
+many there are. (Before Ghost 0.32 each of those was counted.) A computer still lists what it has,
+each thing by a name of its own, a *slot*: `d:<device id>`, `b:<link id>`, and `p:<pairing id>` for
+a pairing link that has not been opened yet. The list says what there is of the open workspace, so
+the socket of a device that was removed ends. It is no count.
+
+**A place.** An account has as many places as its limit, and a computer that holds one is served
+with everything it lists.
+
+- A computer takes a place when it connects signed in, and keeps it. Nothing that is added to a
+  computer costs it its place, and a newcomer never takes a place that is in use.
+- When every place is taken, a newcomer waits. Settings says so in one sentence ("Your plan has room
+  for 2 computers. Sign out on one of them, or get Ghost Plus."), and the computer asks again every
+  five minutes and whenever somebody opens the page.
+- A computer with nothing paired or linked gives way to one that has something, when no other place
+  is free: it loses nothing by waiting.
+- When the limit falls below the places held (a subscription ended, or the paywall came), those that
+  keep theirs are the computers with something to serve, of these the ones that are here (heard from
+  in the last two hours), and of these the ones that held theirs longest.
+- **A computer that is off keeps its place for thirty days** (`PLACE_MS`). After as long its room
+  forgets its links too, so a place is never somebody else's while the computer that held it could
+  come back to phones and bots that still know it. Nobody has to wait for that: signing out on it,
+  turning its remote access off, or Remove on any other computer of the account gives the place back
+  at once. Quitting Ghost and sleep do not, since the computer will be back.
 
 **Who decides.**
 
@@ -748,12 +776,30 @@ link the relay never hears of is not built.
   so the website never keeps the id a browser pairs with) and one deployment (`env`). The relay
   holds only the public keys: it can check an entitlement and cannot make one, and it needs
   nothing from the website to do so.
-- The relay says which slots are served. One more Durable Object, `Account`, one per account,
-  keeps what each computer is granted. A claim is one call, and the object takes its calls one at
-  a time, so two computers cannot both take the last slot.
+- The relay says which computers hold a place. One more Durable Object, `Account`, one per account,
+  keeps them. A claim is one call, and the object takes its calls one at a time, so two computers
+  cannot both take the last place.
 - The computer decides nothing. The app is open source, so a limit kept in it is a limit anyone
-  can patch out. It sends its whole list in the order it wants its slots kept, and is told how
-  the list fared.
+  can patch out. It sends its list, and is told whether it is served.
+
+**The account decides, a computer's room only remembers**, and not for long:
+
+- A room asks the account before it serves anything whenever its computer connects, also with an
+  entitlement it knows already; again with every new entitlement, twice an hour; and when the list
+  changes.
+- An answer stands for 45 minutes (`ANSWER_MS`). After that the room asks before it serves anything
+  more. Since a computer that is here shows a new entitlement every half hour, this adds no question
+  in ordinary use.
+- When an account gives a computer's place away, it tells that computer's room (`lost`): its sockets
+  end at once, and it asks again. A room whose last answer is older than 45 minutes is not told, so
+  no sleeping room is woken: it asks before it serves anything anyway.
+- **An account that does not answer** is asked twice, then once a minute at most. Its last word
+  stands for 72 hours (`GRACE_MS`, as long as an entitlement counts past its end): a computer that
+  held its place keeps it, with whatever was paired since, and one that held none waits. After that
+  nothing is served until the account answers. On a computer that is not served for this reason,
+  Settings says that its plan could not be checked.
+- This costs one question for each connect, one for each half hour and one for each change of the
+  list. No bot's call, no message and no keep-alive costs one while the answer stands.
 
 **On the wire** (host socket; a desktop sends these only after the relay's `f` said `"plan":1`,
 since an older relay ends the socket on a frame it does not know):
@@ -761,43 +807,58 @@ since an older relay ends the socket on a frame it does not know):
 | Frame | From | What it is |
 |---|---|---|
 | `Ghost-Plan: <entitlement>` | desktop | A header on the host socket's request. After `ENFORCE_FROM` a request without a good one is answered 426 `account_required` before any room wakes. |
-| `e<entitlement>` | desktop | A newer entitlement on the open socket. When the plan behind it changed, the relay claims the list it already has by itself. |
-| `s{"slots":[…],"free":[…],"was":{…}}` | desktop | Its whole list of slots. `free` gives up what other computers of the account hold (a reinstalled Ghost has a new id, and its old self would hold its slots for thirty days). `was` says a pairing link became a device (`{"p:<id>":"d:<id>"}`), so the socket the link was opened on stays. |
-| `s{"plan","exp","limit","used","allowed","over","others","stale"}` | relay | How the list fared. `over` is kept by the computer and paused here. `others` are the account's other computers and how many slots each holds. |
-| `a<cid> <slot>` | desktop | Accepting a socket now names the connection it belongs to. On a counted computer a socket is served only for a slot the account granted, and one device is served two sockets at most (two tabs, a page reloading over itself). |
-| `n<why>` then `x` | relay, to a browser or the app | Why a socket was ended: `paused` (over the plan), `signed_out`, `replaced` (a third socket for one device). An older page or app ignores a frame it does not know. |
+| `e<entitlement>` | desktop | A newer entitlement on the open socket, every half hour. The relay claims the computer's place again with it, for the list it already has. |
+| `s{"slots":[…],"free":[…],"was":{…}}` | desktop | What the computer has, always the whole list: the relay claims its place for it. `free` names other computers of the account whose places are given up first, at most eight: ones that were taken off the account. `was` says a pairing link became a device (`{"p:<id>":"d:<id>"}`), so the socket the link was opened on stays. |
+| `s{"leave":"signed_out"}`, `s{"leave":"off"}` | desktop | The computer gives its place back: nobody is signed in on it any more, or its remote access was turned off. A relay from before, known by an answer without `here`, is not sent it. |
+| `s{"plan","exp","limit","here","computers","allowed","over","others","stale","used"}` | relay | How the computer fared. `here`: it holds a place. `computers`: how many of the account's do, left out when the account could not be asked. `allowed` is the whole list while it holds one, `over` while it does not. `others` are the account's other computers with a place and when each last asked. `used` is for a Ghost from before 0.32, which lets nothing new be paired once it equals `limit`: it does only while the computer is not served. |
+| `s{"error":…}` | relay | `no_entitlement`: the relay holds none for this computer. `entitlement`: the one it was just shown did not check out, and what it held still stands. |
+| `a<cid> <slot>` | desktop | Accepting a socket names the device it belongs to. A counted computer's socket is served while the computer holds its place, for a slot it lists, and one device is served two sockets at most (two tabs, a page reloading over itself). |
+| `n<why>` then `x` | relay, to a browser or the app | Why a socket was ended: `paused` (the computer has no place, or the account could not be asked for too long), `signed_out`, `replaced` (a third socket for one device). An older page or app ignores a frame it does not know. |
 
-**What is paused.** A device over the limit has its socket ended (4005) and is told why. A bot
-link over the limit still answers `initialize` and `tools/list`, and its `tools/call` returns one
-sentence saying it is paused and what its person can do; nothing reaches the computer. An
-automation's address over the limit answers 409 with the same words.
+**What is paused.** A computer without a place is paused whole, and nothing on it is deleted. Its
+phones and browsers have their sockets ended (4005) and are told why. A bot link still answers
+`initialize` and `tools/list`, and its `tools/call` returns one sentence saying it is paused and
+what its person can do; nothing reaches the computer. An automation's address answers 409 with the
+same words. While the computer is away, both say that instead (503 for the address), unless the
+account's last word was that it has no place.
 
 **Edge cases the relay settles.**
 
 - *A change of plan.* Each entitlement carries a number the website raises whenever the limit
   changes. The account keeps the newest it has seen: an older entitlement shown again, which is
-  still within its hour, is marked `stale` and the newer limit is used. Extras are paused at
-  once, their sockets ended; nothing is deleted.
+  still within its hour, is marked `stale` and the newer limit is used. Computers over the new limit
+  are paused at once, as their rooms are told; nothing is deleted.
 - *The website down.* An entitlement counts for three days past its end. The relay cannot tell
   an outage from a copy that stopped asking, so the grace is the same for both.
+- *Remote access turned off.* The room keeps that the place was given back, and that nothing is
+  allowed. Whatever comes next, the computer without an entitlement or a call of one of its bots, is
+  not served on the strength of the old place. A bot is told that remote access is off.
 - *A patched copy.* It can hand one device's key to several phones. The relay serves two sockets
   for that slot and no more.
-- *Another account.* Signing in to another account frees what the computer held in the first.
-- *A room that slept.* The entitlement and the granted slots are stored with the room, and the
-  account stores its own record, so both decide the same after a restart.
-- *A room nobody uses.* When a room forgets everything after thirty days, it gives its slots
-  back first.
+- *Another account.* Signing in to another account gives back the place held in the first.
+- *A room that slept.* The entitlement and the account's last answer are stored with the room, and
+  the account stores its own record, so both decide the same after a restart.
+- *A room nobody uses.* When a room forgets everything after thirty days, it gives its computer's
+  place back.
+- *Ghost installed again* has a new id, so it is a new computer. Its old self keeps a place until it
+  is removed from the account in Settings, or for thirty days.
+- *A Ghost from before 0.32* is counted like any other: with everything on it, it is one computer. It
+  tells the relay nothing when it signs out, so its place is free once another computer removes it
+  from the account, or after thirty days.
 
 **What the relay then stores**, beyond the list above: per computer, its last entitlement (an
-account id that says nothing about its owner, the limit, when it ends) and the names of its
-slots; per account, which computer tags hold which slot names. No email address, no payment
-detail and no device key ever reaches the relay.
+account id that says nothing about its owner, the limit, when it ends), the names of its slots and
+what the account last answered, with when; per account, which computer tags hold a place, since when,
+when each last asked, and the id of its room here. No email address, no payment detail and no device
+key ever reaches the relay.
 
 **Turning it on.** `wrangler secret put PLAN_KEYS --env <env>` with the website's public keys
 (`<key id>:<base64url key>`, separated by spaces), then `ENFORCE_FROM` as a date in
 `wrangler.toml`. Production has both since 2 December 2026 (`ENFORCE_FROM` 3 December, 05:00 UTC),
 the preview since the same day; the relay is deployed by hand
 (`wrangler deploy --env production` from `apps/relay`). `/api/remote/v1/health` says `plans` and `enforcing`.
+Deploy the relay before a Ghost that speaks of computers is out: an older relay goes on counting what
+is paired and linked, and the new app then shows what that relay paused.
 Tests: `apps/relay/tests/plan.test.mjs`, in the Workers runtime with a signing key made for the
 run.
 
@@ -881,7 +942,8 @@ them on (23 November 2026):
   `~/Library/LaunchAgents` on macOS, an autostart entry in `~/.config/autostart` on Linux (the
   AppImage's own path for an AppImage). An entry that opens another copy of Ghost is not this
   one's. A development build keeps an entry of its own, and a copy started with `GHOST_DATA_DIR`
-  cannot have one, because the start would open the usual data folder (`login_start.rs`).
+  cannot have one, because the start would open the usual data folder (`login_start.rs`). The entry
+  goes with Ghost's data, and one whose program is gone opens nothing ([uninstall.md](uninstall.md)).
 - **Keep this computer awake** holds off idle sleep while remote access is on and a paired
   device, or a bot link that has not expired, can reach the open workspace. The screen still
   turns off, and closing a laptop or choosing Sleep still sleeps it. It is the hold Ghost already

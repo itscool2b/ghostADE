@@ -217,6 +217,7 @@ impl MockScript {
                 }),
                 duration_ms: None,
                 recovered: false,
+                speed: None,
             }),
         ];
         MockScript { steps }
@@ -277,6 +278,7 @@ impl MockScript {
             }),
             duration_ms: None,
             recovered: false,
+            speed: None,
         }));
         MockScript { steps }
     }
@@ -477,6 +479,7 @@ impl TurnTracker {
             usage: None,
             duration_ms: None,
             recovered: false,
+            speed: None,
         };
         match (&self.open, script_turn) {
             (Some(open), _) => vec![cancelled(open.clone())],
@@ -1066,6 +1069,7 @@ mod tests {
             usage: None,
             duration_ms: None,
             recovered: false,
+            speed: None,
         }
     }
 

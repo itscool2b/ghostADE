@@ -6,8 +6,9 @@ use super::*;
 use crate::{
     backend::{Action, Diff, Outcome, PictureOf, PrChecks, PullRequest},
     command::{self, Command},
+    loose,
     push::{Env, Prefs, Scope},
-    registry::{ActivityToken, By, Push},
+    registry::{ActivityToken, By, Push, WebPush},
     render::{self, Waiting},
     wire::{
         ArchivedChats, Asked, Asking, Brief, ChangedFile, ChangedFiles, Facts, FileDiff, Inbox,
@@ -17,7 +18,7 @@ use crate::{
 };
 use ghost_protocol::composer::ChatImageSource;
 use session::{Context, name_ok, text_ok, unexpected};
-use uploads::{Held, Uploads, prepare};
+use uploads::{Held, Uploads, prepare, send_with};
 
 /// What needs the person, as the app's Inbox shows it ([`wire::Op::Inbox`]): the requests chats
 /// wait on, with what each asks and its choices; the chats working, with what each does now; and
@@ -337,7 +338,11 @@ pub(super) async fn create(
         Some(held) => Some(prepare(backend, &held.images).await?),
         None => None,
     };
-    let chat = backend.create(folder_id, agent_id).await?;
+    let chat = if loose::is_chats(folder_id) {
+        loose::filed(backend.create_loose(agent_id).await?)
+    } else {
+        backend.create(folder_id, agent_id).await?
+    };
     let sent = match &images {
         Some(images) => send_with(backend, &chat.chat.id, text, images).await,
         None => backend.send(&chat.chat.id, text).await,
@@ -395,6 +400,7 @@ pub(super) async fn archived(
     }
     let more = end < chats.len();
     chats.truncate(end);
+    let chats = chats.into_iter().map(loose::filed).collect();
     Ok(Data::Archived(Box::new(ArchivedChats { chats, more })))
 }
 
@@ -708,6 +714,9 @@ pub(super) async fn memory(
     backend: &Arc<dyn Backend>,
     project_id: String,
 ) -> Result<Data, BackendError> {
+    if loose::is_chats(&project_id) {
+        return Err(invalid(loose::NO_BRIEF));
+    }
     match backend.act(Action::ReadMemory { project_id }).await? {
         Outcome::Memory { markdown, revision } => Ok(Data::Memory(Brief { markdown, revision })),
         _ => Err(unexpected()),
@@ -726,6 +735,9 @@ pub(super) async fn set_memory(
     markdown: String,
     base_revision: Option<String>,
 ) -> Result<Data, BackendError> {
+    if loose::is_chats(&project_id) {
+        return Err(invalid(loose::NO_BRIEF));
+    }
     if markdown.len() > wire::MAX_BRIEF {
         return Err(BackendError::new(
             "too_large",
@@ -1021,11 +1033,11 @@ pub(super) async fn image(
     Ok(Data::Image(preview))
 }
 
-/// The app on this session's device started, sent to or answered `chat_id` (`answered`: it
+/// The person on this session's device started, sent to or answered `chat_id` (`answered`: they
 /// answered what the chat asked). Only for a session offered notifications: what the device
 /// acted on is what "mine" means to it.
 pub(super) fn acted(shared: &Shared, context: &Context, chat_id: &str, answered: bool) {
-    if context.offered(wire::PUSH) {
+    if context.offered(wire::PUSH) || context.offered(wire::WEB_PUSH) {
         super::notify::acted(shared, &context.device, &context.scope, chat_id, answered);
     }
 }
@@ -1062,25 +1074,10 @@ pub(super) fn push_register(
     prefs: Option<wire::PushPrefs>,
 ) -> Result<Data, BackendError> {
     let (token, env) = address(token, env)?;
-    let prefs = match prefs {
-        None => Prefs::default(),
-        Some(asked) => Prefs {
-            asking: asked.asking,
-            finished: asked.finished,
-            failed: asked.failed,
-            tasks: asked.tasks,
-            scope: match asked.scope.as_deref() {
-                None => Scope::All,
-                Some(scope) => {
-                    Scope::parse(scope).ok_or_else(|| invalid("The scope is all or mine."))?
-                }
-            },
-        },
-    };
     let push = Push {
         token,
         env,
-        prefs,
+        prefs: chosen(prefs)?,
         since: now(),
     };
     if !registry_here(shared, context)?
@@ -1097,7 +1094,64 @@ pub(super) fn push_register(
     })
 }
 
-/// This device is told nothing more ([`wire::Op::PushUnregister`]).
+/// What a device wants told, as it says it: everything, of every chat, unless it says otherwise.
+fn chosen(prefs: Option<wire::PushPrefs>) -> Result<Prefs, BackendError> {
+    let Some(asked) = prefs else {
+        return Ok(Prefs::default());
+    };
+    Ok(Prefs {
+        asking: asked.asking,
+        finished: asked.finished,
+        failed: asked.failed,
+        tasks: asked.tasks,
+        scope: match asked.scope.as_deref() {
+            None => Scope::All,
+            Some(scope) => {
+                Scope::parse(scope).ok_or_else(|| invalid("The scope is all or mine."))?
+            }
+        },
+    })
+}
+
+/// Where this browser's push service takes its notifications, and what it wants told
+/// ([`wire::Op::WebPushRegister`]). Answers whether the relay in front of this computer sends to
+/// browsers now.
+pub(super) fn web_push_register(
+    shared: &Shared,
+    context: &Context,
+    to: crate::webpush::Subscription,
+    prefs: Option<wire::PushPrefs>,
+) -> Result<Data, BackendError> {
+    use crate::webpush::Unusable;
+    to.check().map_err(|why| {
+        invalid(match why {
+            Unusable::Service => {
+                "Ghost does not know this browser's push service, so it cannot send notifications there."
+            }
+            Unusable::Key => "This browser's keys for notifications could not be read.",
+        })
+    })?;
+    let web = WebPush {
+        to,
+        prefs: chosen(prefs)?,
+        since: now(),
+    };
+    if !registry_here(shared, context)?
+        .set_device_web_push(&context.device, web)
+        .map_err(unsaved)?
+    {
+        return Err(gone());
+    }
+    // The call-back's watch starts now, if this is the first device it tells.
+    shared.tell_wake.notify_one();
+    (shared.config.changed)();
+    Ok(Data::Registered {
+        relay: super::notify::web_key(shared).is_some(),
+    })
+}
+
+/// This device is told nothing more ([`wire::Op::PushUnregister`],
+/// [`wire::Op::WebPushUnregister`]).
 pub(super) fn push_unregister(shared: &Shared, context: &Context) -> Result<Data, BackendError> {
     if !registry_here(shared, context)?
         .clear_device_push(&context.device)
@@ -1110,8 +1164,8 @@ pub(super) fn push_unregister(shared: &Shared, context: &Context) -> Result<Data
     Ok(Data::None {})
 }
 
-/// A test notification to this device now ([`wire::Op::PushTest`]): at most one every ten
-/// seconds, else `busy`.
+/// A test notification to this device now ([`wire::Op::PushTest`], [`wire::Op::WebPushTest`]): at
+/// most one every ten seconds, else `busy`.
 pub(super) fn push_test(shared: &Shared, context: &Context) -> Result<Data, BackendError> {
     // Only while this session's workspace is still the open one.
     drop(registry_here(shared, context)?);

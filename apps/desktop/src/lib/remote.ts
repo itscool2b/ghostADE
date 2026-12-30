@@ -10,6 +10,7 @@ import {
   type RemoteStatus,
 } from "../bindings";
 import { inTauri, settle } from "./ipc";
+import { listedProjects } from "./workspace";
 
 /**
  * Remote access (docs/remote-sessions.md): this computer's chats from a paired browser, Ghost for
@@ -100,8 +101,8 @@ export interface RemoteApi {
   /** Sends the address a test message now; the status says how it went. */
   readonly testBotCallback: (id: string) => Promise<RemoteStatus>;
   /**
-   * Sends Ghost for iPhone a test notification now, through the relay and Apple: at most one every
-   * ten seconds. The status says when Apple last took one for it.
+   * Sends a device (Ghost for iPhone, or a browser) a test notification now, through the relay and
+   * its push service: at most one every ten seconds. The status says when that last took one for it.
    */
   readonly testNotification: (id: string) => Promise<RemoteStatus>;
   /** Calls back whenever the status changed (a device paired, connected or left). */
@@ -141,9 +142,9 @@ export const remoteApi: RemoteApi = {
   localProgram: () => settle(commands.remoteLocalProgram()),
   linkFile: (id, url) => settle(commands.remoteBotLinkFile(id, url)),
   projects: async () =>
-    (
-      await settle(commands.workspaceSnapshot({ include_archived: false, project_id: null }))
-    ).projects.map(({ id, name }) => ({ id, name })),
+    listedProjects(
+      await settle(commands.workspaceSnapshot({ include_archived: false, project_id: null })),
+    ).map(({ id, name }) => ({ id, name })),
   createAutomation: (name, project, instruction) =>
     settle(commands.remoteCreateAutomation(name, project, instruction)),
   cancelPairing: () => settle(commands.remoteCancelPairing()),
@@ -195,9 +196,22 @@ export const remoteApi: RemoteApi = {
   },
 };
 
+/**
+ * Why nothing outside reaches this computer though it is connected to the relay, in a few words,
+ * or nothing while it is served. What can be done about it is `noRoom`'s to say (lib/account.ts).
+ */
+function turnedAway({ link, plan }: RemoteStatus): string | null {
+  if (link.state !== "online" || plan?.settled !== true || !plan.no_room) return null;
+  return plan.computers === null
+    ? "Ghost could not check your plan"
+    : "your plan has no room for this computer";
+}
+
 /** The connection in a few words, for the row under the switch. */
 export function linkLabel(status: RemoteStatus): string {
   if (!status.enabled) return "Off. Nothing on this computer can be reached from outside.";
+  const away = turnedAway(status);
+  if (away) return `Not reachable right now: ${away}.`;
   switch (status.link.state) {
     case "online":
       return "On. This computer can be reached by the devices and bots below.";
@@ -212,7 +226,7 @@ export function linkLabel(status: RemoteStatus): string {
 /** The connection as a dot's colour: green when reachable, amber while it tries, off when off. */
 export function linkTone(status: RemoteStatus): "green" | "amber" | "off" {
   if (!status.enabled) return "off";
-  return status.link.state === "online" ? "green" : "amber";
+  return status.link.state === "online" && !turnedAway(status) ? "green" : "amber";
 }
 
 /**
@@ -223,6 +237,8 @@ export function lightWords(status: RemoteStatus): string {
   if (!status.enabled) return "Remote access is off";
   if (status.link.state === "offline") return "Remote access: not reachable, trying again";
   if (status.link.state !== "online") return "Remote access: connecting";
+  const away = turnedAway(status);
+  if (away) return `Remote access: not reachable, ${away}`;
   const connected = status.devices.filter((device) => device.connected);
   const [only] = connected;
   if (only === undefined) return "Remote access is on";

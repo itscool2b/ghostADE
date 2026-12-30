@@ -64,13 +64,13 @@ fn invalid(message: impl Into<String>) -> GitError {
     GitError::Message(message.into())
 }
 
-fn exit(output: &ghost_process::HelperOutput) -> Option<i32> {
+pub(super) fn exit(output: &ghost_process::HelperOutput) -> Option<i32> {
     output.exit.as_ref().and_then(|exit| exit.code)
 }
 
 /// The folder's branch, when nothing half done stands in the way. A repository without a commit
 /// can still take its first.
-fn ready(source: &Inspection) -> Result<String> {
+pub(super) fn ready(source: &Inspection) -> Result<String> {
     let branch = source.view.branch.clone().ok_or_else(|| {
         invalid("HEAD is detached. Switch to a branch before committing or pushing.")
     })?;
@@ -370,7 +370,7 @@ pub(super) fn remote_helper(url: &str) -> Option<&str> {
 }
 
 /// Every address `remote` pushes to, as Git resolves them.
-async fn push_urls(git: &Git, root: &Path, remote: &str) -> Result<Vec<String>> {
+pub(super) async fn push_urls(git: &Git, root: &Path, remote: &str) -> Result<Vec<String>> {
     let output = git
         .output(
             root,
@@ -394,6 +394,71 @@ async fn push_urls(git: &Git, root: &Path, remote: &str) -> Result<Vec<String>> 
         )));
     }
     Ok(urls)
+}
+
+/// A remote branch to move forward to a commit.
+pub(super) struct Forward<'a> {
+    pub(super) root: &'a Path,
+    pub(super) remote: &'a str,
+    pub(super) target: &'a str,
+    pub(super) head: &'a str,
+    /// The commit the branch is at, which `head` descends from; `None`: it is new there.
+    pub(super) from: Option<&'a str>,
+}
+
+/// Pushes one commit to one branch, forward only. The branch must still be at `from` (absent for a
+/// new one), and the caller has seen that `head` descends from it, so this lease never lets the
+/// push replace anything.
+pub(super) async fn push_forward(git: &Git, push: Forward<'_>) -> Result<()> {
+    let Forward {
+        root,
+        remote,
+        target,
+        head,
+        from,
+    } = push;
+    let lease = format!(
+        "--force-with-lease=refs/heads/{target}:{}",
+        from.unwrap_or_default()
+    );
+    let mut command = remote_pins(git, root, Some(remote)).await?;
+    command.extend(args(&[
+        "-c",
+        "push.followTags=false",
+        "-c",
+        "push.recurseSubmodules=no",
+        "push",
+        "--porcelain",
+        &lease,
+        remote,
+        &format!("{head}:refs/heads/{target}"),
+    ]));
+    let output = git
+        .output_with(
+            root,
+            command,
+            32 * 1024,
+            Extra {
+                timeout: Some(Duration::from_secs(180)),
+                ..Extra::default()
+            },
+        )
+        .await?;
+    if exit(&output) == Some(0) {
+        return Ok(());
+    }
+    let report = String::from_utf8_lossy(&output.stdout);
+    Err(invalid(if report.contains("[remote rejected]") {
+        format!("{remote} refused the push. Its branch may be protected; check it with Git.")
+    } else if report.contains("[rejected]") {
+        format!(
+            "{remote} refused the push because its branch changed since the review. Fetch with Git and review again."
+        )
+    } else {
+        format!(
+            "Git could not push to {remote}. If it needs a sign-in, push once in a terminal so Git keeps it, then try again."
+        )
+    }))
 }
 
 fn take<T>(
@@ -797,53 +862,17 @@ impl GitWorkspaces {
                 "The remote's address changed since the review. Review the push again.",
             ));
         }
-        // The remote branch must still be as reviewed (absent for a new one). The reviewed
-        // commit descends from it, so this lease never lets the push replace anything.
-        let lease = format!(
-            "--force-with-lease=refs/heads/{}:{}",
-            prepared.target,
-            prepared.remote_head.as_deref().unwrap_or_default()
-        );
-        let mut command = remote_pins(&git, &prepared.root, Some(&prepared.remote)).await?;
-        command.extend(args(&[
-            "-c",
-            "push.followTags=false",
-            "-c",
-            "push.recurseSubmodules=no",
-            "push",
-            "--porcelain",
-            &lease,
-            &prepared.remote,
-            &format!("{}:refs/heads/{}", prepared.head, prepared.target),
-        ]));
-        let output = git
-            .output_with(
-                &prepared.root,
-                command,
-                32 * 1024,
-                Extra {
-                    timeout: Some(Duration::from_secs(180)),
-                    ..Extra::default()
-                },
-            )
-            .await?;
-        if exit(&output) != Some(0) {
-            let report = String::from_utf8_lossy(&output.stdout);
-            let remote = &prepared.remote;
-            return Err(invalid(if report.contains("[remote rejected]") {
-                format!(
-                    "{remote} refused the push. Its branch may be protected; check it with Git."
-                )
-            } else if report.contains("[rejected]") {
-                format!(
-                    "{remote} refused the push because its branch changed since the review. Fetch with Git and review again."
-                )
-            } else {
-                format!(
-                    "Git could not push to {remote}. If it needs a sign-in, push once in a terminal so Git keeps it, then try again."
-                )
-            }));
-        }
+        push_forward(
+            &git,
+            Forward {
+                root: &prepared.root,
+                remote: &prepared.remote,
+                target: &prepared.target,
+                head: &prepared.head,
+                from: prepared.remote_head.as_deref(),
+            },
+        )
+        .await?;
         let mut warning = None;
         if prepared.sets_upstream {
             for (key, value) in [

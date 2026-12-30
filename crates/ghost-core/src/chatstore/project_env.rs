@@ -156,13 +156,9 @@ pub(crate) fn execute(conn: &Connection, command: Command) -> rusqlite::Result<R
 }
 
 /// A project that is here: one removed to Removed projects keeps its variables, sealed, for when
-/// it is restored, but takes no new ones.
+/// it is restored, but takes no new ones. A chat without a folder has none to keep.
 fn exists(conn: &Connection, project_id: &str) -> rusqlite::Result<bool> {
-    Ok(conn
-        .prepare_cached("SELECT 1 FROM projects WHERE id = ?1 AND deleted = 0")?
-        .query_row(params![project_id], |_| Ok(()))
-        .optional()?
-        .is_some())
+    super::loose_chats::listed(conn, project_id)
 }
 
 fn vars(conn: &Connection, project_id: &str) -> rusqlite::Result<Vec<SealedVar>> {
@@ -244,7 +240,7 @@ mod tests {
         conn.execute_batch(
             "PRAGMA foreign_keys = ON;
              CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '',
-               deleted INTEGER NOT NULL DEFAULT 0);
+               deleted INTEGER NOT NULL DEFAULT 0, loose INTEGER NOT NULL DEFAULT 0);
              CREATE TABLE project_folders (id TEXT PRIMARY KEY, project_id TEXT NOT NULL,
                deleted INTEGER NOT NULL DEFAULT 0);
              CREATE TABLE folder_locations (folder_id TEXT NOT NULL, device_id TEXT NOT NULL,

@@ -54,7 +54,7 @@ impl Detection {
         }
     }
 
-    fn broken(reason: String) -> Detection {
+    pub(crate) fn broken(reason: String) -> Detection {
         Detection {
             installation: None,
             availability: Availability::Broken { reason },
@@ -378,6 +378,8 @@ async fn detect_inner(
     own_node: bool,
 ) -> Detection {
     match &spec.recipe {
+        // The detector answers for these itself (`detect/added.rs`).
+        Recipe::Added => Detection::missing(crate::added::GONE.into()),
         Recipe::Builtin => Detection {
             installation: None,
             availability: Availability::Ready {

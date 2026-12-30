@@ -11,10 +11,12 @@ import type {
   EnvStatus,
   EventBatch,
   HistoryPage,
+  NewChatLists,
   PromptAck,
   QueuedPrompt,
   SessionControlChange,
   SessionLists,
+  StartChoices,
   StorageStatus,
   UiAnswer,
 } from "../../bindings";
@@ -45,6 +47,7 @@ import {
   chatDetach,
   chatEditQueued,
   chatForceStop,
+  chatGoOnAfterLimit,
   chatHistory,
   chatInterrupt,
   chatLists,
@@ -64,11 +67,13 @@ import {
   chatsList,
   envRefresh,
   envStatus,
+  newChatLists,
   pickFolder,
   statusSubscribe,
   storageStatus,
 } from "../ipc";
 import { type MobileStore, mobileStore } from "../mobile";
+import { type MoreAgentsApi, moreAgentsApi } from "../moreAgents";
 import { type ProjectToolsApi, projectToolsApi } from "../projectTools";
 import { type SearchTransport, searchApi } from "../search";
 import { type TerminalTransport, updateTerminalTransport } from "../terminal";
@@ -95,6 +100,8 @@ export interface Transport {
   readonly agentTerminals?: AgentTerminalApi;
   /** Added agent accounts, for continuing a chat past a usage limit on another one. */
   readonly accounts?: AgentAccountsApi;
+  /** Agents the person adds themselves. Absent: none can be added, and none is offered. */
+  readonly moreAgents?: MoreAgentsApi;
   /** A chat's file names, checked against its folder and opened in the person's editor. */
   readonly files?: FileLinkApi;
   /** Run in a worktree chat: the folder setup's Run command, with the worktree's ports. */
@@ -128,7 +135,15 @@ export interface Transport {
   envRefresh(): Promise<EnvStatus>;
   pickFolder(): Promise<string | null>;
   chatsList(): Promise<ChatSummary[]>;
-  chatCreate(agentId: string, folder: string): Promise<ChatSummary>;
+  chatCreate(agentId: string, folder: string, start?: StartChoices | null): Promise<ChatSummary>;
+  /** What a new chat would show and start with, once `choices` are laid over the defaults. */
+  newChatLists(
+    agentId: string,
+    folderId: string | null,
+    choices: StartChoices,
+    wait: boolean,
+    loose?: boolean,
+  ): Promise<NewChatLists>;
   statusSubscribe(onUpdate: (update: ChatStatusUpdate) => void, onEnd: () => void): Promise<string>;
   storageStatus(): Promise<StorageStatus>;
 
@@ -150,6 +165,8 @@ export interface Transport {
   /** Moves a queued prompt to `index` (0 goes next); answers the queue after the change. */
   moveQueued(chatId: string, promptId: string, index: number): Promise<QueuedPrompt[]>;
   resumeQueue(chatId: string): Promise<void>;
+  /** The limit card's "Go on at 5:32 PM" for this chat, whatever the setting says, or its Cancel. */
+  goOnAfterLimit?(chatId: string, on: boolean): Promise<void>;
   /** "Send now": the queued prompt goes next; answers the queue after the change. */
   sendNow(chatId: string, promptId: string): Promise<QueuedPrompt[]>;
   interrupt(chatId: string): Promise<void>;
@@ -193,6 +210,7 @@ export const tauriTransport: Transport = {
   agentTerminals: tauriAgentTerminalApi,
   setup: worktreeSetupApi,
   accounts: agentAccountsApi,
+  moreAgents: moreAgentsApi,
   agentMaintenance,
   agentAuthStatus,
   agentUpdate,
@@ -207,6 +225,7 @@ export const tauriTransport: Transport = {
   pickFolder,
   chatsList,
   chatCreate,
+  newChatLists,
   statusSubscribe,
   storageStatus,
   attach: chatAttach,
@@ -219,6 +238,7 @@ export const tauriTransport: Transport = {
   editQueued: chatEditQueued,
   moveQueued: chatMoveQueued,
   resumeQueue: chatResumeQueue,
+  goOnAfterLimit: chatGoOnAfterLimit,
   sendNow: chatSendNow,
   interrupt: chatInterrupt,
   forceStop: chatForceStop,

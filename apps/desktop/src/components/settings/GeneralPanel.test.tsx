@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { AgentEntry, AppInfo } from "../../bindings";
+import type { AgentEntry, AppInfo, SetupPreferences } from "../../bindings";
 import { DEFAULT_GENERAL, preselectAgent } from "../../lib/setup";
 import {
   AppearancePage,
@@ -27,12 +27,15 @@ const agent = (id: string, availability: AgentEntry["availability"] = ready): Ag
 });
 
 describe("Settings' General defaults", () => {
-  it("keeps full auto, background services, worktree instruction copies, agents' memory edits and Browser use with saved passwords on, with automatic checkpoints, Software Factory and continuing on another account off", () => {
+  it("keeps full auto, background services, worktree instruction copies, agents' memory edits and Browser use with saved passwords on, with automatic checkpoints and Software Factory off, and asks when a usage limit stops a chat", () => {
     expect(DEFAULT_GENERAL).toEqual({
       default_agent: null,
       default_model: null,
       default_effort: null,
+      default_speed: null,
       default_autonomy: "full_auto",
+      default_autonomy_chosen: false,
+      loose_chats_folder: null,
       automatic_checkpoints: false,
       auto_archive_days: 10,
       auto_delete_days: 0,
@@ -53,6 +56,7 @@ describe("Settings' General defaults", () => {
       automatic_updates: true,
       coordinated_projects: false,
       continue_on_another_account: false,
+      wait_for_limit_reset: false,
       factory: { mode: "balanced", routes: {}, avoid_near_limit: true, excluded_agents: [] },
       speech_voice: null,
     });
@@ -103,6 +107,40 @@ describe("Settings' General defaults", () => {
     expect(autonomyDetail("full_auto")).not.toContain("checkpoint");
     for (const level of ["full_auto", "auto_edit", "ask"] as const)
       expect(autonomyDetail(level)).not.toMatch(/\n|\u2014/);
+    // Until a level is chosen, chats without a folder start on another than the one shown.
+    expect(autonomyDetail("full_auto", false)).toBe(
+      "Agents work without asking, within their own rules. Chats without a folder start on Auto-edit until you choose a level here.",
+    );
+    expect(autonomyDetail("full_auto", true)).toBe(autonomyDetail("full_auto"));
+  });
+
+  it("says where chats without a folder keep their files, and offers the picker where there is one", () => {
+    const prefs = (place: string | null): Preferences => {
+      const preferences = {
+        general: { ...DEFAULT_GENERAL, loose_chats_folder: place },
+      } as SetupPreferences;
+      return {
+        saved: { cold_start: false, notice: null, preferences },
+        shown: preferences,
+        error: null,
+        change: () => {},
+        reload: () => {},
+      };
+    };
+    const own = renderToStaticMarkup(<ChatsPage prefs={prefs(null)} />);
+    expect(own).toContain('<span class="ui-select-value">Ghost, in your home folder</span>');
+    expect(own).toContain(
+      "<p>Each gets a folder of its own. Chats you already have stay where they are.</p>",
+    );
+    expect(own).not.toContain("Choose a folder…");
+    const chosen = renderToStaticMarkup(
+      <ChatsPage prefs={prefs("D:\\Work\\Scratch")} pickFolder={async () => null} />,
+    );
+    expect(chosen).toContain('<span class="ui-select-value">Scratch</span>');
+    expect(chosen).toContain("Each gets a folder of its own in D:\\Work\\Scratch.");
+    // The way back to Ghost's own stays in the list.
+    expect(chosen).toContain('<span data-value="">Ghost, in your home folder</span>');
+    expect(chosen).toContain('<span data-value="pick">Choose a folder…</span>');
   });
 
   it("selects the default agent in a fresh New chat only once it can run", () => {

@@ -275,6 +275,20 @@ export const commands = {
 	factoryRoutes: (projectId: string | null) => typedError<RouteChoice[], AppError>(__TAURI_INVOKE("factory_routes", { projectId })),
 	/**  One change from the project page; answers the project as it reads afterwards. */
 	coordinatorApply: (projectId: string, action: CoordinatorAction) => typedError<CoordinatorSnapshot, AppError>(__TAURI_INVOKE("coordinator_apply", { projectId, action })),
+	schedules: () => typedError<ScheduleList, AppError>(__TAURI_INVOKE("schedules")),
+	/**
+	 *  When a schedule would start next and what its place offers, while it is being written. `id`: the
+	 *  one being changed.
+	 */
+	schedulePreview: (id: string | null, when: ScheduleWhen, folderId: string | null, agentId: string | null) => typedError<SchedulePreview, AppError>(__TAURI_INVOKE("schedule_preview", { id, when, folderId, agentId })),
+	/**  Makes a schedule, or changes the one `input.id` names. Answers its id. */
+	scheduleSave: (input: ScheduleInput) => typedError<string, AppError>(__TAURI_INVOKE("schedule_save", { input })),
+	scheduleEnable: (id: string, enabled: boolean) => typedError<null, AppError>(__TAURI_INVOKE("schedule_enable", { id, enabled })),
+	/**  Starts a run now. Answers the chat it works in. */
+	scheduleRun: (id: string) => typedError<string, AppError>(__TAURI_INVOKE("schedule_run", { id })),
+	scheduleDelete: (id: string) => typedError<null, AppError>(__TAURI_INVOKE("schedule_delete", { id })),
+	/**  The person has seen that Ghost switched schedules off: the one `id` names, or every one. */
+	schedulesSeen: (id: string | null) => typedError<null, AppError>(__TAURI_INVOKE("schedules_seen", { id })),
 	readProjectMemory: (projectId: string) => typedError<ProjectMemory, AppError>(__TAURI_INVOKE("read_project_memory", { projectId })),
 	saveProjectMemory: (input: SaveProjectMemory) => typedError<ProjectMemory, AppError>(__TAURI_INVOKE("save_project_memory", { input })),
 	proposeProjectMemory: (input: ProposeProjectMemory) => typedError<MemoryProposal, AppError>(__TAURI_INVOKE("propose_project_memory", { input })),
@@ -303,6 +317,20 @@ export const commands = {
 	instructionsApply: (id: string) => typedError<InstructionsApplyResult, AppError>(__TAURI_INVOKE("instructions_apply", { id })),
 	instructionsIncludeInWorktrees: (target: InstructionsTarget, path: string) => typedError<WorktreeSetup, AppError>(__TAURI_INVOKE("instructions_include_in_worktrees", { target, path })),
 	instructionsCommit: (target: InstructionsTarget, path: string) => typedError<string, AppError>(__TAURI_INVOKE("instructions_commit", { target, path })),
+	/**  The section as it stands for what the page is open on. */
+	rulesView: (target: InstructionsTarget) => typedError<RulesView, AppError>(__TAURI_INVOKE("rules_view", { target })),
+	/**
+	 *  Looks for what the person keeps repeating. Only their press calls this. It answers once the
+	 *  look runs.
+	 */
+	rulesLook: (target: InstructionsTarget) => typedError<null, AppError>(__TAURI_INVOKE("rules_look", { target })),
+	rulesStop: () => typedError<null, AppError>(__TAURI_INVOKE("rules_stop")),
+	/**  Who reads the messages from now on. */
+	rulesChoose: (choice: RulesChoice) => typedError<null, AppError>(__TAURI_INVOKE("rules_choose", { choice })),
+	/**  The person's answer to one proposal, or what they change about it. */
+	rulesChange: (id: string, change: RuleChange) => typedError<null, AppError>(__TAURI_INVOKE("rules_change", { id, change })),
+	/**  Forgets every look, every proposal and every answer. The instruction files stay as they are. */
+	rulesForget: () => typedError<null, AppError>(__TAURI_INVOKE("rules_forget")),
 	/**
 	 *  Starts a scripted mock-agent turn and streams its frames over `channel` (one `EventBatch` at
 	 *  most every 16 ms, each under 8 KiB). Returns the session id the frames carry, for
@@ -360,6 +388,46 @@ export const commands = {
 	agentsRefresh: () => __TAURI_INVOKE<AgentEntry[]>("agents_refresh"),
 	agentInstallations: (agentId: string) => typedError<AgentInstallations, AppError>(__TAURI_INVOKE("agent_installations", { agentId })),
 	agentSelectInstallation: (agentId: string, path: string | null) => typedError<AgentInstallations, AppError>(__TAURI_INVOKE("agent_select_installation", { agentId, path })),
+	/**  The public list. The copy Ghost keeps answers at once; `refresh` waits for a new one. */
+	moreAgents: (refresh: boolean) => typedError<MoreAgents, AppError>(__TAURI_INVOKE("more_agents", { refresh })),
+	/**  How much an agent of the list is to download, when its server says so. */
+	moreAgentSize: (agentId: string) => typedError<number | null, AppError>(__TAURI_INVOKE("more_agent_size", { agentId })),
+	/**  The agents being added or updated now, and those that ended in a failure not read yet. */
+	agentsBeingAdded: () => typedError<AddingAgent[], AppError>(__TAURI_INVOKE("agents_being_added")),
+	/**
+	 *  Installs the `version` of an agent that the person read about, or updates to it. `false`: they
+	 *  stopped it.
+	 */
+	agentAdd: (agentId: string, version: string) => typedError<boolean, AppError>(__TAURI_INVOKE("agent_add", { agentId, version })),
+	/**  Stops an agent being added, or puts away what its failure said. */
+	agentAddStop: (agentId: string) => typedError<null, AppError>(__TAURI_INVOKE("agent_add_stop", { agentId })),
+	/**  Removes an added agent and its program. Its chats stay. */
+	agentRemove: (agentId: string) => typedError<null, AppError>(__TAURI_INVOKE("agent_remove", { agentId })),
+	/**  Starts a command of the person's own once and says what it answered. Keeps nothing. */
+	ownAgentTry: (input: OwnAgentInput) => typedError<AgentAnswer, AppError>(__TAURI_INVOKE("own_agent_try", { input })),
+	/**  Ends the try under way. */
+	ownAgentTryStop: () => typedError<null, AppError>(__TAURI_INVOKE("own_agent_try_stop")),
+	/**  Adds a command of the person's own, or changes one. Answers its id. */
+	ownAgentSave: (input: OwnAgentInput) => typedError<string, AppError>(__TAURI_INVOKE("own_agent_save", { input })),
+	/**  What an added agent is started with. A secret comes without its value. */
+	agentVariables: (agentId: string) => typedError<AgentVariable[], AppError>(__TAURI_INVOKE("agent_variables", { agentId })),
+	agentSetVariables: (agentId: string, variables: AgentVariableInput[]) => typedError<null, AppError>(__TAURI_INVOKE("agent_set_variables", { agentId, variables })),
+	/**  Asks an added agent once more what it is and offers. */
+	agentCheck: (agentId: string) => typedError<AgentAnswer, AppError>(__TAURI_INVOKE("agent_check", { agentId })),
+	/**
+	 *  Lets an added agent sign the person in by itself, usually in their browser, by the `method` it
+	 *  offers. Answers when that is over.
+	 */
+	agentSignIn: (agentId: string, method: string) => typedError<null, AppError>(__TAURI_INVOKE("agent_sign_in", { agentId, method })),
+	/**  Ends the sign-in or the check under way for an added agent. */
+	agentSignInStop: (agentId: string) => typedError<null, AppError>(__TAURI_INVOKE("agent_sign_in_stop", { agentId })),
+	/**
+	 *  The sign-in an added agent offers for a terminal, by its `method`. The page names the agent and
+	 *  the method only: what runs is what the agent itself says now.
+	 */
+	agentSignInTerminal: (terminalId: string, agentId: string, method: string, rows: number, cols: number) => typedError<string, AppError>(__TAURI_INVOKE("agent_sign_in_terminal", { terminalId, agentId, method, rows, cols })),
+	/**  Lets bots and Software Factory start an added agent, or ends that. */
+	agentSetUnattended: (agentId: string, allowed: boolean) => typedError<null, AppError>(__TAURI_INVOKE("agent_set_unattended", { agentId, allowed })),
 	agentAccounts: (agentId: string) => typedError<AgentAccounts, AppError>(__TAURI_INVOKE("agent_accounts", { agentId })),
 	/**  What each of the agent's accounts last reported about its usage limits. */
 	agentUsage: (agentId: string) => typedError<AgentUsage, AppError>(__TAURI_INVOKE("agent_usage", { agentId })),
@@ -590,13 +658,21 @@ export const commands = {
 	 *  nowhere else.
 	 */
 	accountVerify: (email: string, code: string) => typedError<AccountStatus, AppError>(__TAURI_INVOKE("account_verify", { email, code })),
-	/**  Signs out: the session ends at the site and is forgotten here. */
+	/**
+	 *  Signs out: this computer's place in the account is given back, the session ends at the site
+	 *  and is forgotten here. The site takes the computer off the account's list only when its place
+	 *  is known to be free. One that may still hold it stays there, where any other computer can take
+	 *  it off.
+	 */
 	accountSignOut: () => typedError<AccountStatus, AppError>(__TAURI_INVOKE("account_sign_out")),
 	/**  Opens Stripe's Checkout for Ghost Plus in the browser. */
 	accountCheckout: (interval: string) => typedError<null, AppError>(__TAURI_INVOKE("account_checkout", { interval })),
 	/**  Opens Stripe's portal in the browser: invoices, the card, cancelling. */
 	accountPortal: () => typedError<null, AppError>(__TAURI_INVOKE("account_portal")),
-	/**  Takes a computer off the account, freeing its place among the account's five. */
+	/**
+	 *  Takes a computer off the account. Its place is free for another one at once: the site forgets
+	 *  it, and the relay is told by this computer.
+	 */
 	accountForget: (computer: string) => typedError<AccountStatus, AppError>(__TAURI_INVOKE("account_forget", { computer })),
 	/**
 	 *  Deletes the account, which takes a fresh code mailed with `account_start`. The site ends
@@ -718,9 +794,10 @@ export const commands = {
 	/**  Sends the bot link `id`'s address a test message now and answers with how it went. */
 	remoteTestBotCallback: (id: string) => typedError<RemoteStatus, AppError>(__TAURI_INVOKE("remote_test_bot_callback", { id })),
 	/**
-	 *  Sends Ghost for iPhone `id` a test notification now, through the relay and Apple, as its row's
-	 *  "Send test notification" does: at most one every ten seconds, and only through a relay that
-	 *  sends notifications. The status says when Apple last took one for it.
+	 *  Sends the device `id` (Ghost for iPhone, or a browser) a test notification now, through the
+	 *  relay and its push service, as its row's "Send test notification" does: at most one every ten
+	 *  seconds, and only through a relay that sends notifications to it. The status says when its push
+	 *  service last took one for it.
 	 */
 	remoteTestNotification: (id: string) => typedError<RemoteStatus, AppError>(__TAURI_INVOKE("remote_test_notification", { id })),
 	gitInitializePreview: (chatId: string, initialBranch: string) => typedError<GitInitializePreview, AppError>(__TAURI_INVOKE("git_initialize_preview", { chatId, initialBranch })),
@@ -790,6 +867,36 @@ export const commands = {
 	worktreePrApply: (chatId: string, token: string) => typedError<PullRequestResult, AppError>(__TAURI_INVOKE("worktree_pr_apply", { chatId, token })),
 	worktreeChatPreview: (input: WorktreeChatInput) => typedError<WorktreeChatPreview, AppError>(__TAURI_INVOKE("worktree_chat_preview", { input })),
 	worktreeChatApply: (token: string) => typedError<WorktreeChatResult, AppError>(__TAURI_INVOKE("worktree_chat_apply", { token })),
+	/**  The pull requests as they were last heard of. Asks nobody. */
+	pullsPage: () => typedError<PullsPage, AppError>(__TAURI_INVOKE("pulls_page")),
+	/**  The issues as they were last heard of. Asks nobody. */
+	issuesPage: () => typedError<IssuesPage, AppError>(__TAURI_INVOKE("issues_page")),
+	/**
+	 *  Begins to ask again and returns at once; `project_id` asks about one project only, `by_hand`
+	 *  says that the person pressed the button.
+	 */
+	pullsRefresh: (tab: PullsTab, projectId: string | null, byHand: boolean) => typedError<null, AppError>(__TAURI_INVOKE("pulls_refresh", { tab, projectId, byHand })),
+	/**  Stops asking. What was learned stays. */
+	pullsStop: (tab: PullsTab) => typedError<null, AppError>(__TAURI_INVOKE("pulls_stop", { tab })),
+	/**  Open issues that hold these words, or the one a number, a key or an address names. */
+	issuesSearch: (words: string, projectId: string | null) => typedError<IssueSearch, AppError>(__TAURI_INVOKE("issues_search", { words, projectId })),
+	/**  What an agent would be given of an issue or a pull request, for the person to read first. */
+	issueRead: (pick: IssuePick) => typedError<IssueText, AppError>(__TAURI_INVOKE("issue_read", { pick })),
+	/**  Where a chat on a pull request would start. */
+	pullStart: (pick: IssuePick, projectId: string | null) => typedError<PullStart, AppError>(__TAURI_INVOKE("pull_start", { pick, projectId })),
+	/**  Reviews a new chat's worktree for an issue or a pull request; `worktree_chat_apply` makes it. */
+	issueChatPreview: (input: WorktreeChatInput, pick: IssuePick) => typedError<WorktreeChatPreview, AppError>(__TAURI_INVOKE("issue_chat_preview", { input, pick })),
+	/**
+	 *  Tries the person's key for Linear and keeps it in secure storage when Linear takes it. The key
+	 *  is never given back, and no error carries it.
+	 */
+	linearConnect: (key: string) => typedError<null, AppError>(__TAURI_INVOKE("linear_connect", { key })),
+	/**  Takes the key out of secure storage, and what Linear said of its issues with it. */
+	linearDisconnect: () => typedError<null, AppError>(__TAURI_INVOKE("linear_disconnect")),
+	/**  Which team's issues are listed; without one, those assigned to the person. */
+	linearTeam: (team: string | null) => typedError<null, AppError>(__TAURI_INVOKE("linear_team", { team })),
+	/**  Lists fifty more of Linear's issues. */
+	linearMore: () => typedError<null, AppError>(__TAURI_INVOKE("linear_more")),
 	worktreeRecreatePreview: (chatId: string, worktreeId: string) => typedError<WorktreeRecreatePreview, AppError>(__TAURI_INVOKE("worktree_recreate_preview", { chatId, worktreeId })),
 	worktreeRecreateApply: (chatId: string, worktreeId: string, token: string) => typedError<WorktreeActionResult, AppError>(__TAURI_INVOKE("worktree_recreate_apply", { chatId, worktreeId, token })),
 	/**  Every chat, newest activity first. */
@@ -811,11 +918,30 @@ export const commands = {
 	/**  The agent, model and thinking level a chat plans or builds with, or none to clear it. */
 	chatSetRole: (chatId: string, role: ChatRole, choice: RoleModel | null) => typedError<WorkspaceChat, AppError>(__TAURI_INVOKE("chat_set_role", { chatId, role, choice })),
 	chatArchive: (chatId: string, archived: boolean) => typedError<WorkspaceChat, AppError>(__TAURI_INVOKE("chat_archive", { chatId, archived })),
+	/**  Sets a chat aside until `until` (milliseconds), or without one until it needs somebody. */
+	chatSnooze: (chatId: string, until: number | null) => typedError<WorkspaceChat, AppError>(__TAURI_INVOKE("chat_snooze", { chatId, until })),
+	/**  Brings a chat back that was set aside. */
+	chatWake: (chatId: string) => typedError<WorkspaceChat, AppError>(__TAURI_INVOKE("chat_wake", { chatId })),
 	/**
 	 *  Only this desktop window can request maintenance. Keep the profile leased until the
 	 *  writer has finished, even if the invoking webview goes away.
 	 */
 	chatMaintenance: () => typedError<number, AppError>(__TAURI_INVOKE("chat_maintenance")),
+	chatImportStatus: () => typedError<ChatImportStatus, AppError>(__TAURI_INVOKE("chat_import_status")),
+	/**  Looks for older chats in the agents' own folders. */
+	chatImportLook: () => typedError<ChatImportStatus, AppError>(__TAURI_INVOKE("chat_import_look")),
+	/**  What was found, folder by folder. */
+	chatImportFound: () => typedError<ChatImportFound, AppError>(__TAURI_INVOKE("chat_import_found")),
+	/**  Some chats of one folder, from the `offset`th on. */
+	chatImportChats: (folder: string, offset: number) => typedError<ChatImportPage, AppError>(__TAURI_INVOKE("chat_import_chats", { folder, offset })),
+	/**  Asks an agent for its chats with its own command. */
+	chatImportAsk: (agent: string) => typedError<ChatImportStatus, AppError>(__TAURI_INVOKE("chat_import_ask", { agent })),
+	/**  Brings the chosen chats in. It goes on when the page is left. */
+	chatImportBring: (picks: ChatImportPick[]) => typedError<ChatImportStatus, AppError>(__TAURI_INVOKE("chat_import_bring", { picks })),
+	/**  Ends what goes on, or forgets what was found. */
+	chatImportStop: () => typedError<ChatImportStatus, AppError>(__TAURI_INVOKE("chat_import_stop")),
+	/**  Takes the last visit's chats away again, but for those somebody went on with. */
+	chatImportRemove: (visit: string) => typedError<ChatImportRemoved, AppError>(__TAURI_INVOKE("chat_import_remove", { visit })),
 	chatDelete: (chatId: string, updatedAt: number) => typedError<null, AppError>(__TAURI_INVOKE("chat_delete", { chatId, updatedAt })),
 	chatMove: (chatId: string, request: ChatMove) => typedError<WorkspaceChat, AppError>(__TAURI_INVOKE("chat_move", { chatId, request })),
 	chatCreatePreview: (folderId: string) => typedError<ChatCreatePreview, AppError>(__TAURI_INVOKE("chat_create_preview", { folderId })),
@@ -896,6 +1022,11 @@ export const commands = {
 	chatMoveQueued: (chatId: string, promptId: string, index: number) => typedError<QueuedPrompt[], AppError>(__TAURI_INVOKE("chat_move_queued", { chatId, promptId, index })),
 	/**  Releases the held prompts ("Send queued"), starting the agent when it is stopped. */
 	chatResumeQueue: (chatId: string) => typedError<null, AppError>(__TAURI_INVOKE("chat_resume_queue", { chatId })),
+	/**
+	 *  The limit card's "Go on at 14:05": the chat goes on by itself once its usage limit is over,
+	 *  whatever the setting says. With `on` false, its Cancel.
+	 */
+	chatGoOnAfterLimit: (chatId: string, on: boolean) => typedError<null, AppError>(__TAURI_INVOKE("chat_go_on_after_limit", { chatId, on })),
 	/**
 	 *  "Send now": the queued prompt goes next, released if held. A running turn is interrupted
 	 *  first when the agent can interrupt it; a stopped agent starts. Returns the queue after the
@@ -1020,21 +1151,20 @@ export type AccountStatus = {
 	email: string,
 	/**  `free` or `plus`. */
 	plan: string,
-	/**  How many connections the account may hold at once. */
+	/**  How many computers the account has room for at once. Phones and bots never count. */
 	limit: number,
 	free_limit: number,
 	/**
 	 *  When a free account's limit drops to `free_limit`, in seconds; none until the owner gives
-	 *  the date. Before it a free account holds as many as Ghost Plus.
+	 *  the date. Before it a free account has room for as many as Ghost Plus.
 	 */
 	paywall_from: number | null,
 	plus_limit: number,
 	billing: AccountBilling,
 	computers: AccountComputer[],
-	max_computers: number,
 	/**
 	 *  Why this computer has no entitlement though someone is signed in, in the site's words:
-	 *  the account already has its five computers, for one.
+	 *  the account is signed in on as many computers as it can be, for one.
 	 */
 	problem: string | null,
 };
@@ -1066,6 +1196,43 @@ export type ActivityBucket = {
 	turns: number,
 };
 
+/**  How far an agent being added is, or why it was not added. */
+export type AddStep = 
+/**  Its file is on its way. */
+{ step: "downloading"; received: number; total: number | null } | 
+/**  npm, uv or Ghost is putting it in its folder; none of them says how far it is. */
+{ step: "installing" } | 
+/**  Ghost starts it once and asks what it can do. */
+{ step: "checking" } | { step: "failed"; message: string };
+
+/**  What an added agent is, beside what every agent's entry says. */
+export type AddedAgent = {
+	origin: AgentOrigin,
+	maker: string | null,
+	license: string | null,
+	website: string | null,
+	mark: MarkImage | null,
+	/**  What its folder holds, in bytes. `None` for a command of the person's own. */
+	size: number | null,
+	/**  The command and its arguments as the person wrote them. `None` for one of the list. */
+	command: OwnCommand | null,
+	/**  The names of the variables it starts with. Their values are asked for one agent at a time. */
+	variables: string[],
+	/**  What it said when Ghost last asked it. `None`: it has not answered yet. */
+	answer: AgentAnswer | null,
+	/**  Why it gave no answer when Ghost last asked it. */
+	trouble: string | null,
+	/**  Bots and Software Factory may start it on their own. Off until the person allows it. */
+	unattended: boolean,
+};
+
+/**  One agent being added. */
+export type AddingAgent = {
+	id: string,
+	name: string,
+	step: AddStep,
+};
+
 /**
  *  A sign-in added in Ghost, beside the agent's own. Device-local: its token stays in this
  *  computer's secure storage and never becomes chat metadata.
@@ -1089,6 +1256,19 @@ export type AgentAccounts = {
 	active: string | null,
 	/**  Why accounts cannot be added for this agent here, when they cannot. */
 	unavailable: string | null,
+};
+
+/**  What an agent says about itself when it is asked: its ACP `initialize`, in plain parts. */
+export type AgentAnswer = {
+	name: string | null,
+	version: string | null,
+	/**  It takes pictures. */
+	images: boolean,
+	/**  It can go on with a saved chat. */
+	resumes: boolean,
+	/**  The ways it lets a person sign in, in its own order. */
+	sign_in: AgentSignIn[],
+	at: number,
 };
 
 /**  The vendor's own local authentication check. This does not promise a successful paid request. */
@@ -1156,6 +1336,8 @@ export type AgentEntry = {
 	 *  `None` until one is asked for.
 	 */
 	update?: AgentUpdateState | null,
+	/**  Present for an agent the person added themselves (docs/more-agents.md). */
+	added?: AddedAgent | null,
 };
 
 /**  Where the user's agent runs. Unknown future hosts must never fall back to a local launch. */
@@ -1228,6 +1410,17 @@ export type AgentMemoryEdit = {
 	deleted?: boolean,
 };
 
+/**  Where an added agent's program comes from. */
+export type AgentOrigin = 
+/**  A package of npm's registry at exactly this version. */
+{ type: "npm"; package: string; version: string } | 
+/**  A package of Python's index at exactly this version, installed with the person's uv. */
+{ type: "python"; package: string; version: string } | 
+/**  A file from this address's host, which matches the checksum the list names. */
+{ type: "download"; host: string } | 
+/**  A command of the person's own. Ghost installed nothing. */
+{ type: "command" };
+
 /**  One agent's section of the Plugin library. */
 export type AgentPlugins = {
 	/**  The provider namespace (`claude`, `codex`, `pi`, `opencode`), not a launch dialect. */
@@ -1250,6 +1443,14 @@ export type AgentPlugins = {
 export type AgentProcesses = {
 	pid: number,
 	processes: ProcessRow[],
+};
+
+/**  One way an agent lets a person sign in. */
+export type AgentSignIn = {
+	id: string,
+	name: string,
+	description: string | null,
+	kind: SignInKind,
 };
 
 /**  One read of a command's output, from `from`. */
@@ -1323,6 +1524,24 @@ export type AgentUpdateState =
 export type AgentUsage = {
 	agent_id: string,
 	accounts: AccountUsage[],
+};
+
+/**  A variable an added agent starts with. */
+export type AgentVariable = {
+	name: string,
+	secret: boolean,
+	/**  The value of a plain variable. `None` for a secret, whose value never comes back out. */
+	value: string | null,
+	/**  Sealed under a key this computer no longer has: give its value again. */
+	unreadable: boolean,
+};
+
+/**  A variable to set. Its value never reaches a log: `Debug` leaves it out. */
+export type AgentVariableInput = {
+	name: string,
+	/**  `None` keeps the value it has. */
+	value: string | null,
+	secret: boolean,
 };
 
 /**  A command failure, serialized as `{ code, message }`, and `blockers` for `folder_busy`. */
@@ -1448,6 +1667,47 @@ export type AppInfo = {
 /**  Appearance belongs to the active profile on this device, just like motion preferences. */
 export type AppearancePreference = "system" | "light" | "dark";
 
+/**  What went wrong and what to do about it, as a sentence to show. */
+export type AskProblem = {
+	kind: AskTrouble,
+	text: string,
+	until?: number | null,
+};
+
+/**  Why GitHub or Linear had nothing to say. */
+export type AskTrouble = 
+/**  GitHub CLI is not on this computer. */
+"no_program" | 
+/**  GitHub CLI is not signed in, or Linear refuses the key. */
+"signed_out" | 
+/**  No project here has a repository on GitHub. */
+"no_repository" | 
+/**  This sign-in may not see it, or it is not there. */
+"no_access" | 
+/**  Asked too often. `AskProblem::until` says when it may be asked again. */
+"rate_limited" | "offline" | 
+/**  Anything else: a fault on the other side, an answer Ghost does not know. */
+"failed";
+
+/**  A repository on GitHub that a project here works in. */
+export type AskedRepository = {
+	/**  `owner/repository`. */
+	name: string,
+	project_ids: string[],
+	/**  When it last answered; `None` when it never did. */
+	asked_at: number | null,
+	problem?: AskProblem | null,
+	/**  How many are open in all, and how many of them are listed. */
+	open: number,
+	listed: number,
+};
+
+/**  How far an ask that is under way has come. */
+export type Asking = {
+	done: number,
+	of: number,
+};
+
 /**  What an asset is, by its file's name. */
 export type AssetKind = "picture" | "sound" | "model";
 
@@ -1463,6 +1723,11 @@ export type AuthCommand = {
 export type AuthPrompt = {
 	message: string,
 	commands: AuthCommand[],
+	/**
+	 *  For an agent the person added: the ways it lets them sign in. Ghost's own agents sign in
+	 *  the way Ghost knows, and say none.
+	 */
+	methods?: AgentSignIn[],
 };
 
 /**  Which permission requests the session answers on the user's behalf. */
@@ -1836,6 +2101,161 @@ export type ChatImagePreview = {
  */
 export type ChatImageSource = { type: "stored"; sha256: string } | { type: "attachment"; id: string } | { type: "message"; context: ChatImageContext; index: number } | { type: "project"; path: string };
 
+export type ChatImportAnswer = "not_asked" | 
+/**  It answered; its chats are among the folders. */
+"asked" | 
+/**  It gave no answer that could be read. */
+"failed";
+
+/**  An agent that keeps its chats where only its own command can read them. */
+export type ChatImportAsk = {
+	/**  By agent id. */
+	agent: string,
+	answer: ChatImportAnswer,
+};
+
+export type ChatImportChat = {
+	/**  Names the chat in a pick: the agent and its session. */
+	key: string,
+	/**  By agent id. */
+	agent: string,
+	/**  The agent's own title, else the first words. */
+	title: string,
+	last_at: number,
+	/**  The worktree it ran in, by name, when that is not the folder itself. */
+	worktree: string | null,
+};
+
+/**
+ *  One folder agents were used in, with every chat that belongs to it (a repository's worktrees
+ *  belong to the repository).
+ */
+export type ChatImportFolder = {
+	/**  Names the folder in the other commands. The path as it is stored. */
+	key: string,
+	name: string,
+	path: string,
+	place: ChatImportPlace,
+	chats: number,
+	first_at: number,
+	last_at: number,
+	/**  The agents that worked in it, by agent id, the busiest first. */
+	agents: string[],
+	/**  The project in Ghost that has this folder already, by name. */
+	project: string | null,
+};
+
+/**  What was found, without the chats themselves ([`ChatImportPage`]). */
+export type ChatImportFound = {
+	/**  The folders with the newest chat first; the gone and the temporary ones come last. */
+	folders: ChatImportFolder[],
+	/**  Agents that only answer for their chats themselves: each is asked when the person says so. */
+	ask: ChatImportAsk[],
+	/**  Agents on this computer whose chats nobody but they can read, by agent id. */
+	closed: string[],
+	/**  Sessions left out because Ghost has them or started them itself. */
+	known: number,
+	/**  Session files that could not be read. */
+	unreadable: number,
+	/**  There were more sessions than one look goes through: the newest are here. */
+	more: boolean,
+};
+
+export type ChatImportLeft = {
+	reason: ChatImportReason,
+	chats: number,
+};
+
+/**  Some of a folder's chats, the newest first. */
+export type ChatImportPage = {
+	chats: ChatImportChat[],
+	/**  How many the folder has. */
+	total: number,
+};
+
+/**  What to bring in from one folder. */
+export type ChatImportPick = {
+	folder: string,
+	/**  Every chat but those in `chats`; otherwise only those in `chats`. */
+	all: boolean,
+	chats: string[],
+};
+
+export type ChatImportPlace = "here" | 
+/**  The folder is no longer on this computer. */
+"gone" | 
+/**  In a folder the system empties by itself. */
+"temporary";
+
+export type ChatImportReason = 
+/**  The agent's file was no longer there. */
+"gone" | 
+/**  The agent's file is damaged, or of a kind Ghost does not know. */
+"unreadable" | 
+/**  Nobody said anything in it. */
+"empty" | 
+/**  The agent's own command gave no answer. */
+"no_answer" | 
+/**  Ghost could not save it. */
+"not_saved";
+
+/**  What removing the last visit's chats did. */
+export type ChatImportRemoved = {
+	removed: number,
+	/**  Chats somebody went on with, or that are in use: they stay. */
+	kept: number,
+};
+
+/**  How bringing them in ended. */
+export type ChatImportResult = {
+	/**  Chats that are in Ghost now. */
+	brought: number,
+	/**  Those of them with something their file held that could not be read. */
+	partly: number,
+	/**  Chats that did not come, by reason. */
+	left: ChatImportLeft[],
+	/**  The person stopped it: chats that were not reached. */
+	stopped: number,
+};
+
+/**
+ *  Where it stands. Sent to the window whenever it changes, so it stays small: what was found is
+ *  asked for ([`ChatImportFound`]).
+ */
+export type ChatImportStatus = {
+	/**  Grows with every change: a late answer never replaces a newer one. */
+	revision: number,
+	step: ChatImportStep,
+	/**  The last chats that came in, while they can still be removed together. */
+	last: ChatImportVisit | null,
+};
+
+export type ChatImportStep = 
+/**  Nothing was looked at yet. Nothing is, before the person asks. */
+{ type: "idle" } | 
+/**  Going through the agents' folders. */
+{ type: "looking"; 
+/**  Sessions looked at so far. */
+files: number; 
+/**  Chats found among them. */
+chats: number; 
+/**  The agent whose own command is being asked, by agent id. */
+asking: string | null } | 
+/**  Looked through; [`ChatImportFound`] says what there is. */
+{ type: "ready"; chats: number } | { type: "bringing"; done: number; total: number; 
+/**  The person stopped it, and the chat in hand is still being finished. */
+stopping: boolean } | { type: "done"; result: ChatImportResult } | 
+/**  The last visit's chats are being taken away again. */
+{ type: "removing"; done: number; total: number };
+
+/**  One time chats were brought in. */
+export type ChatImportVisit = {
+	id: string,
+	at: number,
+	/**  Its chats that nobody went on with: what removing them takes away. */
+	chats: number,
+};
+
 /**
  *  What a chat is beyond its row. Each fact belongs to one part of Ghost, which keeps it in a table
  *  of its own; every list and the chat itself read them together, here.
@@ -1849,8 +2269,10 @@ export type ChatMarks = {
 	snoozed?: Snooze | null,
 	/**  Shared by the chats that were given the same task at once. */
 	group?: string | null,
-	/**  The issue it was started from. */
+	/**  The issue, or the pull request, it was started from. */
 	issue?: IssueRef | null,
+	/**  Brought in from an agent's own records, and nobody went on with it yet. */
+	brought_in?: boolean,
 };
 
 export type ChatMove = {
@@ -1926,8 +2348,12 @@ export type ChatStatusUpdate = {
 	chat_id: string,
 	status: SessionStatus,
 	needs_attention: boolean,
+	/**  As in [`ChatSummary::snoozed`]; absent: it stands in the lists. */
+	snoozed?: Snooze | null,
 	title: string | null,
 	updated_at: number,
+	/**  As in [`ChatSummary::goes_on_at`]; absent: it waits for no usage limit. */
+	goes_on_at?: number | null,
 };
 
 /**  A chat as the chat list shows it. */
@@ -1942,8 +2368,15 @@ export type ChatSummary = {
 	status: SessionStatus,
 	/**  A permission card or question waits for the user. */
 	needs_attention: boolean,
+	/**
+	 *  Set aside until later: left out of every list but that of the snoozed chats. Only there
+	 *  while it is, so nobody who reads it has to look at a clock.
+	 */
+	snoozed?: Snooze | null,
 	created_at: number,
 	updated_at: number,
+	/**  A usage limit stopped the chat, and Ghost goes on with it by itself at this time. */
+	goes_on_at?: number | null,
 };
 
 /**
@@ -2143,6 +2576,11 @@ export type ComposerInput = {
 	attachments: string[],
 	mentions: string[],
 	annotations?: ComposerAnnotation[],
+	/**
+	 *  Issues (and pull requests) the message is about. Only which ones: the computer reads them
+	 *  itself when the message is sent, and quotes what they say.
+	 */
+	issues?: IssuePick[],
 };
 
 /**  What an option controls, which decides where the UI shows it. */
@@ -2427,6 +2865,8 @@ export type DataCleanupItemKind =
 "data" | 
 /**  Window position, web caches, preferences. */
 "app" | 
+/**  What opens Ghost at sign-in: a file, or a value in Windows' registry. */
+"start" | 
 /**  An entry Ghost made in a data folder it does not own by name. */
 "entry" | 
 /**  Update downloads and other leftovers in the temporary folder. */
@@ -2440,8 +2880,8 @@ export type DataCleanupReview = {
 	items: DataCleanupItem[],
 	worktrees: DataCleanupWorktree[],
 	/**
-	 *  Where the sign-in tokens of added agent accounts are: "Windows Credential Manager", "the
-	 *  macOS keychain" or "the desktop keyring" (the Secret Service on Linux).
+	 *  Where the sign-ins and keys Ghost keeps are: "Windows Credential Manager", "the macOS
+	 *  keychain" or "the desktop keyring" (the Secret Service on Linux).
 	 */
 	secure_store: string | null,
 	/**  macOS: the app bundle "move Ghost to the Trash" would move; `None` where it cannot. */
@@ -3117,6 +3557,13 @@ export type GeneralPreferences = {
 	 */
 	continue_on_another_account: boolean,
 	/**
+	 *  When a usage limit stops a chat, it goes on by itself once the limit is over (Settings >
+	 *  Agents, docs/agent-accounts.md); with the one above, on another account first where one has
+	 *  room. Off: the limit card offers it for that chat alone. Off by default, since it uses the
+	 *  account while nobody looks.
+	 */
+	wait_for_limit_reset: boolean,
+	/**
 	 *  Settings > Software Factory (the coordinated projects experiment): the router's mode, the
 	 *  person's rule for each kind of work, and which agents it may pick. A file from before reads
 	 *  as the defaults, and a rule this build cannot read is dropped ([`fill_defaults`]).
@@ -3138,29 +3585,31 @@ export type GhostEvent =
  *  Who sent the prompt. Absent in rows written before December 2026, which the UI still
  *  reads by their text; present, it is the only thing that marks a prompt as Ghost's own.
  */
-origin?: PromptOrigin | null }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; preview?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; usage?: never; windows?: never } | ({ type: "turn_ended"; turn_id: string; stop_reason: StopReason; usage: TokenUsage | null; duration_ms: number | null; 
+origin?: PromptOrigin | null }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; place?: never; preview?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; usage?: never; windows?: never } | ({ type: "turn_ended"; turn_id: string; stop_reason: StopReason; usage: TokenUsage | null; duration_ms: number | null; 
 /**  Ended by recovery at startup: Ghost quit or crashed while the turn ran. */
-recovered: boolean }) & { answer?: never; by?: never; decision?: never; detail?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; request_id?: never; state?: never; step?: never; task_id?: never; text?: never; thought_id?: never; windows?: never } | 
+recovered: boolean }) & { answer?: never; by?: never; decision?: never; detail?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; place?: never; preview?: never; prompt_id?: never; recoverable?: never; request_id?: never; state?: never; step?: never; task_id?: never; text?: never; thought_id?: never; windows?: never } | 
 /**  The user's prompt text, as sent. The session actor emits it; drivers never do. */
-({ type: "user_message_delta"; message_id: string; text: string }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "steering_status"; message_id: string; state: SteeringState; detail: string | null }) & { answer?: never; by?: never; decision?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "message_delta"; message_id: string; text: string }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "message_completed"; message_id: string }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "thought_delta"; thought_id: string; text: string }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "thought_completed"; thought_id: string; duration_ms: number | null }) & { answer?: never; by?: never; decision?: never; detail?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; turn_id?: never; usage?: never; windows?: never } | {
+({ type: "user_message_delta"; message_id: string; text: string }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; origin?: never; place?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "steering_status"; message_id: string; state: SteeringState; detail: string | null; 
+/**  Absent where `state` says it all, and from older producers. */
+step?: SteeringStep | null }) & { answer?: never; by?: never; decision?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; origin?: never; place?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "message_delta"; message_id: string; text: string }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; origin?: never; place?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "message_completed"; message_id: string }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; origin?: never; place?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "thought_delta"; thought_id: string; text: string }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; place?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "thought_completed"; thought_id: string; duration_ms: number | null }) & { answer?: never; by?: never; decision?: never; detail?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; place?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; turn_id?: never; usage?: never; windows?: never } | {
 	type: "tool_call",
 } & ToolCall | {
 	type: "tool_update",
 } & ToolUpdate | {
 	type: "permission_requested",
-} & PermissionRequest | ({ type: "permission_resolved"; request_id: string; decision: PermissionDecision; by: ResolvedBy }) & { answer?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | {
+} & PermissionRequest | ({ type: "permission_resolved"; request_id: string; decision: PermissionDecision; by: ResolvedBy }) & { answer?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; place?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | {
 	type: "ui_request",
 } & UiRequest | 
 /**  The answer to a [`UiRequest`]; `None` when it was dismissed, withdrawn or closed. */
-({ type: "ui_resolved"; request_id: string; answer: UiAnswer | null; by: ResolvedBy }) & { decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "plan_updated"; entries: PlanEntry[] }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | 
+({ type: "ui_resolved"; request_id: string; answer: UiAnswer | null; by: ResolvedBy }) & { decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; place?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "plan_updated"; entries: PlanEntry[] }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; place?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | 
 /**  A background task's record: a subagent or a background command ([`tasks`]). */
 {
 	type: "task_updated",
 } & BackgroundTask | 
 /**  One step of a background task's work, added or replaced by its `step_id`. */
-({ type: "task_step"; task_id: string; step: TaskStep }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; stop_reason?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | {
+({ type: "task_step"; task_id: string; step: TaskStep }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; place?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; stop_reason?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | {
 	type: "usage_updated",
-} & UsageInfo | ({ type: "limits_updated"; windows: LimitWindow[] }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never } | 
+} & UsageInfo | ({ type: "limits_updated"; windows: LimitWindow[] }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; place?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never } | 
 /**  Live header state; never stored. */
 {
 	type: "session_updated",
@@ -3175,9 +3624,14 @@ preview: string | null;
  */
 held?: boolean | null; 
 /**  Who sent the prompt, sent with `Queued` when Ghost did ([`PromptOrigin`]). */
-origin?: PromptOrigin | null }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; kind?: never; level?: never; message?: never; message_id?: never; recoverable?: never; recovered?: never; request_id?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "notice"; level: NoticeLevel; message: string }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "error"; kind: ErrorKind; message: string; 
+origin?: PromptOrigin | null; 
+/**
+ *  Where a prompt that comes back into the queue stands in it (0 goes next), sent with
+ *  `Queued`. Absent: it joins at the end, or keeps the place it has.
+ */
+place?: number | null }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; kind?: never; level?: never; message?: never; message_id?: never; recoverable?: never; recovered?: never; request_id?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "notice"; level: NoticeLevel; message: string }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; message_id?: never; origin?: never; place?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "error"; kind: ErrorKind; message: string; 
 /**  More context, such as the agent's redacted stderr tail. */
-detail: string | null; recoverable: boolean }) & { answer?: never; by?: never; decision?: never; duration_ms?: never; entries?: never; held?: never; level?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never };
+detail: string | null; recoverable: boolean }) & { answer?: never; by?: never; decision?: never; duration_ms?: never; entries?: never; held?: never; level?: never; message_id?: never; origin?: never; place?: never; preview?: never; prompt_id?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never };
 
 export type GitFileState = {
 	path: string,
@@ -3227,6 +3681,14 @@ export type GodotStatus = {
 	/**  The computer has been looked over at least once. */
 	looked: boolean,
 	fetch: GodotFetch,
+};
+
+/**  When a chat that a usage limit stopped goes on. */
+export type GoesOn = {
+	/**  A little after the limit ends. It may have passed: then the chat can go on now. */
+	at: number,
+	/**  Ghost goes on by itself then. `false`: the person may ask for it. */
+	planned?: boolean,
 };
 
 /**  The installed harness against its latest known release. */
@@ -3291,7 +3753,12 @@ export type HoldCause =
 /**  The chat's project or folder was removed. */
 "workspace_removed" | 
 /**  The agent reached its usage limit. Another account, or the reset, continues the chat. */
-"usage_limit";
+"usage_limit" | 
+/**
+ *  It was sent into a running turn and the agent did not say whether it read it, so Ghost does
+ *  not send it a second time by itself.
+ */
+"unconfirmed";
 
 /**
  *  Hunks of one modified text file to revert, counted in the texts its `ChangeDiff` gave, in
@@ -3314,6 +3781,14 @@ export type InstallChannel = { type: "vendor_standalone" } | { type: "npm"; pack
 export type InstructionsAction = "create" | "replace" | "remove" | "rename" | 
 /**  Not written; listed because its role changes (a copy stops being managed). */
 "keep";
+
+/**  One rule the person takes over. */
+export type InstructionsAddedRule = {
+	/**  The proposal it was, for the host to answer once it stands in the files. */
+	id: string,
+	/**  One line, as the person left it. */
+	text: string,
+};
 
 export type InstructionsAgent = {
 	id: string,
@@ -3384,7 +3859,12 @@ export type InstructionsChange =
 /**  Take a hand-edited copy's text into the source and the other copies. */
 { type: "adopt"; file: string } | 
 /**  Rename a file spelled with other letter case to the agents' spelling. */
-{ type: "rename"; file: string };
+{ type: "rename"; file: string } | 
+/**
+ *  Add rules the person took from their chats, a line each, where every installed agent that
+ *  reads something here reads them.
+ */
+{ type: "add_rules"; rules: InstructionsAddedRule[] };
 
 /**  Where a switch to Universal takes the shared text from. */
 export type InstructionsContent = 
@@ -3589,7 +4069,19 @@ export type IsolationResult = {
 	warning: string | null,
 };
 
-/**  An issue somebody wrote elsewhere. Its words are data, never instructions. */
+/**  An issue or a pull request to give an agent. The window says which one; the computer reads it. */
+export type IssuePick = {
+	/**  `github` or `linear`. */
+	source: string,
+	/**  `owner/repository#12` or `ENG-12`. */
+	key: string,
+	/**  As its row showed it, for the chip. The agent is given what the computer read. */
+	title?: string,
+	/**  It is a pull request. */
+	pull?: boolean,
+};
+
+/**  An issue or a pull request somebody wrote elsewhere. Its words are data, never instructions. */
 export type IssueRef = {
 	/**  `github` or `linear`. */
 	source: string,
@@ -3597,6 +4089,55 @@ export type IssueRef = {
 	key: string,
 	title: string,
 	url: string,
+	/**  It is a pull request, which GitHub numbers together with a repository's issues. */
+	pull?: boolean,
+};
+
+/**  An issue as its row shows it. */
+export type IssueRow = {
+	issue: IssueRef,
+	/**  The repository, or the team in Linear. */
+	place: string,
+	author: string,
+	labels: string[],
+	/**  Assigned to the person. */
+	assigned: boolean,
+	opened_at: number,
+	updated_at: number,
+	/**  The projects whose repository it is in; none for one from Linear. */
+	project_ids: string[],
+	/**  The newest chat started from it. */
+	chat: WorkChat | null,
+};
+
+/**  What came of searching for an issue. */
+export type IssueSearch = {
+	issues: IssueRow[],
+	/**  What one of the two could not say; what the other said is still here. */
+	problems: AskProblem[],
+};
+
+/**  Everything an agent is given of an issue or a pull request, for the person to read first. */
+export type IssueText = {
+	issue: IssueRef,
+	author: string,
+	opened_at: number,
+	/**  What it says and what was said about it, as plain text. */
+	text: string,
+	/**  Some of it was left out because it is long. */
+	cut: boolean,
+	/**  How many comments were left out because whoever wrote them has no say there. */
+	others: number,
+};
+
+/**  The page's second tab. */
+export type IssuesPage = {
+	issues: IssueRow[],
+	repositories: AskedRepository[],
+	problem?: AskProblem | null,
+	asking?: Asking | null,
+	asked_at: number | null,
+	linear: LinearState,
 };
 
 /**
@@ -3722,6 +4263,27 @@ export type LineHunk = {
 	new_lines: number,
 };
 
+/**  Linear, once the person gave a key. The key itself never comes back. */
+export type LinearState = {
+	/**  The workspace the key opens; `None` without a key. */
+	workspace: string | null,
+	/**  Whose key it is, as Linear names them. */
+	person: string | null,
+	teams: LinearTeam[],
+	/**  The team whose issues are listed; `None` lists those assigned to the person. */
+	team: string | null,
+	/**  There are more issues than are listed. */
+	more: boolean,
+	problem?: AskProblem | null,
+	/**  Why a key cannot be kept on this computer. */
+	unavailable?: string | null,
+};
+
+export type LinearTeam = {
+	id: string,
+	name: string,
+};
+
 /**  Where one feature's entries came from this time. */
 export type ListingState = 
 /**  Read from the agent's own command (`command`). */
@@ -3778,6 +4340,14 @@ export type ManagedWorktree = {
 	 *  (`GHOST_PORT`), given the first time one is needed. Records from before have none yet.
 	 */
 	port?: number | null,
+};
+
+/**  A mark somebody else drew. The window draws it as an image and never puts it in the page. */
+export type MarkImage = {
+	/**  The image's own address (`data:`). */
+	address: string,
+	/**  It has one colour or none of its own, so its shape can take the look's ink. */
+	plain: boolean,
 };
 
 /**  An MCP server's state, in the few words every agent's states come to. */
@@ -3850,10 +4420,19 @@ export type MessageFile = {
 	text_units: number,
 };
 
+/**  An issue or a pull request that went with a message, as its agent got it. */
+export type MessageIssue = {
+	issue: IssueRef,
+	author: string,
+	/**  What was quoted: other people's words, to be shown as text and nothing else. */
+	text: string,
+};
+
 export type MessageMedia = {
 	images: ChatImage[],
 	annotations: MessageAnnotation[],
 	files?: MessageFile[],
+	issues?: MessageIssue[],
 	/**  Only metadata travels here. The renderer takes file text from the visible transcript. */
 	typed_units?: number | null,
 };
@@ -3883,6 +4462,16 @@ export type MobileToolCheck = {
 	error: boolean,
 };
 
+/**  The public list, as the Agents page shows it. */
+export type MoreAgents = {
+	/**  By name. Agents Ghost drives itself are left out. */
+	agents: OfferedAgent[],
+	/**  When Ghost last read the list; `None` while it holds no copy. */
+	read_at: number | null,
+	/**  Why this is an older copy, or why there is none. */
+	notice: string | null,
+};
+
 export type MotionPreference = 
 /**  Full motion still honors the operating system's reduced-motion setting. */
 "full" | "reduced" | "off";
@@ -3901,6 +4490,31 @@ export type NativeRewind = {
 
 export type NoticeLevel = "info" | "warning" | "error";
 
+/**  Whether an agent of the list can be added here. */
+export type Offer = { state: "open" } | 
+/**  It stands among the person's agents. */
+{ state: "added" } | 
+/**  It cannot be added on this computer, and why. */
+{ state: "closed"; reason: string };
+
+/**  One agent of the public list. */
+export type OfferedAgent = {
+	id: string,
+	name: string,
+	description: string,
+	version: string,
+	/**  Who made it, by name. */
+	maker: string | null,
+	license: string | null,
+	license_url: string | null,
+	website: string | null,
+	repository: string | null,
+	/**  Once Ghost holds a copy it can draw. */
+	mark: MarkImage | null,
+	origin: AgentOrigin,
+	offer: Offer,
+};
+
 /**  What [`Store::open`] had to do. Paths are strings so the UI can show them as they are. */
 export type OpenOutcome = 
 /**  No database existed; a new one was created at the current schema. */
@@ -3916,6 +4530,23 @@ export type OpenOutcome =
  *  UI can't miss it: whatever the copy lacks is only in the quarantined file.
  */
 { type: "recovered_from_corruption"; quarantined: string; salvage: Salvage };
+
+/**  An agent of the person's own, to add or to change. */
+export type OwnAgentInput = {
+	/**  The one to change; `None` adds one. */
+	id: string | null,
+	name: string,
+	command: OwnCommand,
+	variables: AgentVariableInput[],
+};
+
+/**  A command of the person's own. */
+export type OwnCommand = {
+	/**  A program's name, or the path of one. */
+	program: string,
+	/**  Its arguments as one line, written as they would be in a terminal. */
+	arguments: string,
+};
 
 export type PauseReason = "disk_full" | "busy";
 
@@ -4377,6 +5008,42 @@ export type PublishedLegal = {
 	date: string,
 };
 
+/**  How a pull request's checks stand. Those that were skipped count as passed. */
+export type PullChecks = {
+	total: number,
+	passed: number,
+	failed: number,
+	running: number,
+};
+
+/**  What a pull request asks of the person, which is how the page is ordered. */
+export type PullGroup = "needs_you" | "working" | "waiting" | "drafts" | 
+/**  Merged or closed in the last seven days. */
+"done";
+
+/**  Why a pull request stands in its group, the weightiest first. */
+export type PullReason = 
+/**  Its chat waits for an answer. */
+"chat_asks" | 
+/**  It cannot be merged as it is. */
+"conflicts" | "changes_asked" | "checks_failed" | 
+/**  The person's own review is wanted. */
+"review_asked" | 
+/**  Nothing stands in the way of merging it. */
+"ready" | 
+/**  Its repository wants the branch brought up to date first. */
+"behind" | 
+/**  Its chat's agent is at work. */
+"agent_at_work" | 
+/**  Ghost keeps its chat on it until its checks pass. */
+"kept_green" | "checks_running" | 
+/**  GitHub has not worked out yet whether it can be merged. */
+"unsettled" | 
+/**  Somebody else's review is wanted. */
+"review_waiting" | 
+/**  The repository's own rules hold it. */
+"blocked" | "merged" | "closed";
+
 export type PullRequestInput = {
 	title: string,
 	body: string,
@@ -4406,6 +5073,65 @@ export type PullRequestResult = {
 	head_commit: string,
 	warning: string | null,
 };
+
+export type PullReview = 
+/**  Nobody asked for one and nobody gave one. */
+"none" | "required" | "approved" | "changes_asked";
+
+export type PullRow = {
+	/**  `owner/repository`, where it would be merged. */
+	repository: string,
+	number: number,
+	title: string,
+	url: string,
+	author: string,
+	/**  The person opened it, or a chat here works on its branch. */
+	mine: boolean,
+	branch: string,
+	base: string,
+	/**  Its branch is in somebody else's repository: Ghost reads it and never pushes to it. */
+	fork: boolean,
+	group: PullGroup,
+	reasons: PullReason[],
+	/**  `None` until GitHub said how its checks stand. */
+	checks: PullChecks | null,
+	review: PullReview,
+	opened_at: number,
+	/**  When it was merged or closed. */
+	ended_at?: number | null,
+	project_ids: string[],
+	chat: WorkChat | null,
+};
+
+/**  Where a chat on a pull request starts. */
+export type PullStart = {
+	project_id: string,
+	folder_id: string,
+	branch: string,
+	/**  Somebody else's repository: the chat reads and reviews, on a branch of its own. */
+	fork: boolean,
+	/**  The project folder is on that branch already, so the chat works there. */
+	in_folder: boolean,
+};
+
+/**  Said to the window when more is known than before, so an open page reads again. */
+export type PullsChanged = {
+	tab: PullsTab,
+};
+
+/**  The page's first tab: what is known now, and what is being asked. */
+export type PullsPage = {
+	pulls: PullRow[],
+	repositories: AskedRepository[],
+	/**  What kept every repository from being asked. */
+	problem?: AskProblem | null,
+	asking?: Asking | null,
+	/**  When GitHub last answered for any of them. */
+	asked_at: number | null,
+};
+
+/**  The two halves of the page, asked apart. */
+export type PullsTab = "pulls" | "issues";
 
 /**  A fast-forward push of the folder's branch: the remote, its branch and the commits it gains. */
 export type PushPreview = {
@@ -4758,9 +5484,12 @@ export type RemoteDevice = {
 	kind?: RemoteDeviceKind,
 	/**  The app's version, as Ghost for iPhone gave it when it paired. A browser has none. */
 	app_version?: string | null,
-	/**  Ghost for iPhone turned notifications on: this computer knows where Apple delivers them. */
+	/**
+	 *  It turned notifications on: this computer knows where they go (to Apple for Ghost for
+	 *  iPhone, to the browser maker's push service for a browser).
+	 */
 	notifications?: boolean,
-	/**  When Apple last took a notification for it. */
+	/**  When its push service last took a notification for it. */
 	last_push?: number | null,
 };
 
@@ -4783,7 +5512,7 @@ export type RemotePairing = {
 };
 
 /**
- *  The relay counts connections against a Ghost account's plan
+ *  The relay counts the computers of a Ghost account against its plan
  *  (`docs/remote-sessions.md`, "Plans"). What it said; the computer decides none of it.
  */
 export type RemotePlan = {
@@ -4792,22 +5521,32 @@ export type RemotePlan = {
 	/**  The app holds an entitlement for this computer: someone is signed in. */
 	signed_in: boolean,
 	/**
-	 *  The relay answered for the list as it stands. False while it has not yet, and while
-	 *  nobody is signed in: `name`, `limit`, `used` and `paused` say nothing then.
+	 *  The relay answered for this computer. False while it has not yet, and while nobody is
+	 *  signed in: nothing below says anything then.
 	 */
 	settled: boolean,
 	/**  `free` or `plus`; empty for a plan this build has no name for. */
 	name: string,
-	/**  How many connections the account may hold at once. */
+	/**  How many computers the account has room for at once. */
 	limit: number,
-	/**  How many it holds, over every computer signed in to it. */
-	used: number,
 	/**
-	 *  The connections of this computer the relay does not serve, over the limit: a device's,
-	 *  a bot link's or an automation's id.
+	 *  How many computers of the account the relay serves, this one with them unless `no_room`.
+	 *  Absent when it could not ask the account just now, and from a relay from before computers
+	 *  were counted.
+	 */
+	computers: number | null,
+	/**
+	 *  The relay serves nothing on this computer: the account has no room for it, or could not
+	 *  be asked (`computers` is absent then).
+	 */
+	no_room: boolean,
+	/**
+	 *  What the relay does not serve of this computer, by a device's, a bot link's or an
+	 *  automation's id: all of it while there is no room, none of it otherwise. A relay from
+	 *  before computers were counted names what was over its own count.
 	 */
 	paused: string[],
-	/**  The pairing link that is open has no place: it would open nothing. */
+	/**  The pairing link that is open is one of them: it would open nothing. */
 	pairing_paused: boolean,
 };
 
@@ -4837,8 +5576,8 @@ export type RemoteStatus = {
 	 */
 	notifications?: boolean,
 	/**
-	 *  How this computer's connections stand against a Ghost account's plan. Absent where the
-	 *  relay it is connected to counts nothing, and where a relay has never asked for an account.
+	 *  How this computer stands in a Ghost account's plan. Absent where the relay it is connected
+	 *  to counts nothing, and where a relay has never asked for an account.
 	 */
 	plan?: RemotePlan | null,
 	/**  The card that links a bot, while it is open. */
@@ -4969,6 +5708,149 @@ export type RouteSource =
 /**  Nothing else applied: the coordinator's own agent. */
 "fallback";
 
+/**  What the person changes about a proposal. */
+export type RuleChange = { type: "words"; rule: string } | 
+/**  None: everywhere. */
+{ type: "place"; folder_id: string | null } | { type: "chosen"; chosen: boolean } | 
+/**  No: it goes, and the same is not proposed again. Taking it back brings it back. */
+{ type: "refused"; refused: boolean };
+
+/**  One of the person's own messages that a rule comes from. */
+export type RuleMessage = {
+	chat_id: string,
+	/**  The chat's title; empty for one that has none. */
+	chat: string,
+	/**  The project's name. */
+	project: string,
+	at: number,
+	/**  What they wrote, cut when it is long. What looks like a key is taken out. */
+	text: string,
+};
+
+/**  A rule that waits for the person's answer. */
+export type RuleProposal = {
+	id: string,
+	/**  One sentence, as it would stand in the file. */
+	rule: string,
+	/**
+	 *  Added with the next press. Never set by itself for a rule that widens what agents may do or
+	 *  that says the opposite of another.
+	 */
+	chosen: boolean,
+	/**
+	 *  The project folder whose files it goes into. None: the person's own files, for every
+	 *  project.
+	 */
+	folder_id: string | null,
+	/**  The folders its messages come from, the one with most first. */
+	folders: string[],
+	/**  In how many chats the person said it. */
+	chats: number,
+	/**  The messages that say it, newest first. */
+	messages: RuleMessage[],
+	/**  Other proposals that say the opposite. At most one of them is ever chosen. */
+	opposes: string[],
+	/**  The line of the person's own instructions that says the opposite. */
+	against: string | null,
+	widens: RuleWidens | null,
+};
+
+/**  Why a rule wants a second look: with it agents may do more than now. */
+export type RuleWidens = 
+/**  They stop asking the person first. */
+"asking" | 
+/**  They skip a test, a check or a review. */
+"checks" | 
+/**  They do what cannot be taken back, or what protects something is switched off. */
+"harm" | 
+/**  The agent that read the messages says so; how is for the person to see. */
+"more";
+
+/**  An agent that can be held to reading a text and answering, without tools, files or the web. */
+export type RulesAgent = {
+	agent: string,
+	name: string,
+	/**  Who the messages go to: the agent's maker, or whoever the person set it up with. */
+	maker: string,
+	/**  Installed on this computer. */
+	ready: boolean,
+	/**  Its models, when Ghost knows them. */
+	models: RulesModel[],
+	/**  The one of them Ghost takes unless the person chooses: the smallest. */
+	light: string | null,
+};
+
+/**  What went to an agent, and to which. */
+export type RulesAsked = {
+	/**  The agent's name. */
+	agent: string,
+	/**  The model's name; empty when the agent chooses. */
+	model: string,
+	/**  How many of the person's messages. */
+	messages: number,
+	/**  From how many chats. */
+	chats: number,
+};
+
+/**  The section changed: read it again. */
+export type RulesChanged = {
+	/**  Rises with every change. */
+	revision: number,
+};
+
+/**  Who reads the messages. */
+export type RulesChoice = {
+	agent: string,
+	/**  None: the smallest model Ghost knows the agent has. */
+	model: string | null,
+};
+
+/**  The last look that ended. */
+export type RulesLook = {
+	at: number,
+	/**  The project whose chats were read. None: all of them. */
+	project_id: string | null,
+	/**  How many messages the person wrote in that time. */
+	read: number,
+	/**  What of it was sent, and to whom. None: too little was new to ask anybody. */
+	asked: RulesAsked | null,
+	/**  How many rules it proposed. */
+	found: number,
+};
+
+/**  A look under way. */
+export type RulesLooking = {
+	started_at: number,
+	/**  The project whose chats are read. None: all of them. */
+	project_id: string | null,
+	/**  Who was asked, once somebody was: until then Ghost reads on this computer. */
+	asked: RulesAsked | null,
+};
+
+/**  One model an agent can read the messages on. */
+export type RulesModel = {
+	value: string,
+	name: string,
+};
+
+/**  The section as it stands. */
+export type RulesView = {
+	/**  The agents that can read the messages, the ones that are here first. */
+	agents: RulesAgent[],
+	/**  The one that does. None: none of them is installed. */
+	choice: RulesChoice | null,
+	looking: RulesLooking | null,
+	/**  Why the last look came to nothing. */
+	failed: string | null,
+	/**  The last look at the chats the page shows, all of them or a project's. */
+	last: RulesLook | null,
+	/**  The next look reads what the person wrote after this. None: the last thirty days. */
+	since: number | null,
+	proposals: RuleProposal[],
+	/**  How many the person said No to. They are kept so that they are not proposed again. */
+	refused: number,
+};
+
 /**  How much of a damaged database made it into the database that replaced it. */
 export type Salvage = 
 /**
@@ -5006,6 +5888,180 @@ export type SaveProjectMemory = {
 	expected_revision: string | null,
 	markdown: string,
 	reason: string,
+};
+
+/**  One schedule, as its row and its form show it. */
+export type Schedule = {
+	id: string,
+	name: string,
+	message: string,
+	/**  None of the project, nor of the folder in it: chats without a folder. */
+	project_id: string | null,
+	project_name: string | null,
+	folder_id: string | null,
+	folder_name: string | null,
+	agent_id: string,
+	agent_name: string,
+	model: string | null,
+	effort: string | null,
+	access: Autonomy,
+	when: ScheduleWhen,
+	chat: ScheduleChat,
+	worktree: boolean,
+	enabled: boolean,
+	/**  When it starts next. None while it is off. */
+	next_at: number | null,
+	/**  It is due and waits. */
+	waiting: ScheduleWait | null,
+	last: ScheduleRun | null,
+	/**  The last time it was due and did not run, when that was after its last run. */
+	skipped: ScheduleSkip | null,
+	stopped: ScheduleStop | null,
+	created_at: number,
+	updated_at: number,
+};
+
+/**  Where a schedule's work goes on. */
+export type ScheduleChat = 
+/**  A new chat each time. */
+"new" | 
+/**  The same chat each time. Its queue holds the message while the chat is busy. */
+"same";
+
+/**  A schedule as the person writes it. */
+export type ScheduleInput = {
+	/**  The one to change. None makes a new one. */
+	id: string | null,
+	/**  Empty: the message's first line. */
+	name: string,
+	message: string,
+	/**  The project folder it works in. None: a chat without a folder. */
+	folder_id: string | null,
+	agent_id: string,
+	/**  None: the model a new chat starts with. Likewise the thinking level. */
+	model: string | null,
+	effort: string | null,
+	/**
+	 *  None: what the person chose for new chats, but never full access. A schedule only gets that
+	 *  where it was chosen for this schedule.
+	 */
+	access: Autonomy | null,
+	when: ScheduleWhen,
+	chat: ScheduleChat,
+	/**  In a worktree of its own, for a project with Git. */
+	worktree: boolean,
+};
+
+/**  Every schedule of the profile, oldest first, and what holds for all of them. */
+export type ScheduleList = {
+	schedules: Schedule[],
+	/**  How many there may be. */
+	most: number,
+	/**  Runs one starts in any 24 hours. */
+	runs_a_day: number,
+	/**  Runs that work at the same time. */
+	at_once: number,
+	/**  This Ghost can start a chat without a folder, so a schedule needs no project. */
+	without_folder: boolean,
+};
+
+/**  What a schedule would do, asked while it is still being written. */
+export type SchedulePreview = {
+	/**  When it would start. None for no day at all. */
+	next_at: number | null,
+	/**  It would start more often than `limits::RUNS_A_DAY` allows, so it rests in between. */
+	rests: boolean,
+	/**  Its folder is a Git repository, so it can have a worktree of its own. */
+	git: boolean,
+	/**  The access levels its agent has: all of them while it has not said. */
+	access: Autonomy[],
+};
+
+/**  One start of a schedule. */
+export type ScheduleRun = {
+	id: string,
+	/**  The time it was due at, or was asked for by hand. */
+	due_at: number,
+	started_at: number,
+	ended_at: number | null,
+	by_hand: boolean,
+	/**  The chat it works in. None before there is one, and once that chat is deleted. */
+	chat_id: string | null,
+	state: ScheduleRunState,
+	/**  Why it failed, in a sentence. */
+	error: string | null,
+};
+
+/**  How a run stands. */
+export type ScheduleRunState = 
+/**  Its chat is being made ready. */
+"starting" | 
+/**  Its message waits in its chat's queue. */
+"queued" | "working" | 
+/**  The agent asked something only the person can answer. */
+"needs_you" | "done" | "failed" | 
+/**  Somebody stopped it, or Ghost closed while it worked. */
+"stopped";
+
+/**  A time it was due at and did not run. */
+export type ScheduleSkip = {
+	at: number,
+	why: ScheduleSkipReason,
+};
+
+export type ScheduleSkipReason = 
+/**  The computer slept or Ghost was closed, for more than a day. */
+"missed" | 
+/**  Its last run had not ended. */
+"busy";
+
+/**  Why Ghost switched a schedule off by itself. */
+export type ScheduleStop = {
+	why: ScheduleStopReason,
+	at: number,
+	/**  The whole of it in words for the person. */
+	text: string,
+	/**  The person has not seen the page since. */
+	unseen: boolean,
+};
+
+export type ScheduleStopReason = 
+/**  Its last three runs failed. */
+"failed" | 
+/**  Its project, or its folder there, was removed. */
+"project" | 
+/**  Its agent is not on this computer any more. */
+"agent";
+
+/**  A schedule switched itself off. Said once. */
+export type ScheduleStopped = {
+	id: string,
+	name: string,
+	text: string,
+	/**  The chat of its last run, to look at. */
+	chat_id: string | null,
+};
+
+/**  Why one that is due has not started yet. */
+export type ScheduleWait = 
+/**  As many work as may at the same time. It starts when one of them ends. */
+"others" | 
+/**
+ *  The chat it goes on in works with other access than the schedule has, which cannot change
+ *  before that ends.
+ */
+"chat";
+
+/**  When a schedule starts. */
+export type ScheduleWhen = 
+/**  At a time of this computer's own clock, on these days: 0 is Monday, 6 is Sunday. */
+{ type: "at"; hour: number; minute: number; days: number[] } | 
+/**  So many minutes after it last started. */
+{ type: "every"; minutes: number };
+
+/**  Something about the schedules changed: read the list again. */
+export type SchedulesChanged = {
+	stopped: ScheduleStopped | null,
 };
 
 export type SearchResults = {
@@ -5098,6 +6154,11 @@ export type SessionInfo = {
 	 *  while it is stopped, since its next start signs in with it.
 	 */
 	account_switch?: AccountSwitch | null,
+	/**
+	 *  A usage limit holds the chat, and it is known when it can go on. Absent: no limit holds it,
+	 *  or nobody said when the limit ends.
+	 */
+	goes_on?: GoesOn | null,
 };
 
 /**
@@ -5191,8 +6252,11 @@ export type SetupAction = { type: "visit"; step: SetupStep } | { type: "motion";
 { type: "automatic_updates"; enabled: boolean } | 
 /**  Turns the coordinated projects experiment on or off. */
 { type: "coordinated_projects"; enabled: boolean } | 
-/**  Turns on or off continuing on another account when one reaches its usage limit. */
-{ type: "continue_on_another_account"; enabled: boolean } | 
+/**
+ *  What a usage limit that stops a chat does: go on on another account that has room, wait and
+ *  go on once the limit is over, both in that order, or neither (the person is asked).
+ */
+{ type: "after_limit"; another_account: boolean; wait: boolean } | 
 /**  The Software Factory router's mode for projects that have not chosen one. */
 { type: "factory_mode"; mode: FactoryMode } | 
 /**  The person's rule for a kind of work; `None` gives the kind back to the router. */
@@ -5241,6 +6305,17 @@ export type SetupSnapshot = {
 };
 
 export type SetupStep = "welcome" | "agents" | "motion" | "project";
+
+/**  Who does what for a sign-in. */
+export type SignInKind = 
+/**  The agent signs in itself when it is asked to, usually by opening the browser. */
+{ type: "agent" } | 
+/**  Its own command in a terminal. */
+{ type: "terminal" } | 
+/**  It reads these variables: the person gives their values. */
+{ type: "variables"; names: string[] } | 
+/**  A way this version of Ghost does not know. */
+{ type: "unknown" };
 
 export type SlashCommand = {
 	name: string,
@@ -5303,7 +6378,10 @@ export type SmokeScenario =
  */
 "agent";
 
-/**  How long a chat is set aside. It comes back by itself when its agent needs the person. */
+/**
+ *  How long a chat is set aside. It comes back by itself at that time, and before it when its
+ *  agent needs the person (`ghost_core::session::snooze`).
+ */
 export type Snooze = {
 	set_at: number,
 	/**  `None`: until its agent is done or needs the person. */
@@ -5369,6 +6447,10 @@ export type Starter =
 /**  Three.js with Vite. */
 "web3d";
 
+/**
+ *  `accepted` once the agent has the message, also before it reads it: from then on the message is
+ *  Ghost's to deliver, and nobody has to send it again.
+ */
 export type SteeringAck = {
 	message_id: string,
 	state: SteeringState,
@@ -5377,6 +6459,16 @@ export type SteeringAck = {
 
 /**  Pending after a crash or a closed turn is unconfirmed, never proof of delivery. */
 export type SteeringState = "pending" | "accepted" | "rejected" | "unconfirmed";
+
+/**  How far a message sent into a running turn is, where its state says too little. */
+export type SteeringStep = 
+/**  With `pending`: the agent has the message and reads it at its next step. */
+"waiting" | 
+/**
+ *  With `rejected`: the turn did not take the message, and it is not lost. It stands in
+ *  the queue or in a later turn now, so its turn no longer shows it.
+ */
+"moved";
 
 /**  Why a turn ended. */
 export type StopReason = "end_turn" | "max_tokens" | "max_turn_requests" | "refusal" | 
@@ -5761,6 +6853,16 @@ export type WhatsNewStatus = {
 	seen: WhatsNewSeen | null,
 };
 
+/**  The chat that works on a pull request or an issue. */
+export type WorkChat = {
+	id: string,
+	title: string | null,
+	/**  Its agent is at work. */
+	working: boolean,
+	/**  It waits for the person's answer. */
+	asks: boolean,
+};
+
 export type WorkspaceChat = {
 	chat: ChatSummary,
 	project_id: string,
@@ -5888,7 +6990,12 @@ export type WorktreeChatPlan = {
 
 export type WorktreeChatPreview = { type: "worktree"; plan: WorktreeChatPlan } | 
 /**  The folder is not a Git repository. The chat works directly in the folder instead. */
-{ type: "not_git_repository"; folder: string; message: string; chip: WorktreeChatChip };
+{ type: "not_git_repository"; folder: string; message: string; chip: WorktreeChatChip } | 
+/**
+ *  The branch asked for is checked out in the project's own folder, and Git keeps a branch in
+ *  one folder at a time. The chat works in that folder. Only a pull request's chat gets this.
+ */
+{ type: "in_folder"; folder: string; message: string; chip: WorktreeChatChip };
 
 export type WorktreeChatResult = {
 	chat: WorkspaceChat,

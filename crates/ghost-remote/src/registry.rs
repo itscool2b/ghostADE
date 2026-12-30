@@ -134,17 +134,38 @@ pub struct Device {
     /// Where Apple delivers the updates of this computer's Live Activity on the phone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activity: Option<ActivityToken>,
-    /// The chats the app started, sent to or answered, newest last: the ones a device that
+    /// The chats the device started, sent to or answered, newest last: the ones a device that
     /// chose "mine" hears of.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub following: Vec<String>,
-    /// When Apple last took a notification for it, in Unix milliseconds.
+    /// When its push service (Apple for the app, the browser maker's for a browser) last took a
+    /// notification for it, in Unix milliseconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_push: Option<i64>,
     /// What runs on it has asked whether a bot waits to be linked, so it can show such a question:
     /// it is told of one also while it is not connected.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub bot_asks: bool,
+    /// Where a browser is told things, once the remote page turned notifications on there. Beside
+    /// `push`, never in it: a copy of Ghost from before browsers were told anything would refuse
+    /// the whole file over a `push` without a token, and leaves this field out.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "or_none"
+    )]
+    pub web_push: Option<WebPush>,
+}
+
+/// What a newer build wrote in a way this one does not read counts as nothing: the page says it
+/// again at its next visit, and the rest of the file stands.
+fn or_none<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).ok())
 }
 
 /// Where a device's notifications go: its address at Apple (hex, as the app gave it, in lower
@@ -166,16 +187,49 @@ pub struct ActivityToken {
     pub since: i64,
 }
 
-/// A device of the open workspace that can be told something: its id and key, and where Apple
-/// delivers its notifications and its Live Activity's updates.
+/// Where a browser's notifications go, as [`Push`] is for Ghost for iPhone: its address at its
+/// push service with the keys they are sealed for, what it wants told, and since when.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct WebPush {
+    #[serde(flatten)]
+    pub to: crate::webpush::Subscription,
+    #[serde(default)]
+    pub prefs: crate::push::Prefs,
+    pub since: i64,
+}
+
+/// A device of the open workspace that can be told something: its id and key, where Apple
+/// delivers its notifications and its Live Activity's updates, or where a browser's go.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PushTarget {
     pub device: String,
     pub key: [u8; KEY_BYTES],
     pub push: Option<Push>,
+    pub web: Option<WebPush>,
     pub activity: Option<ActivityToken>,
     pub following: Vec<String>,
     pub bot_asks: bool,
+}
+
+impl PushTarget {
+    /// The device `device`; `None` when its record holds no key.
+    fn of(device: &Device) -> Option<Self> {
+        Some(Self {
+            device: device.id.clone(),
+            key: crypto::decode(&device.key)?,
+            push: device.push.clone(),
+            web: device.web_push.clone(),
+            activity: device.activity.clone(),
+            following: device.following.clone(),
+        })
+    }
+
+    /// What the device chose to hear, whichever way it is told; `None` while its notifications
+    /// are off.
+    pub fn prefs(&self) -> Option<&crate::push::Prefs> {
+        let app = self.push.as_ref().map(|push| &push.prefs);
+        app.or_else(|| self.web.as_ref().map(|web| &web.prefs))
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -409,6 +463,10 @@ pub struct Queued {
     /// its brief is sent; none, the project's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub access: Option<String>,
+    /// Asked for through the door on this computer, by a bot that runs here: it goes on while
+    /// remote access is off too. What came from outside waits until it is on again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub here: bool,
 }
 
 /// A task started from the queue.
@@ -454,6 +512,10 @@ pub struct Task {
     /// the project's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub access: Option<String>,
+    /// Asked for through the door on this computer, by a bot that runs here: it goes on while
+    /// remote access is off too. What came from outside waits until it is on again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub here: bool,
 }
 
 /// How many tasks are kept; the oldest goes first.
@@ -616,6 +678,18 @@ impl Registry {
         self.stored.enabled
     }
 
+    /// Whether work goes on now: with remote access off, only what was asked for on this computer
+    /// (`here`).
+    pub fn goes_on(&self, here: bool) -> bool {
+        here || self.stored.enabled
+    }
+
+    /// Whether anything is told at `callback` now: with remote access off, only an address on
+    /// this computer is.
+    fn reaches(&self, callback: &crate::callback::Callback) -> bool {
+        self.stored.enabled || crate::callback::on_this_computer(&callback.url)
+    }
+
     pub fn host_id(&self) -> &str {
         &self.stored.host_id
     }
@@ -737,9 +811,9 @@ impl Registry {
     }
 
     /// The next queued task that may start: the oldest whose owner belongs to the open
-    /// workspace and still works (a link that has not expired and is not paused, or a paired
-    /// device). A link or a device that is gone takes its queue with it, and what failed a day
-    /// ago is forgotten.
+    /// workspace and still works (a link that has not expired, or a paired device). With remote
+    /// access off, only what a bot on this computer left. A link or a device that is gone takes
+    /// its queue with it, and what failed a day ago is forgotten.
     pub fn next_queued(&mut self, now: i64) -> Option<Queued> {
         self.next_queued_on(now, None)
     }
@@ -780,6 +854,7 @@ impl Registry {
             .iter()
             .find(|queued| {
                 queued.failed.is_none()
+                    && self.goes_on(queued.here)
                     && match queued.by {
                         By::Bot => open.iter().any(|bot| bot.id == queued.bot),
                         By::Device => paired.iter().any(|device| device.id == queued.bot),
@@ -851,10 +926,10 @@ impl Registry {
         chats
     }
 
-    /// The tasks whose pull request is watched: the open workspace's, younger than a week,
-    /// with a branch, started by a bot or by a device whose notifications tell it of its tasks,
-    /// and not merged or closed. Each with what was last seen of it. A paused link's wait: what
-    /// changed meanwhile is news when it goes on.
+    /// The tasks whose pull request is watched: the open workspace's, younger than a week, with a
+    /// branch, and not merged or closed, where someone would be told: a link that started it and
+    /// has a call-back, the phone that started it and hears of its tasks, or a browser that hears
+    /// of tasks, which hears of everybody's. Each with what was last seen of it.
     pub fn watched_tasks(&self, now: i64) -> Vec<(Task, Option<PrSeen>)> {
         let links: Vec<&Bot> = self
             .bots()
@@ -866,15 +941,30 @@ impl Registry {
             .into_iter()
             .filter(|device| device.push.as_ref().is_some_and(|push| push.prefs.tasks))
             .collect();
+        let browsers: Vec<(&WebPush, &[String])> = self
+            .devices()
+            .into_iter()
+            .filter_map(|device| Some((device.web_push.as_ref()?, device.following.as_slice())))
+            .collect();
+        let in_a_browser = |chat: &str| {
+            browsers.iter().any(|(web, following)| {
+                web.prefs
+                    .hears(crate::push::Kind::PullRequest, chat, following)
+            })
+        };
         self.stored
             .tasks
             .iter()
             .filter(|task| task.branch.is_some())
             .filter(|task| now.saturating_sub(task.created_at) <= PR_WATCHED_MS)
-            .filter(|task| match task.by {
-                By::Bot => links.iter().any(|bot| bot.id == task.bot),
-                // Nobody else would be told, so nothing is looked at for anyone else.
-                By::Device => phones.iter().any(|device| device.id == task.bot),
+            .filter(|task| self.goes_on(task.here))
+            // Nobody else would be told, so nothing is looked at for anyone else.
+            .filter(|task| {
+                let own = match task.by {
+                    By::Bot => links.iter().any(|bot| bot.id == task.bot),
+                    By::Device => phones.iter().any(|device| device.id == task.bot),
+                };
+                own || (self.stored.enabled && in_a_browser(&task.builder))
             })
             .map(|task| {
                 let seen = self
@@ -1003,6 +1093,16 @@ impl Registry {
         let _ = self.save();
     }
 
+    /// A link's name and call-back, when it has one that is told anything now.
+    pub fn callback_of(&self, bot: &str) -> Option<(String, crate::callback::Callback)> {
+        self.stored
+            .bots
+            .iter()
+            .find(|link| link.id == bot)
+            .and_then(|link| Some((link.name.clone(), link.callback.clone()?)))
+            .filter(|(_, callback)| self.reaches(callback))
+    }
+
     /// Whether the person asked to keep the computer awake for remote access.
     pub fn keep_awake(&self) -> bool {
         self.stored.keep_awake
@@ -1129,6 +1229,7 @@ impl Registry {
             following: Vec::new(),
             last_push: None,
             bot_asks: false,
+            web_push: None,
         };
         self.stored.devices.push(device.clone());
         if let Err(error) = self.save() {
@@ -1155,6 +1256,16 @@ impl Registry {
             .iter()
             .find(|device| crypto::same(&device.id, id) && self.open(&device.profile))
             .map(|device| device.kind)
+    }
+
+    /// Whether the open workspace's device `id` is a browser that is told things
+    /// ([`Self::set_device_web_push`]).
+    pub fn device_web_push(&self, id: &str) -> bool {
+        self.stored
+            .devices
+            .iter()
+            .find(|device| crypto::same(&device.id, id) && self.open(&device.profile))
+            .is_some_and(|device| device.web_push.is_some())
     }
 
     /// Whether the device `id` is paired, but in a workspace that is not the open one.
@@ -1261,13 +1372,53 @@ impl Registry {
         Ok(true)
     }
 
-    /// The open workspace's device `id` hears nothing more. False: no such device here.
+    /// Where the browser on the open workspace's device `id` is told things, and what it wants
+    /// told. The same address leaves the workspace's other devices (an earlier pairing of the same
+    /// browser), so a browser hears each thing once. Another workspace's keep it: one browser can
+    /// be paired with both, and only the open one tells it anything. Nothing is written when
+    /// nothing changed: a page may say it again. False: no such device here.
+    pub fn set_device_web_push(&mut self, id: &str, web: WebPush) -> Result<bool, RegistryError> {
+        let before = self.stored.devices.clone();
+        let Some(device) = self.device_here(id) else {
+            return Ok(false);
+        };
+        let workspace = device.profile.clone();
+        let same = device
+            .web_push
+            .as_ref()
+            .is_some_and(|kept| kept.to == web.to && kept.prefs == web.prefs);
+        if !same {
+            device.web_push = Some(web.clone());
+        }
+        for other in &mut self.stored.devices {
+            if other.id != id
+                && other.profile == workspace
+                && other
+                    .web_push
+                    .as_ref()
+                    .is_some_and(|kept| kept.to.endpoint == web.to.endpoint)
+            {
+                other.web_push = None;
+            }
+        }
+        if self.stored.devices != before
+            && let Err(error) = self.save()
+        {
+            self.stored.devices = before;
+            return Err(error);
+        }
+        Ok(true)
+    }
+
+    /// The open workspace's device `id` hears nothing more, whichever way it was told. False: no
+    /// such device here.
     pub fn clear_device_push(&mut self, id: &str) -> Result<bool, RegistryError> {
         let before = self.stored.devices.clone();
         let Some(device) = self.device_here(id) else {
             return Ok(false);
         };
-        if device.push.take().is_some()
+        (device.push, device.web_push) = (None, None);
+        if self.stored.devices != before
             && let Err(error) = self.save()
         {
             self.stored.devices = before;
@@ -1313,9 +1464,10 @@ impl Registry {
         Ok(true)
     }
 
-    /// Apple said `token` no longer reaches device `id` (in any workspace): it is forgotten, for
-    /// the device's notifications or its Live Activity, while the device still has that one. An
-    /// address the app gave since stays. Whether anything was forgotten.
+    /// Its push service said `token` (an address at Apple, or a browser's) no longer reaches
+    /// device `id` (in any workspace): it is forgotten, for the device's notifications or its Live
+    /// Activity, while the device still has that one. An address the device gave since stays.
+    /// Whether anything was forgotten.
     pub fn drop_device_push(&mut self, id: &str, token: &str) -> bool {
         let Some(device) = self
             .stored
@@ -1338,50 +1490,43 @@ impl Registry {
             device.activity = None;
             dropped = true;
         }
+        if device
+            .web_push
+            .as_ref()
+            .is_some_and(|web| web.to.endpoint == token)
+        {
+            device.web_push = None;
+            dropped = true;
+        }
         if dropped {
-            // A save that fails forgets it for this run; Apple says it again next time.
+            // A save that fails forgets it for this run; the push service says it again next time.
             let _ = self.save();
         }
         dropped
     }
 
-    /// Whether any device of the open workspace can be told anything: it has notifications or a
-    /// Live Activity on.
+    /// The open workspace's devices that can be told anything: they have notifications or a Live
+    /// Activity on.
+    fn told_devices(&self) -> impl Iterator<Item = &Device> {
+        self.devices().into_iter().filter(|device| {
+            device.push.is_some() || device.web_push.is_some() || device.activity.is_some()
+        })
+    }
+
+    /// Whether any device of the open workspace can be told anything.
     pub fn any_push(&self) -> bool {
-        self.devices()
-            .iter()
-            .any(|device| device.push.is_some() || device.activity.is_some())
+        self.stored.enabled && self.told_devices().next().is_some()
     }
 
     /// The open workspace's devices that can be told anything.
     pub fn push_targets(&self) -> Vec<PushTarget> {
-        self.devices()
-            .into_iter()
-            .filter(|device| device.push.is_some() || device.activity.is_some())
-            .filter_map(|device| {
-                Some(PushTarget {
-                    device: device.id.clone(),
-                    key: crypto::decode(&device.key)?,
-                    push: device.push.clone(),
-                    activity: device.activity.clone(),
-                    following: device.following.clone(),
-                    bot_asks: device.bot_asks,
-                })
-            })
-            .collect()
+        self.told_devices().filter_map(PushTarget::of).collect()
     }
 
     /// The open workspace's device `id`, as it can be told things, whether or not it can now.
     pub fn push_target(&self, id: &str) -> Option<PushTarget> {
         let device = self.devices().into_iter().find(|device| device.id == id)?;
-        Some(PushTarget {
-            device: device.id.clone(),
-            key: crypto::decode(&device.key)?,
-            push: device.push.clone(),
-            activity: device.activity.clone(),
-            following: device.following.clone(),
-            bot_asks: device.bot_asks,
-        })
+        PushTarget::of(device)
     }
 
     /// What runs on the open workspace's device `id` can show a bot's question: it asked for one.
@@ -1395,7 +1540,7 @@ impl Registry {
         }
     }
 
-    /// Notes that the app on the open workspace's device `id` started, sent to or answered
+    /// Notes that the person on the open workspace's device `id` started, sent to or answered
     /// `chat`: a device that chose "mine" hears of it from now on. At most the last forty.
     pub fn follow_device(&mut self, id: &str, chat: &str) {
         let Some(device) = self.device_here(id) else {
@@ -1411,8 +1556,8 @@ impl Registry {
         let _ = self.save();
     }
 
-    /// Apple took a notification for device `id` at `at`. Kept to the minute, as `seen` is: a
-    /// failed save only loses the time.
+    /// Its push service took a notification for device `id` at `at`. Kept to the minute, as
+    /// `seen` is: a failed save only loses the time.
     pub fn pushed(&mut self, id: &str, at: i64) {
         if let Some(device) = self
             .stored
@@ -1614,6 +1759,45 @@ impl Registry {
         let _ = self.save();
     }
 
+    /// The open workspace's bot links that are told about `chat` now: each one's id, name,
+    /// where, and what it may do (the message says whether its bot may approve what is asked).
+    pub fn told_of(
+        &self,
+        chat: &str,
+    ) -> Vec<(
+        String,
+        String,
+        crate::callback::Callback,
+        crate::bot::Rights,
+    )> {
+        self.bots()
+            .into_iter()
+            .filter(|bot| bot.following.iter().any(|followed| followed == chat))
+            .filter_map(|bot| {
+                bot.callback
+                    .clone()
+                    .filter(|callback| self.reaches(callback))
+                    .map(|callback| {
+                        (
+                            bot.id.clone(),
+                            bot.name.clone(),
+                            callback,
+                            crate::bot::Rights::of(bot),
+                        )
+                    })
+            })
+            .collect()
+    }
+
+    /// Whether any link of the open workspace is told anything now.
+    pub fn any_callback(&self) -> bool {
+        self.bots().iter().any(|bot| {
+            bot.callback
+                .as_ref()
+                .is_some_and(|callback| self.reaches(callback))
+        })
+    }
+
     /// Keeps a task a bot link or a device of the open workspace started.
     pub fn add_task(&mut self, task: Task) {
         if !self.owner_open(task.by, &task.bot) {
@@ -1675,11 +1859,12 @@ impl Registry {
     }
 
     /// Whether a task of the open workspace, a link's or a device's, still waits for its review
-    /// to start.
+    /// to start, and may start it now.
     pub fn reviews_pending(&self) -> bool {
         self.stored.tasks.iter().any(|task| {
             task.review_agent.is_some()
                 && task.reviewer.is_none()
+                && self.goes_on(task.here)
                 && self.owner_open(task.by, &task.bot)
         })
     }
@@ -1792,6 +1977,7 @@ mod tests {
             failed_at: None,
             by: By::Bot,
             access: None,
+            here: false,
         }
     }
 
@@ -1863,6 +2049,7 @@ mod tests {
                 created_at: 11,
                 by: By::Bot,
                 access: None,
+                here: false,
             });
         }
         assert_eq!(registry.hook_chats(&hook.id, 12), ["c5"]);
@@ -1891,6 +2078,7 @@ mod tests {
         let path = folder.path().join("remote.json");
         let mut registry = Registry::load(&path).expect("load");
         registry.set_scope("local");
+        registry.set_enabled(true).expect("on");
         let grok = registry
             .add_bot("Grok", crate::bot::Rights::CHATS, 1)
             .expect("bot")
@@ -1966,6 +2154,7 @@ mod tests {
     fn the_persons_tasks_and_queue_are_the_devices() {
         let (folder, mut registry) = fresh();
         let path = folder.path().join("remote.json");
+        registry.set_enabled(true).expect("on");
         let pairing = registry.start_pairing(1).expect("pairing");
         let phone = registry
             .pair_as(&pairing.id, "", DeviceKind::Ios, Some("1.0"), 1)
@@ -2019,6 +2208,7 @@ mod tests {
             created_at: 1,
             by,
             access: (by == By::Device).then(|| "full_auto".to_owned()),
+            here: false,
         };
         registry.add_task(task(By::Device, "nobody", "c0"));
         assert!(registry.task_of("c0").is_none(), "no such device here");
@@ -2116,6 +2306,7 @@ mod tests {
     fn a_devices_notifications_are_kept_moved_and_dropped() {
         let (folder, mut registry) = fresh();
         let path = folder.path().join("remote.json");
+        registry.set_enabled(true).expect("on");
         let pair = |registry: &mut Registry, name: &str| {
             let pairing = registry.start_pairing(1).expect("pairing");
             registry
@@ -2243,7 +2434,7 @@ mod tests {
         };
         for id in [&old.id, &browser.id] {
             let record = record(id);
-            for key in ["push", "activity", "following", "last_push"] {
+            for key in ["push", "activity", "following", "last_push", "web_push"] {
                 assert!(record.get(key).is_none(), "{key}: {record}");
             }
         }
@@ -2306,6 +2497,7 @@ mod tests {
             created_at: 1,
             by: By::Device,
             access: None,
+            here: false,
         });
         assert_eq!(reloaded.watched_tasks(2).len(), 1);
         let quiet = crate::push::Prefs {
@@ -2323,6 +2515,199 @@ mod tests {
                 .expect("file")
                 .contains(&token)
         );
+    }
+
+    /// A browser's notifications are kept beside the phone's and never in their place, move to the
+    /// newest pairing of the same browser, and go with the address, the device or the choice. What
+    /// cannot be read of them counts as nothing, and the rest of the file stands.
+    #[test]
+    fn a_browsers_notifications_are_kept_moved_and_dropped() {
+        let (folder, mut registry) = fresh();
+        let path = folder.path().join("remote.json");
+        let pair = |registry: &mut Registry, name: &str| {
+            let pairing = registry.start_pairing(1).expect("pairing");
+            registry
+                .pair(&pairing.id, name, 1)
+                .expect("pair")
+                .expect("device")
+        };
+        let web = |name: &str, prefs: crate::push::Prefs| WebPush {
+            to: crate::webpush::Subscription {
+                endpoint: format!("https://web.push.apple.com/{name}"),
+                p256dh: "KEY".into(),
+                auth: "AUTH".into(),
+            },
+            prefs,
+            since: 5,
+        };
+        let all = crate::push::Prefs::default;
+        let record = |id: &str| {
+            let saved: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&path).expect("file")).expect("json");
+            saved["devices"]
+                .as_array()
+                .expect("devices")
+                .iter()
+                .find(|device| device["id"] == id)
+                .cloned()
+                .expect("record")
+        };
+        let old = pair(&mut registry, "Old");
+        let tab = pair(&mut registry, "Tab");
+        assert!(!registry.any_push());
+        let told = |registry: &mut Registry, id: &str, web: WebPush| {
+            registry.set_device_web_push(id, web).expect("saved")
+        };
+        assert!(told(&mut registry, &old.id, web("one", all())));
+        assert!(!told(&mut registry, "nobody", web("one", all())));
+        assert!(registry.any_push());
+
+        // The same browser paired again: its address moves to the newest pairing.
+        let mine = crate::push::Prefs {
+            finished: false,
+            scope: crate::push::Scope::Mine,
+            ..all()
+        };
+        assert!(told(&mut registry, &tab.id, web("one", mine.clone())));
+        let targets = registry.push_targets();
+        assert_eq!(targets.len(), 1);
+        assert_eq!(targets[0].device, tab.id);
+        assert_eq!(targets[0].push, None);
+        assert_eq!(targets[0].web, Some(web("one", mine.clone())));
+        assert_eq!(targets[0].prefs(), Some(&mine));
+        assert!(record(&old.id).get("web_push").is_none());
+
+        // Beside the phone's and not in it: a copy from before reads this file, for `push` without
+        // a token is an error to it and a field it does not know is none.
+        assert_eq!(
+            record(&tab.id)["web_push"],
+            serde_json::json!({
+                "endpoint": "https://web.push.apple.com/one", "p256dh": "KEY", "auth": "AUTH",
+                "prefs": { "asking": true, "finished": false, "failed": true, "tasks": true, "scope": "mine" },
+                "since": 5,
+            })
+        );
+        assert!(record(&tab.id).get("push").is_none());
+
+        // A page that says it again changes nothing, and nothing is written.
+        let written = || {
+            std::fs::metadata(&path)
+                .and_then(|meta| meta.modified())
+                .ok()
+        };
+        let before = written();
+        let again = WebPush {
+            since: 99,
+            ..web("one", mine.clone())
+        };
+        assert!(told(&mut registry, &tab.id, again));
+        assert_eq!(written(), before);
+        assert_eq!(
+            registry
+                .push_target(&tab.id)
+                .and_then(|target| target.web)
+                .map(|web| web.since),
+            Some(5)
+        );
+
+        // The same browser paired with another workspace: each keeps its own, and only the open
+        // one tells it anything.
+        registry.set_scope("other");
+        let elsewhere = pair(&mut registry, "Tab");
+        assert!(!told(&mut registry, &tab.id, web("two", all())));
+        assert!(told(&mut registry, &elsewhere.id, web("one", all())));
+        assert_eq!(registry.push_targets().len(), 1);
+        assert!(registry.push_target(&tab.id).is_none());
+        registry.set_scope("local");
+        assert_eq!(registry.push_targets().len(), 1);
+        assert_eq!(registry.push_targets()[0].device, tab.id);
+
+        // It hears of everybody's tasks, so it watches their pull requests: of a task it acted on
+        // while it chose "mine", of every one otherwise, and of none without that kind.
+        let bot = registry
+            .add_bot("Grok", crate::bot::Rights::CHATS, 1)
+            .expect("bot");
+        registry.add_task(Task {
+            bot: bot.id,
+            builder: "c9".into(),
+            folder_id: "f1".into(),
+            goal: "Fix it".into(),
+            branch: Some("ghost/fix-it".into()),
+            path: None,
+            base: None,
+            review_agent: None,
+            reviewer: None,
+            created_at: 1,
+            by: By::Bot,
+            access: None,
+        });
+        assert!(registry.watched_tasks(2).is_empty());
+        registry.follow_device(&tab.id, "c9");
+        assert_eq!(registry.watched_tasks(2).len(), 1);
+        let quiet = crate::push::Prefs {
+            tasks: false,
+            ..all()
+        };
+        told(&mut registry, &tab.id, web("one", quiet));
+        assert!(registry.watched_tasks(2).is_empty());
+        told(&mut registry, &tab.id, web("one", all()));
+        assert_eq!(registry.watched_tasks(2).len(), 1);
+
+        // The push service says an address is gone: only while it is the one kept.
+        assert!(!registry.drop_device_push(&tab.id, "https://web.push.apple.com/two"));
+        assert!(registry.drop_device_push(&tab.id, "https://web.push.apple.com/one"));
+        assert!(!registry.any_push());
+        assert!(record(&tab.id).get("web_push").is_none());
+        assert!(registry.watched_tasks(2).is_empty());
+
+        // Turned off there, and gone with the device.
+        told(&mut registry, &tab.id, web("one", all()));
+        assert!(registry.clear_device_push(&tab.id).expect("saved"));
+        assert!(!registry.any_push());
+        told(&mut registry, &tab.id, web("three", all()));
+        assert!(registry.remove_device(&tab.id).expect("removed"));
+        assert!(
+            !std::fs::read_to_string(&path)
+                .expect("file")
+                .contains("apple.com/three")
+        );
+
+        // A restart reads it, and what a newer copy wrote otherwise counts as nothing.
+        let kept = web("one", mine);
+        told(&mut registry, &old.id, kept.clone());
+        let reload = || {
+            let mut again = Registry::load(&path).expect("the file opens");
+            again.set_scope("local");
+            again
+        };
+        assert_eq!(
+            reload().push_target(&old.id).expect("device").web,
+            Some(kept)
+        );
+        for later in [
+            serde_json::json!("on"),
+            serde_json::json!({ "endpoint": 7 }),
+            serde_json::json!({ "to": [{ "endpoint": "https://web.push.apple.com/one" }] }),
+            serde_json::Value::Null,
+        ] {
+            let mut saved: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&path).expect("file")).expect("json");
+            let device = saved["devices"]
+                .as_array_mut()
+                .expect("devices")
+                .iter_mut()
+                .find(|device| device["id"] == old.id.as_str())
+                .expect("device");
+            device["web_push"] = later.clone();
+            std::fs::write(&path, saved.to_string()).expect("write");
+            let again = reload();
+            assert_eq!(
+                again.push_target(&old.id).expect("device").web,
+                None,
+                "{later}"
+            );
+            assert_eq!(again.devices().len(), 1, "{later}");
+        }
     }
 
     /// Kept awake only when asked, with remote access on, and while a link that has not expired
@@ -2374,6 +2759,7 @@ mod tests {
         let folder = tempfile::tempdir().expect("folder");
         let mut registry = Registry::load(&folder.path().join("remote.json")).expect("load");
         registry.set_scope("local");
+        registry.set_enabled(true).expect("on");
         let bot = registry
             .add_bot("Grok", crate::bot::Rights::CHATS, 1)
             .expect("bot");
@@ -2391,6 +2777,7 @@ mod tests {
             created_at: 1,
             by: By::Bot,
             access: None,
+            here: false,
         };
         registry.add_task(task("nobody", "c0"));
         assert!(
@@ -2416,6 +2803,133 @@ mod tests {
             registry.add_task(task(&bot.id, &format!("x{n}")));
         }
         assert!(registry.task_of("c1").is_none(), "the oldest go");
+    }
+
+    /// With remote access off, what a bot on this computer asked for goes on, and what came from
+    /// outside waits: its queue, its review and its pull request. Told is only who is on this
+    /// computer, and no phone.
+    #[test]
+    fn with_remote_access_off_only_what_was_asked_for_here_goes_on() {
+        let (folder, mut registry) = fresh();
+        let path = folder.path().join("remote.json");
+        registry.set_enabled(true).expect("on");
+        let pairing = registry.start_pairing(1).expect("pairing");
+        let phone = registry
+            .pair_as(&pairing.id, "", DeviceKind::Ios, Some("1.0"), 1)
+            .expect("pair")
+            .expect("device");
+        registry
+            .set_device_push(
+                &phone.id,
+                push(&"ab".repeat(32), crate::push::Prefs::default()),
+            )
+            .expect("saved");
+        let mut link = |name: &str, address: &str| {
+            let id = registry
+                .add_bot(name, crate::bot::Rights::CHATS, 1)
+                .expect("bot")
+                .id;
+            registry
+                .set_bot_callback(
+                    &id,
+                    Some(crate::callback::Callback {
+                        kind: crate::callback::CallbackKind::Webhook,
+                        url: address.into(),
+                        channel: None,
+                        to: None,
+                    }),
+                )
+                .expect("saved");
+            registry.follow(&id, "c1");
+            id
+        };
+        let outside = link("Outside", "https://assistant.example/hook");
+        let local = link("Local", "http://127.0.0.1:8644/hook");
+        // The oldest is the one from outside, then the person's own from their phone.
+        for (id, owner, by, here) in [
+            ("q1", &outside, By::Bot, false),
+            ("q2", &phone.id, By::Device, false),
+            ("q3", &outside, By::Bot, true),
+        ] {
+            registry
+                .queue(Queued {
+                    by,
+                    here,
+                    ..queued(id, owner)
+                })
+                .expect("queued");
+        }
+        let task = |owner: &str, builder: &str, by: By, here: bool| Task {
+            bot: owner.to_owned(),
+            builder: builder.to_owned(),
+            folder_id: "f1".into(),
+            goal: "Fix it".into(),
+            branch: Some("ghost/fix-it".into()),
+            path: None,
+            base: None,
+            review_agent: Some("codex".into()),
+            reviewer: None,
+            created_at: 1,
+            by,
+            access: None,
+            here,
+        };
+        registry.add_task(task(&outside, "t1", By::Bot, false));
+        registry.add_task(task(&outside, "t2", By::Bot, true));
+        registry.add_task(task(&local, "t3", By::Bot, false));
+        registry.add_task(task(&phone.id, "t4", By::Device, false));
+        let watched = |registry: &Registry| -> Vec<String> {
+            registry
+                .watched_tasks(2)
+                .into_iter()
+                .map(|(task, _)| task.builder)
+                .collect()
+        };
+        let told = |registry: &Registry| -> Vec<String> {
+            registry
+                .told_of("c1")
+                .into_iter()
+                .map(|(_, name, _, _)| name)
+                .collect()
+        };
+        assert_eq!(registry.next_queued(2).expect("next").id, "q1");
+        assert_eq!(watched(&registry), ["t1", "t2", "t3", "t4"]);
+        assert_eq!(told(&registry), ["Outside", "Local"]);
+        assert!(registry.callback_of(&outside).is_some());
+        assert!(registry.any_push() && registry.any_callback());
+
+        registry.set_enabled(false).expect("off");
+        assert_eq!(registry.next_queued(2).expect("next").id, "q3");
+        assert!(
+            watched(&registry).is_empty(),
+            "one came from outside, the other is told outside"
+        );
+        assert_eq!(told(&registry), ["Local"]);
+        assert!(registry.callback_of(&outside).is_none());
+        assert!(registry.callback_of(&local).is_some());
+        assert!(!registry.any_push() && registry.any_callback());
+        assert!(registry.reviews_pending(), "the one asked for here");
+        registry.set_reviewer("t2", "r2");
+        assert!(!registry.reviews_pending(), "the others wait");
+        registry.add_task(task(&local, "t5", By::Bot, true));
+        assert_eq!(watched(&registry), ["t5"]);
+        registry.set_bot_callback(&local, None).expect("saved");
+        assert!(!registry.any_callback(), "nobody here is told");
+
+        // How each was asked for is kept, and a record from before reads as from outside.
+        let mut again = Registry::load(&path).expect("reload");
+        again.set_scope("local");
+        assert_eq!(again.next_queued(2).expect("next").id, "q3");
+        let text = std::fs::read_to_string(&path).expect("text");
+        assert_eq!(text.matches("\"here\"").count(), 3, "{text}");
+        again.started_queued("q3", "c9", 2);
+        assert!(again.next_queued(2).is_none());
+
+        // On again, what waited goes on, the oldest first.
+        again.set_enabled(true).expect("on");
+        assert_eq!(again.next_queued(2).expect("next").id, "q1");
+        assert_eq!(watched(&again), ["t1", "t2", "t4"]);
+        assert!(again.reviews_pending() && again.any_push());
     }
 
     #[test]
@@ -2948,6 +3462,7 @@ mod tests {
     fn devices_and_bots_persist_are_bounded_and_can_be_removed() {
         let (folder, mut registry) = fresh();
         let path = folder.path().join("remote.json");
+        registry.set_enabled(true).expect("on");
         for count in 0..MAX_DEVICES {
             let pairing = registry.start_pairing(0).expect("pairing");
             registry

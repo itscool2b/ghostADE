@@ -106,7 +106,7 @@ hermes mcp add ghost --command "<Ghost's program>" --args --ghost-bot-helper --l
 
 It registers Ghost's own helper as an MCP server in Hermes. From then on Hermes has Ghost's tools (`inbox`, `chats`, `task`, `send`, `wait` and the rest, `docs/remote-sessions.md`), from wherever its owner talks to it: tell it on Telegram to fix a bug and it starts a Ghost task on its own branch, with a second agent's review; its scheduled jobs can queue work for tonight; and the agent that does the coding can be Claude Code or Codex as well as Hermes itself.
 
-- **Local.** The helper reaches the running Ghost through its door on loopback. Nothing passes through the relay.
+- **Local.** The helper reaches the running Ghost through its door on loopback. Nothing passes through the relay, so it needs no Ghost account and works with remote access off.
 - **The address is not in Hermes' settings.** The helper reads it from a file Ghost keeps for that link (`apps/desktop/src-tauri/src/bot_link_file.rs`). Removing the link removes the file; renewing the link rewrites it, and Hermes notices nothing.
 - **The same rules.** The link's level and its two switches decide what Hermes may do, checked on every call, exactly as for a link used over the relay.
 - **Being told.** The call-back dialog makes the route's secret and puts it in the `hermes webhook subscribe` command, so Hermes can tell its owner when a chat is done without a secret being copied out of Hermes' files.

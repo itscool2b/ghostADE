@@ -409,7 +409,7 @@ export const GROUPS: Group[] = [
     entries: [
       feature(
         "connections",
-        "Connections",
+        "Ghost account",
         "screen",
         `Create a free Ghost account in the desktop app to connect. ${FREE_FOR_NOW}`,
       ),

@@ -14,31 +14,42 @@ import { botCardFixture } from "./botCardFixture";
 export function remoteFixture(): RemoteApi {
   const on = new URLSearchParams(location.search).get("remote") === "on";
   const counted = new URLSearchParams(location.search).get("plan");
-  const settled = (used: number, paused: string[]): RemotePlan => ({
+  const served: RemotePlan = {
     required: false,
     signed_in: true,
     settled: true,
     name: "free",
     limit: 2,
-    used,
-    paused,
+    computers: 1,
+    no_room: false,
+    paused: [],
     pairing_paused: false,
-  });
-  const plan: RemotePlan | null =
-    counted === "room"
-      ? settled(1, [])
-      : counted === "full"
-        ? settled(2, [])
-        : counted === "over"
-          ? settled(2, ["device-phone"])
-          : counted === "unsigned"
-            ? { ...settled(0, []), signed_in: false, settled: false }
-            : null;
+  };
+  // The relay serves nothing on a computer that has no place.
+  const everything = ["device-phone", "device-app", "bot-grok", "auto-ci"];
+  const plans: Readonly<Record<string, RemotePlan>> = {
+    room: served,
+    taken: { ...served, computers: 2 },
+    full: { ...served, computers: 2, no_room: true, paused: everything },
+    unchecked: { ...served, computers: null, no_room: true, paused: everything },
+    over: { ...served, computers: null, paused: ["device-phone"] },
+    unsigned: { ...served, required: true, computers: null, signed_in: false, settled: false },
+  };
+  const plan = plans[counted ?? ""] ?? null;
+  // The relay takes no computer that nobody is signed in on, and then nothing is connected to it.
+  const reached = on && plan?.required !== true;
   const calls: string[] = [];
   const listeners = new Set<(status: RemoteStatus) => void>();
   let status: RemoteStatus = {
     enabled: on,
-    link: on ? { state: "online" } : { state: "off" },
+    link: reached
+      ? { state: "online" }
+      : on
+        ? {
+            state: "offline",
+            reason: "Remote access needs a Ghost account now. Sign in to use it.",
+          }
+        : { state: "off" },
     host_name: "Studio PC",
     devices: on
       ? [
@@ -52,13 +63,14 @@ export function remoteFixture(): RemoteApi {
             app_version: null,
           },
           // The iPhone app, under a name its person chose: its kind, not its name, says phone.
-          // It turned notifications on, and the last one went five minutes ago.
+          // It turned notifications on, and the last one went five minutes ago. It is not
+          // connected to a computer that the relay does not serve.
           {
             id: "device-app",
             name: "Travel",
             created_at: Date.now() - 86_400_000,
-            last_seen_at: Date.now(),
-            connected: true,
+            last_seen_at: Date.now() - (reached && !plan?.no_room ? 0 : 60_000 * 4),
+            connected: reached && plan?.no_room !== true,
             kind: "ios",
             app_version: "1.0",
             notifications: true,
@@ -67,7 +79,7 @@ export function remoteFixture(): RemoteApi {
         ]
       : [],
     // The relay sends notifications.
-    notifications: on,
+    notifications: reached,
     bots: on
       ? [
           {
@@ -153,6 +165,14 @@ export function remoteFixture(): RemoteApi {
           ...status,
           devices: status.devices.map((device) =>
             device.id === id ? { ...device, connected: on } : device,
+          ),
+        }),
+      /** A paired device turns its notifications from this computer on. */
+      hears: (id: string) =>
+        publish({
+          ...status,
+          devices: status.devices.map((device) =>
+            device.id === id ? { ...device, notifications: true } : device,
           ),
         }),
       /** What the relay says of the plan now. */
@@ -340,12 +360,10 @@ export function remoteFixture(): RemoteApi {
       calls.push(`test-notification:${id}`);
       const device = status.devices.find((item) => item.id === id);
       if (!device?.notifications)
-        throw new Error(
-          "Notifications are not on for this device here. Turn them on in Ghost for iPhone.",
-        );
+        throw new Error("Notifications are not on for this device. Turn them on there first.");
       if (!status.notifications)
         throw new Error("The relay this computer uses does not send notifications yet.");
-      // Apple takes it at once.
+      // Its push service takes it at once.
       return publish({
         ...status,
         devices: status.devices.map((item) =>

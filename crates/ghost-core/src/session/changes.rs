@@ -57,10 +57,18 @@ impl SessionManager {
             });
         };
         let service = self.checkpoint_service()?;
-        service
+        match service
             .changes(chat_id, folder_id(&chat)?, &chat.folder, &checkpoint)
             .await
-            .map_err(checkpoint_error)
+        {
+            // Nothing went wrong: the turn belongs to the folder the chat was in before.
+            Err(error @ crate::checkpoints::CheckpointError::Elsewhere) => Ok(ChangesSnapshot {
+                checkpoint: None,
+                files: Vec::new(),
+                unavailable_reason: Some(error.to_string()),
+            }),
+            other => other.map_err(checkpoint_error),
+        }
     }
 
     pub async fn chat_change_diff(

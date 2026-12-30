@@ -252,7 +252,7 @@ fn publish(job: &Job, parser: &progress::Parser) {
 }
 
 /// One plain sentence for why Git stopped. Git's own lines are shown separately, never mixed in.
-fn failure(lines: &[String], parent: &str) -> String {
+pub(super) fn failure(lines: &[String], parent: &str) -> String {
     let text = lines.join("\n").to_ascii_lowercase();
     let has = |needles: &[&str]| needles.iter().any(|needle| text.contains(needle));
     if has(&["host key verification failed"]) {
@@ -296,7 +296,7 @@ fn failure(lines: &[String], parent: &str) -> String {
     } else if has(&["permission denied", "unable to create", "could not create"]) {
         format!("Git could not write to {parent}. Choose a folder you can write to.")
     } else {
-        "Git stopped before the clone finished.".into()
+        "Git stopped before it was finished.".into()
     }
 }
 

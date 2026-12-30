@@ -188,6 +188,7 @@ mod tests {
                 created_at: 0,
                 origin: ghost_protocol::PromptOrigin::Person,
                 sender: None,
+                speed: None,
             },
         )
         .unwrap();
@@ -203,6 +204,7 @@ mod tests {
                 created_at: 1,
                 origin: ghost_protocol::PromptOrigin::Person,
                 sender: None,
+                speed: None,
             },
         )
         .unwrap();

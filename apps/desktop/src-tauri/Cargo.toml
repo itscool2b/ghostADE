@@ -177,5 +177,10 @@ ghost-process = { workspace = true, features = ["testing"] }
 # Paused time makes the window fallback and the demo stream tests instant and deterministic.
 tokio = { workspace = true, features = ["test-util"] }
 
+[target.'cfg(windows)'.dev-dependencies]
+# A registry of its own in a file, for the tests of the start at sign-in (login_start.rs): they never
+# touch this computer's. Already in the tree through ghost-process, at this version.
+winreg = "0.56.0"
+
 [lints]
 workspace = true

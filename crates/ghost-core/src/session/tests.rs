@@ -3,7 +3,9 @@
 
 mod bots;
 mod caller;
+mod chat_import;
 mod checkpoints;
+mod checks;
 mod cloning;
 mod closing;
 mod controls;
@@ -13,17 +15,24 @@ mod customization_queue;
 mod find_code;
 mod folder_context;
 mod folder_resolution;
+mod loose_chats;
 mod memory;
 mod model_discovery;
+mod new_chat;
 mod new_chat_defaults;
 mod project_tools;
 mod project_variables;
+mod pulls;
 mod queue_changes;
 mod retention;
 mod rewind;
+mod rules;
+mod schedules;
+mod speed;
 mod steering;
 mod stop_many;
 mod terminal_chats;
+mod until_green;
 mod workspace;
 mod workspace_removal;
 mod worktree_chat;
@@ -802,6 +811,8 @@ async fn actor_and_driver_never_deadlock() {
             ],
         },
         pending: None,
+        note: None,
+        unavailable: None,
     };
     let mut steps = vec![
         Step::Spawn(launch()),

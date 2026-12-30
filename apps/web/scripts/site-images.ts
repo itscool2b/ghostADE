@@ -2,7 +2,24 @@
 // the app's are. The link-preview picture is a picture of the app (public/og.jpg,
 // scripts/product-images.mjs).
 import type { Plugin } from "vite";
-import { icon, plate, png, vector } from "../../../packages/ui/scripts/icon.mts";
+import {
+  eyes,
+  icon,
+  inked,
+  paint,
+  plate,
+  png,
+  vector,
+} from "../../../packages/ui/scripts/icon.mts";
+
+/**
+ * What Android puts in its status bar beside a notification of the remote page, and draws in a
+ * colour of its own: the ghost in one, 24 points at four times their density.
+ */
+function badge() {
+  const box = { x: 6, y: 12, width: 84, height: 72 };
+  return paint(96, 96, [inked(96, 96, box, eyes(57, 35, 47, 7, 12)), "#ffffff"]);
+}
 
 /** Every icon by its address: its kind, and what draws it. */
 const ICONS = new Map<string, readonly [type: string, draw: () => Buffer | string]>([
@@ -17,6 +34,7 @@ const ICONS = new Map<string, readonly [type: string, draw: () => Buffer | strin
   // four fifths of the width: the whole ghost stands inside it.
   ["/icon-maskable-512.png", ["image/png", () => png(plate(512, 0.58), true)]],
   ["/apple-touch-icon.png", ["image/png", () => png(plate(180), true)]],
+  ["/remote-badge.png", ["image/png", () => png(badge())]],
 ]);
 
 /** Emits the icons into the build and serves them from the dev server. */

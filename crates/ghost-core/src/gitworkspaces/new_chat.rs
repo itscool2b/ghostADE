@@ -9,11 +9,12 @@ use ghost_protocol::git::{
 };
 
 use super::{
-    create::{branch_exists, creating_record, local_branches, slug},
+    create::{creating_record, local_branches, slug},
     git::{args, path_argument, registrations, resolve_commit, text},
     inspect::{Inspection, inspect},
+    pull_chat::Onto,
     recovery::{ensure_locked, owned_directory},
-    start_point::StartRequest,
+    start_point::{StartPoint, StartRequest},
     *,
 };
 
@@ -23,6 +24,25 @@ pub(super) struct Prepared {
     start_ref: String,
     expires: Instant,
     transfer: Option<transfer::Snapshot>,
+    onto: Onto,
+}
+
+/// A worktree for a chat that does not exist yet, as it was reviewed.
+pub(super) struct Reviewed<'a> {
+    pub(super) chat_id: &'a str,
+    pub(super) id: String,
+    pub(super) path: PathBuf,
+    pub(super) source: Inspection,
+    pub(super) start: StartPoint,
+    pub(super) label: String,
+    pub(super) branch: String,
+    pub(super) branch_generated: bool,
+    /// The remote was reached for it, so it is reviewed again sooner, which fetches again.
+    pub(super) fetched: bool,
+    pub(super) transfer: Option<transfer::Snapshot>,
+    pub(super) local_branches: Vec<String>,
+    pub(super) warnings: Vec<String>,
+    pub(super) onto: Onto,
 }
 
 pub(crate) struct NewChatRequest<'a> {
@@ -144,6 +164,47 @@ impl GitWorkspaces {
                 source.view.blockers.join(" ")
             ));
         }
+        // The starting branch is always offered, also when only the remote has it.
+        let mut listed = branches;
+        if !listed.contains(&start.branch) {
+            listed.insert(0, start.branch.clone());
+        }
+        listed.truncate(MAX_LISTED_BRANCHES);
+        self.keep_review(Reviewed {
+            chat_id: request.chat_id,
+            id,
+            path,
+            source,
+            label: format!("Worktree from {starting_label} on {branch}"),
+            branch,
+            branch_generated,
+            fetched: request.from_remote && start.remote.is_some(),
+            start,
+            transfer,
+            local_branches: listed,
+            warnings,
+            onto: Onto::default(),
+        })
+        .map(|plan| NewChatPlan::Worktree(Box::new(plan)))
+    }
+
+    /// Keeps a review until it is used or expires, and says it as the window shows it.
+    pub(super) fn keep_review(&self, reviewed: Reviewed<'_>) -> Result<WorktreeChatPlan> {
+        let Reviewed {
+            chat_id,
+            id,
+            path,
+            source,
+            start,
+            label,
+            branch,
+            branch_generated,
+            fetched,
+            transfer,
+            local_branches,
+            mut warnings,
+            onto,
+        } = reviewed;
         if source.view.has_submodules {
             warnings.push(
                 "Submodules are not initialized automatically. Review setup in the new worktree."
@@ -153,7 +214,7 @@ impl GitWorkspaces {
         let now = crate::time::now_millis();
         let record = creating_record(
             id,
-            request.chat_id,
+            chat_id,
             &source,
             &path,
             branch.clone(),
@@ -162,17 +223,11 @@ impl GitWorkspaces {
         );
         let token = crate::ids::new_id();
         // A plan that reached the remote is reviewed again sooner, which fetches again.
-        let lifetime = if request.from_remote && start.remote.is_some() {
+        let lifetime = if fetched {
             FETCHED_PLAN_LIFETIME
         } else {
             PLAN_LIFETIME
         };
-        // The starting branch is always offered, also when only the remote has it.
-        let mut listed = branches;
-        if !listed.contains(&start.branch) {
-            listed.insert(0, start.branch.clone());
-        }
-        listed.truncate(MAX_LISTED_BRANCHES);
         let plan = WorktreeChatPlan {
             token: token.clone(),
             source: source.view.clone(),
@@ -187,13 +242,13 @@ impl GitWorkspaces {
             path: crate::fsutil::plain_path(Path::new(&record.path))
                 .to_string_lossy()
                 .into_owned(),
-            bring_changes: request.bring_changes,
-            local_branches: listed,
+            bring_changes: transfer.is_some(),
+            local_branches,
             setup: None,
             chip: WorktreeChatChip {
                 mode: ChatFolderMode::Worktree,
-                label: format!("Worktree from {starting_label} on {branch}"),
-                starting_branch: Some(starting_label),
+                label,
+                starting_branch: Some(start.label().to_owned()),
                 branch: Some(branch),
             },
             warnings,
@@ -217,9 +272,10 @@ impl GitWorkspaces {
                 start_ref: start.reference,
                 expires: Instant::now() + lifetime,
                 transfer,
+                onto,
             },
         );
-        Ok(NewChatPlan::Worktree(Box::new(plan)))
+        Ok(plan)
     }
 
     /// Creates the reviewed worktree. A failed creation is rolled back when that is provably safe;
@@ -277,16 +333,21 @@ impl GitWorkspaces {
         };
         let brought = contents.is_some();
         let mut record = self
-            .add_worktree(&git, &current, prepared.record, contents)
+            .add_worktree(&git, &current, prepared.record, contents, &prepared.onto)
             .await?;
         if record.state == WorktreeState::Ready {
             return Ok(record);
         }
         let detail = record.detail.clone().unwrap_or_default();
         match self.remove_created(&git, &record, brought).await {
-            Ok(()) => Err(GitError::Message(format!(
-                "The worktree could not be created: {detail} The new branch and folder were removed; the source folder was not changed."
-            ))),
+            Ok(()) => Err(GitError::Message(match prepared.onto.before {
+                None => format!(
+                    "The worktree could not be created: {detail} The new branch and folder were removed; the source folder was not changed."
+                ),
+                Some(_) => format!(
+                    "The worktree could not be created: {detail} The new folder was removed; the branch and the source folder are as they were."
+                ),
+            })),
             Err(error) => {
                 record.detail = Some(format!("{detail} Automatic rollback stopped: {error}"));
                 self.save_record(&record)?;
@@ -388,21 +449,7 @@ impl GitWorkspaces {
                 "The new branch is checked out in a worktree. It was kept.",
             ));
         }
-        if branch_exists(git, &source.root, &record.branch).await? {
-            // Deletes only while the branch still points at its starting commit.
-            git.run(
-                &source.root,
-                vec![
-                    "update-ref".into(),
-                    "-d".into(),
-                    reference.into(),
-                    record.base_commit.clone().into(),
-                ],
-                4096,
-            )
-            .await
-            .map_err(|_| invalid("The new branch has commits or moved. It was kept for review."))?;
-        }
+        self.put_branch_back(git, &source.root, record).await?;
         self.update_records(|entries| {
             entries.retain(|entry| entry.id != record.id);
             Ok(())
@@ -412,7 +459,7 @@ impl GitWorkspaces {
 
 /// `Some(reason)` when the folder cannot hold a worktree chat and the chat should work directly
 /// in it: a plain folder, or a folder inside another repository that is not its root.
-async fn direct_reason(git: &git::Git, folder: &Path) -> Result<Option<String>> {
+pub(super) async fn direct_reason(git: &git::Git, folder: &Path) -> Result<Option<String>> {
     let folder = folder.canonicalize().map_err(|_| {
         invalid("The working folder is unavailable. Locate it before starting a chat.")
     })?;
@@ -436,7 +483,7 @@ async fn direct_reason(git: &git::Git, folder: &Path) -> Result<Option<String>> 
 }
 
 /// Validates a typed branch name with Git and a conservative, portable character set.
-async fn checked_branch_name(git: &git::Git, root: &Path, name: &str) -> Result<()> {
+pub(super) async fn checked_branch_name(git: &git::Git, root: &Path, name: &str) -> Result<()> {
     let reserved = |part: &str| {
         let base = part
             .split('.')
@@ -478,7 +525,7 @@ async fn checked_branch_name(git: &git::Git, root: &Path, name: &str) -> Result<
 
 /// True when creating `name` would reuse an existing branch or collide with one as a file or
 /// directory on a case-insensitive filesystem. `existing` holds lowercased short names.
-fn conflicts(name: &str, existing: &HashSet<String>) -> bool {
+pub(super) fn conflicts(name: &str, existing: &HashSet<String>) -> bool {
     let name = name.to_ascii_lowercase();
     existing.iter().any(|branch| {
         *branch == name
@@ -487,7 +534,7 @@ fn conflicts(name: &str, existing: &HashSet<String>) -> bool {
     })
 }
 
-fn generated_branch(slug: &str, existing: &HashSet<String>) -> Result<String> {
+pub(super) fn generated_branch(slug: &str, existing: &HashSet<String>) -> Result<String> {
     for suffix in 1..=1000 {
         let branch = if suffix == 1 {
             format!("ghost/{slug}")

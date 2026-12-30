@@ -5,8 +5,9 @@
 //! - `configOptions` entries: `select` becomes a select (grouped choices flattened, the group name
 //!   kept), `boolean` a toggle, other types are skipped. Category `mode`, `model`, `model_config`
 //!   map to Mode, Model, ModelConfig; `thought_level`, `effort`, `reasoning`, `reasoning_effort`
-//!   and `thinking` to Effort, as does a select with one of those ids and no category; anything
-//!   else to Other.
+//!   and `thinking` to Effort, as does a select with one of those ids and no category. An option
+//!   called `fast`, `fast_mode`, `speed`, `service_tier` or `priority` is a Speed ([`super::speed`]).
+//!   Anything else is Other.
 //! - Legacy `modes` become the option `mode` (category Mode) only when no real option has category
 //!   Mode; legacy `models` the option `model` (category Model) only when none has category Model.
 //! - Limits: 100 options, 500 choices each, names 200 characters, descriptions 300.
@@ -273,6 +274,13 @@ impl OptionModel {
         self.entries()
             .map(|entry| &entry.option)
             .find(|option| option.category == category)
+    }
+
+    /// Every option that is a speed, in the agent's own order.
+    pub fn speeds(&self) -> impl Iterator<Item = &ConfigOption> {
+        self.entries()
+            .map(|entry| &entry.option)
+            .filter(|option| option.category == ConfigCategory::Speed)
     }
 
     pub fn has_category(&self, category: ConfigCategory) -> bool {
@@ -648,6 +656,8 @@ fn legacy_option(
             choices,
         },
         pending: None,
+        note: None,
+        unavailable: None,
     }
 }
 
@@ -685,6 +695,13 @@ pub fn parse_config_option(raw: &Value) -> Option<ConfigOption> {
         Some("mode") => ConfigCategory::Mode,
         Some("model") => ConfigCategory::Model,
         Some(category) if names_effort(category) => ConfigCategory::Effort,
+        category
+            if category.is_some_and(names_speed)
+                || names_speed(&id)
+                || wire::str_at(raw, "name").is_some_and(names_speed) =>
+        {
+            ConfigCategory::Speed
+        }
         Some("model_config") => ConfigCategory::ModelConfig,
         // An agent that leaves the category out may still name its thinking level plainly.
         None | Some("") if matches!(kind, ConfigKind::Select { .. }) && names_effort(&id) => {
@@ -703,6 +720,8 @@ pub fn parse_config_option(raw: &Value) -> Option<ConfigOption> {
         category,
         kind,
         pending: None,
+        note: None,
+        unavailable: None,
     })
 }
 
@@ -710,15 +729,27 @@ pub fn parse_config_option(raw: &Value) -> Option<ConfigOption> {
 /// `effort`, `reasoning`, `reasoning_effort` or `thinking`, in any case and with `-`, `_` or no
 /// separator. Exact names only, so `reasoning_summary` or `thinking_budget` stay where they are.
 fn names_effort(name: &str) -> bool {
-    let plain: String = name
-        .chars()
-        .filter(|c| !matches!(c, '_' | '-' | ' '))
-        .flat_map(char::to_lowercase)
-        .collect();
     matches!(
-        plain.as_str(),
+        plain_name(name).as_str(),
         "thoughtlevel" | "effort" | "reasoning" | "reasoningeffort" | "thinking"
     )
+}
+
+/// Whether an option's id, name or category is a speed's: `fast`, `fast_mode`, `speed`,
+/// `service_tier` or `priority`, written as [`names_effort`] reads names. Exact names only: a
+/// `fast_apply` is something else.
+pub fn names_speed(name: &str) -> bool {
+    matches!(
+        plain_name(name).as_str(),
+        "fast" | "fastmode" | "speed" | "servicetier" | "priority"
+    )
+}
+
+fn plain_name(name: &str) -> String {
+    name.chars()
+        .filter(|c| !matches!(c, '_' | '-' | ' '))
+        .flat_map(char::to_lowercase)
+        .collect()
 }
 
 fn select_choice(raw: &Value, group: Option<String>) -> Option<ConfigChoice> {
@@ -802,7 +833,7 @@ mod tests {
                 ConfigCategory::Mode,
                 ConfigCategory::Model,
                 ConfigCategory::Effort,
-                ConfigCategory::ModelConfig,
+                ConfigCategory::Speed,
                 ConfigCategory::Other
             ]
         );
@@ -823,6 +854,71 @@ mod tests {
                 methods::SESSION_SET_CONFIG_OPTION,
                 json!({"sessionId": "s", "configId": "fast", "type": "boolean", "value": true})
             ))
+        );
+    }
+
+    /// Agents name their speed in several ways too, as a switch or a list; each lands in Speed,
+    /// whatever category it came with. A thinking level stays one, and look-alikes stay put.
+    #[test]
+    fn speeds_are_speeds_whatever_the_agent_calls_them() {
+        let parsed = |id: &str, name: &str, category: Option<&str>, kind: &str| {
+            let mut raw = json!({"id": id, "name": name, "type": kind, "currentValue": false});
+            if kind == "select" {
+                raw["currentValue"] = json!("a");
+                raw["options"] = json!([{"value": "a", "name": "A"}, {"value": "b", "name": "B"}]);
+            }
+            if let Some(category) = category {
+                raw["category"] = json!(category);
+            }
+            parse_config_option(&raw).expect("parses").category
+        };
+        for named in [
+            "fast",
+            "fast_mode",
+            "speed",
+            "service_tier",
+            "priority",
+            "Fast Mode",
+            "fastMode",
+            "service-tier",
+            "serviceTier",
+        ] {
+            for kind in ["select", "boolean"] {
+                for (id, name, category) in [
+                    (named, "Something", None),
+                    (named, "Something", Some("model_config")),
+                    ("opt_7", named, None),
+                    ("opt_7", named, Some("model_config")),
+                    ("opt_7", "Something", Some(named)),
+                ] {
+                    assert_eq!(
+                        parsed(id, name, category, kind),
+                        ConfigCategory::Speed,
+                        "{id} {name} {category:?} {kind}"
+                    );
+                }
+            }
+        }
+        for other in [
+            "fast_apply",
+            "speed_limit",
+            "fastest",
+            "tier",
+            "temperature",
+        ] {
+            assert_eq!(
+                parsed(other, other, Some("model_config"), "boolean"),
+                ConfigCategory::ModelConfig
+            );
+            assert_eq!(parsed(other, other, None, "select"), ConfigCategory::Other);
+        }
+        assert_eq!(
+            parsed("speed", "Speed", Some("thought_level"), "select"),
+            ConfigCategory::Effort
+        );
+        assert_eq!(
+            parsed("fast", "Fast", Some("mode"), "select"),
+            ConfigCategory::Mode
         );
     }
 

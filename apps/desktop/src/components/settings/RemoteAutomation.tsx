@@ -7,29 +7,62 @@ import { Select } from "../Select";
 import { CopyField, message, StepDots } from "./RemoteParts";
 import { Notice } from "./SettingsRow";
 
-/** What each step of the dialog settles. */
+/** What each step of making one settles. */
 const STEPS = ["What it does", "Its address"] as const;
 
-/**
- * Makes an automation: a name, the project its tasks start in and what its agent does with what
- * is sent; then its address, shown once, with how a service sends to it.
- */
-export function AutomationDialog({
-  projects,
-  create,
-  onClose,
-}: {
+interface AutomationMaker {
   readonly projects: readonly RemoteProject[];
   readonly create: (name: string, project: string, instruction: string) => Promise<RemoteBotLink>;
   readonly onClose: () => void;
+}
+
+/** What is typed for one that is being made. */
+export interface AutomationDraft {
+  readonly name: string;
+  /** Empty: the first one there is. */
+  readonly project: string;
+  readonly instruction: string;
+}
+
+export const NEW_AUTOMATION: AutomationDraft = { name: "", project: "", instruction: "" };
+
+/** Makes an automation with an address, from Settings (AutomationSteps in a dialog of its own). */
+export function AutomationDialog(maker: AutomationMaker) {
+  const [draft, setDraft] = useState(NEW_AUTOMATION);
+  return (
+    <Modal title="New automation" size="md" className="g-dialog-stepped" onClose={maker.onClose}>
+      <AutomationSteps {...maker} draft={draft} onDraft={setDraft} />
+    </Modal>
+  );
+}
+
+/**
+ * Makes an automation: a name, the project its tasks start in and what its agent does with what
+ * is sent; then its address, shown once, with how a service sends to it. The dialog around it keeps
+ * what is typed. `before` names the steps a longer one took to come here, and `onBack` goes back to
+ * the last of them.
+ */
+export function AutomationSteps({
+  projects,
+  create,
+  onClose,
+  draft,
+  onDraft,
+  before = [],
+  onBack,
+}: AutomationMaker & {
+  readonly draft: AutomationDraft;
+  readonly onDraft: (draft: AutomationDraft) => void;
+  readonly before?: readonly string[];
+  readonly onBack?: () => void;
 }) {
-  const [name, setName] = useState("");
-  const [project, setProject] = useState(projects[0]?.id ?? "");
-  const [instruction, setInstruction] = useState("");
+  const { name, instruction } = draft;
+  const project = draft.project || (projects[0]?.id ?? "");
   const [link, setLink] = useState<RemoteBotLink | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const fields = useId();
+  const steps = [...before, ...STEPS];
   const submit = async () => {
     if (busy) return;
     setBusy(true);
@@ -43,7 +76,7 @@ export function AutomationDialog({
     }
   };
   return (
-    <Modal title="New automation" size="md" className="g-dialog-stepped" onClose={onClose}>
+    <>
       {link ? (
         <>
           <div className="remote-step">
@@ -70,7 +103,7 @@ export function AutomationDialog({
             </div>
           </div>
           <div className="g-dialog-actions">
-            <StepDots steps={STEPS} at={1} />
+            <StepDots steps={steps} at={steps.length - 1} />
             <button className="g-button g-button-primary" type="button" onClick={onClose}>
               Done
             </button>
@@ -93,7 +126,7 @@ export function AutomationDialog({
               maxLength={48}
               placeholder="CI failures"
               data-autofocus=""
-              onChange={(event) => setName(event.currentTarget.value)}
+              onChange={(event) => onDraft({ ...draft, name: event.currentTarget.value })}
             />
           </label>
           <label className="settings-field" htmlFor={`${fields}-project`}>
@@ -102,7 +135,7 @@ export function AutomationDialog({
               id={`${fields}-project`}
               className="g-select"
               value={project}
-              onChange={(event) => setProject(event.currentTarget.value)}
+              onChange={(event) => onDraft({ ...draft, project: event.currentTarget.value })}
             >
               {projects.map((choice) => (
                 <option key={choice.id} value={choice.id}>
@@ -120,7 +153,7 @@ export function AutomationDialog({
               maxLength={4000}
               value={instruction}
               placeholder="Fix what the failed check reports, run the tests and commit on the branch."
-              onChange={(event) => setInstruction(event.currentTarget.value)}
+              onChange={(event) => onDraft({ ...draft, instruction: event.currentTarget.value })}
             />
           </label>
           <p className="remote-fine">
@@ -133,10 +166,17 @@ export function AutomationDialog({
             </p>
           ) : null}
           <div className="g-dialog-actions">
-            <StepDots steps={STEPS} at={0} />
-            <button className="g-button" type="button" onClick={onClose}>
-              Cancel
-            </button>
+            <StepDots steps={steps} at={steps.length - 2} />
+            {onBack ? (
+              // Not while it is made: its address is shown here once.
+              <button className="g-button" type="button" disabled={busy} onClick={onBack}>
+                Back
+              </button>
+            ) : (
+              <button className="g-button" type="button" onClick={onClose}>
+                Cancel
+              </button>
+            )}
             <button
               className="g-button g-button-primary"
               type="submit"
@@ -147,7 +187,7 @@ export function AutomationDialog({
           </div>
         </form>
       )}
-    </Modal>
+    </>
   );
 }
 

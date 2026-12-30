@@ -13,6 +13,7 @@
 mod address;
 pub mod agent;
 pub mod commands;
+pub(crate) mod door;
 pub mod game;
 #[cfg(target_os = "linux")]
 mod gtk_layer;

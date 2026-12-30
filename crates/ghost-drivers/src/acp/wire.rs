@@ -115,6 +115,26 @@ impl InitializeReply {
     }
 }
 
+/// The names an `env_var` method lists: `vars` as names or as objects with one, or `varName`.
+fn variables(method: &Value) -> Vec<String> {
+    let one = method.get("varName").and_then(Value::as_str);
+    method
+        .get("vars")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry.as_str().or_else(|| str_at(entry, "name")))
+        .chain(one)
+        .filter(|name| {
+            name.len() <= 128
+                && name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+                && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        })
+        .take(16)
+        .map(str::to_owned)
+        .collect()
+}
+
 /// One advertised sign-in method.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthMethod {
@@ -133,6 +153,9 @@ pub struct AuthMethod {
 pub enum AuthMethodKind {
     Agent,
     Terminal,
+    /// `env_var`: the agent reads these variables when it starts. Not in the stable schema, and
+    /// offered by some agents all the same.
+    Variables(Vec<String>),
     Other(String),
 }
 
@@ -142,6 +165,7 @@ impl AuthMethod {
         let kind = match str_at(value, "type") {
             None | Some("agent") => AuthMethodKind::Agent,
             Some("terminal") => AuthMethodKind::Terminal,
+            Some("env_var") => AuthMethodKind::Variables(variables(value)),
             Some(other) => AuthMethodKind::Other(other.to_owned()),
         };
         let args = value
@@ -792,6 +816,27 @@ mod tests {
             reply.auth_methods[2].kind,
             AuthMethodKind::Other("browser".into())
         );
+
+        // Variables come in more than one shape, and only names of variables are taken.
+        for (method, names) in [
+            (
+                json!({"vars": [{"name": "A_KEY", "secret": true}, "B_KEY"]}),
+                vec!["A_KEY", "B_KEY"],
+            ),
+            (json!({"varName": "C_KEY"}), vec!["C_KEY"]),
+            (
+                json!({"vars": [{"name": "A=B"}, {"name": 7}, "", "1ST"]}),
+                vec![],
+            ),
+        ] {
+            let mut method = method;
+            method["id"] = json!("key");
+            method["type"] = json!("env_var");
+            assert_eq!(
+                AuthMethod::parse(&method).unwrap().kind,
+                AuthMethodKind::Variables(names.into_iter().map(str::to_owned).collect())
+            );
+        }
 
         // Everything optional may be missing or of the wrong type.
         let bare = InitializeReply::parse(&json!({"protocolVersion": "2", "agentCapabilities": 7}));

@@ -33,7 +33,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot, watch};
 
 use super::blobs::{self, BLOB_GONE, BLOB_UNSAVED};
 use super::compact::CompactLimits;
-use super::readers::Readers;
+use super::readers::{Reader, Readers};
 use super::recover::{self, Scope};
 #[cfg(test)]
 use super::test_support::queries;
@@ -45,11 +45,14 @@ use crate::error::CoreError;
 use crate::fsutil;
 use crate::journal;
 use crate::owner::ProfileOwner;
-use crate::store::{Store, is_damage};
+use crate::store::{NotShrunk, Smaller, Store, is_damage};
 use crate::time::now_millis;
 
 /// The status a damaged database shows.
 const DAMAGED: &str = "Ghost's saved data is damaged. Restart Ghost to repair it; recent messages are kept in a recovery file.";
+
+/// The status when the database did not open again after Ghost had closed it to exchange its file.
+const AWAY: &str = "Ghost can't open its saved data just now. Everything is still there: restart Ghost. Until then, what is new is kept in a recovery file.";
 
 /// What a read that panicked answers.
 const READ_FAILED: &str = "Ghost couldn't read this because of an internal error.";
@@ -57,6 +60,10 @@ const READ_FAILED: &str = "Ghost couldn't read this because of an internal error
 /// How long closing waits for the reads beside the writer to end. They are stopped in the middle of
 /// their statement, so this only has to cover what one does between two of them.
 const READERS_LIMIT: Duration = Duration::from_secs(1);
+
+/// How long exchanging the database's file waits for the reads beside the writer, which are not
+/// stopped for it. Everybody else waits for the writer meanwhile.
+const QUIET_LIMIT: Duration = Duration::from_secs(3);
 
 /// The writer's limits and timers (appendix A); tests shrink them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -139,6 +146,9 @@ pub(crate) struct Shared {
     /// Each committed change to a project's coordination.
     pub(crate) coordinator_changes:
         tokio::sync::broadcast::Sender<ghost_protocol::coordinator::CoordinatorChanged>,
+    /// Each committed change to the schedules.
+    pub(crate) schedule_changes:
+        tokio::sync::broadcast::Sender<ghost_protocol::schedules::SchedulesChanged>,
     queue: Mutex<Queue>,
     wake: Condvar,
     pub(crate) count: Arc<Semaphore>,
@@ -271,6 +281,38 @@ pub(crate) enum Request {
         command: super::bots::Command,
         reply: oneshot::Sender<Result<super::bots::Reply, StoreError>>,
     },
+    Checks {
+        command: super::checks::Command,
+        reply: oneshot::Sender<Result<super::checks::Reply, StoreError>>,
+    },
+    GoesOn {
+        command: super::goes_on::Command,
+        reply: oneshot::Sender<Result<super::goes_on::Reply, StoreError>>,
+    },
+    Issue {
+        command: super::issues::Command,
+        reply: oneshot::Sender<Result<bool, StoreError>>,
+    },
+    Schedules {
+        command: super::schedules::Command,
+        reply: oneshot::Sender<Result<super::schedules::Reply, StoreError>>,
+    },
+    Computers {
+        command: super::computers::Command,
+        reply: oneshot::Sender<Result<super::computers::Reply, StoreError>>,
+    },
+    Extensions {
+        command: super::extensions::Command,
+        reply: oneshot::Sender<Result<super::extensions::Reply, StoreError>>,
+    },
+    SideSave {
+        save: Box<super::side_chat::Save>,
+        reply: oneshot::Sender<Result<(), StoreError>>,
+    },
+    Rules {
+        command: super::rules::Command,
+        reply: oneshot::Sender<Result<super::rules::Reply, StoreError>>,
+    },
     ReadSetupAttempt {
         chat_id: String,
         reply: oneshot::Sender<
@@ -311,6 +353,11 @@ pub(crate) enum Request {
         include_archived: bool,
         reply: oneshot::Sender<Result<ghost_protocol::search::SearchResults, StoreError>>,
     },
+    /// Writes one older chat, or tidies up after a visit ([`super::import`]).
+    ChatImport {
+        command: super::import::Command,
+        reply: oneshot::Sender<Result<bool, StoreError>>,
+    },
     /// Saves the line edits a pass counted off the writer ([`super::line_edits::save`]).
     SaveLineEdits {
         counted: Vec<super::line_edits::Counted>,
@@ -325,6 +372,11 @@ pub(crate) enum Request {
         step: merge::Step,
         cuts: Vec<u32>,
         reply: oneshot::Sender<Result<merge::Went, StoreError>>,
+    },
+    /// Puts a smaller copy in the place of the database ([`Store::put_in_place`]).
+    PutInPlace {
+        smaller: Box<Smaller<Reader>>,
+        reply: oneshot::Sender<Result<(), NotShrunk>>,
     },
     /// One small step of the upkeep.
     Upkeep {
@@ -358,6 +410,10 @@ pub(crate) enum Request {
     },
     Chats {
         reply: oneshot::Sender<Result<Vec<ChatRecord>, StoreError>>,
+    },
+    /// Every chat that is set aside ([`super::snooze::all`]).
+    SetAside {
+        reply: oneshot::Sender<Result<Vec<(String, super::snooze::Aside)>, StoreError>>,
     },
     LoadChat {
         chat_id: String,
@@ -501,9 +557,11 @@ impl Pending {
                 self.sessions.insert(row.id.clone(), row.chat_id.clone());
                 Attribution::Chat(row.chat_id.clone())
             }
-            Op::SaveTerminalSession { chat_id, .. } | Op::SaveChatAccount { chat_id, .. } => {
-                Attribution::Chat(chat_id.clone())
-            }
+            Op::SaveTerminalSession { chat_id, .. }
+            | Op::SaveChatAccount { chat_id, .. }
+            | Op::SaveChatStart { chat_id, .. }
+            | Op::SaveGoOn { chat_id, .. }
+            | Op::SaveUntilGreen { chat_id, .. } => Attribution::Chat(chat_id.clone()),
             Op::UpdateAgentSession { id, .. } | Op::SaveNativeIdentity { id, .. } => {
                 known(&self.sessions, id)
             }
@@ -527,6 +585,7 @@ impl Pending {
             | Op::SetTitle { chat_id, .. }
             | Op::RecordLineEdits { chat_id, .. }
             | Op::TouchChat { chat_id, .. }
+            | Op::EndSnooze { chat_id, .. }
             | Op::QueueHoldAll { chat_id }
             | Op::QueueReleaseAll { chat_id } => Attribution::Chat(chat_id.clone()),
             Op::PutBlob { sha256, .. } => {
@@ -540,6 +599,17 @@ impl Pending {
             Op::QueueRemove { id } => {
                 ticket.forget.push((OwnerKind::Queued, id.clone()));
                 known(&self.queued, id)
+            }
+            Op::Steering(command) => {
+                use super::steering::Command;
+                let (Command::Begin { chat_id, .. } | Command::Finish { chat_id, .. }) = command;
+                if let Command::Finish {
+                    taken: Some(id), ..
+                } = command
+                {
+                    ticket.forget.push((OwnerKind::Queued, id.clone()));
+                }
+                Attribution::Chat(chat_id.clone())
             }
             Op::ReadPage { .. } | Op::Barrier(_) => Attribution::None,
         };
@@ -652,6 +722,13 @@ pub(crate) fn op_bytes(op: &Op) -> usize {
                 .map_or(0, |limit| limit.message.len())
                 .saturating_add(SMALL)
         }),
+        Op::SaveChatStart { record, .. } => record.as_ref().map_or(SMALL, |record| {
+            record
+                .options
+                .keys()
+                .map(|id| id.len().saturating_add(SMALL))
+                .fold(SMALL, usize::saturating_add)
+        }),
         Op::InsertAgentSession(row) => row
             .config_json
             .as_ref()
@@ -660,12 +737,16 @@ pub(crate) fn op_bytes(op: &Op) -> usize {
         Op::EndTurn(_)
         | Op::CompactTurn { .. }
         | Op::TouchChat { .. }
+        | Op::EndSnooze { .. }
         | Op::QueueRemove { .. }
         | Op::QueueHoldAll { .. }
         | Op::QueueReleaseAll { .. }
+        | Op::SaveGoOn { .. }
+        | Op::SaveUntilGreen { .. }
         | Op::ReadPage { .. }
         | Op::SaveNativeIdentity { .. }
         | Op::Barrier(_) => SMALL,
+        Op::Steering(command) => command.bytes(),
     }
 }
 
@@ -686,6 +767,15 @@ fn work_bytes(work: &Work) -> usize {
         Work::Request(Request::Coordinator { command, .. }) => command.bytes(),
         Work::Request(Request::ProjectEnv { command, .. }) => command.bytes(),
         Work::Request(Request::Bots { command, .. }) => command.bytes(),
+        Work::Request(Request::Checks { command, .. }) => command.bytes(),
+        Work::Request(Request::GoesOn { command, .. }) => command.bytes(),
+        Work::Request(Request::Issue { command, .. }) => command.bytes(),
+        Work::Request(Request::Schedules { command, .. }) => command.bytes(),
+        Work::Request(Request::ChatImport { command, .. }) => command.bytes(),
+        Work::Request(Request::Computers { command, .. }) => command.bytes(),
+        Work::Request(Request::Extensions { command, .. }) => command.bytes(),
+        Work::Request(Request::SideSave { .. }) => "side_save",
+        Work::Request(Request::Rules { command, .. }) => command.bytes(),
         Work::Request(Request::Search { query, .. }) => 256 + query.len(),
         Work::Request(Request::Merge { step, .. }) => step.bytes(),
         Work::Request(Request::Upkeep { step, .. }) => step.bytes(),
@@ -712,6 +802,7 @@ impl Shared {
             workspace_activity: Arc::default(),
             memory_changes: tokio::sync::broadcast::Sender::new(64),
             coordinator_changes: tokio::sync::broadcast::Sender::new(256),
+            schedule_changes: tokio::sync::broadcast::Sender::new(64),
             queue: Mutex::new(Queue {
                 items: VecDeque::new(),
                 saved: VecDeque::new(),
@@ -976,15 +1067,25 @@ fn work_name(work: &Work) -> &'static str {
         Work::Request(Request::Coordinator { .. }) => "coordinator",
         Work::Request(Request::ProjectEnv { .. }) => "project_env",
         Work::Request(Request::Bots { .. }) => "bots",
+        Work::Request(Request::Checks { .. }) => "checks",
+        Work::Request(Request::GoesOn { .. }) => "goes_on",
+        Work::Request(Request::Issue { .. }) => "issue",
+        Work::Request(Request::Schedules { .. }) => "schedules",
+        Work::Request(Request::Computers { .. }) => "computers",
+        Work::Request(Request::Extensions { .. }) => "extensions",
+        Work::Request(Request::Rules { .. }) => "rules",
         Work::Request(Request::CheckpointContext { .. }) => "checkpoint_context",
 
         Work::Request(Request::Conversation { .. }) => "conversation",
         Work::Request(Request::Chats { .. }) => "chats",
+        Work::Request(Request::SetAside { .. }) => "set_aside",
         Work::Request(Request::Search { .. }) => "search",
+        Work::Request(Request::ChatImport { .. }) => "chat_import",
         Work::Request(Request::SaveLineEdits { .. }) => "save_line_edits",
         Work::Request(Request::EnsureIndexes) => "ensure_indexes",
         Work::Request(Request::Merge { step, .. }) => step.name(),
         Work::Request(Request::Upkeep { step, .. }) => step.name(),
+        Work::Request(Request::PutInPlace { .. }) => "put_in_place",
         Work::Request(Request::LoadChat { .. }) => "load_chat",
         Work::Request(Request::ExportMarkdown { .. }) => "export_markdown",
         Work::Request(Request::ReadBlob { .. }) => "read_blob",
@@ -999,6 +1100,9 @@ pub(crate) fn op_name(op: &Op) -> &'static str {
         Op::InsertAgentSession(_) => "insert_agent_session",
         Op::SaveTerminalSession { .. } => "save_terminal_session",
         Op::SaveChatAccount { .. } => "save_chat_account",
+        Op::SaveGoOn { .. } => "save_go_on",
+        Op::SaveUntilGreen { .. } => "save_until_green",
+        Op::SaveChatStart { .. } => "save_chat_start",
         Op::UpdateAgentSession { .. } => "update_agent_session",
         Op::SaveNativeIdentity { .. } => "save_native_identity",
         Op::BeginTurn { .. } => "begin_turn",
@@ -1009,10 +1113,12 @@ pub(crate) fn op_name(op: &Op) -> &'static str {
         Op::SetTitle { .. } => "set_title",
         Op::RecordLineEdits { .. } => "record_line_edits",
         Op::TouchChat { .. } => "touch_chat",
+        Op::EndSnooze { .. } => "end_snooze",
         Op::QueuePut(_) => "queue_put",
         Op::QueueRemove { .. } => "queue_remove",
         Op::QueueHoldAll { .. } => "queue_hold_all",
         Op::QueueReleaseAll { .. } => "queue_release_all",
+        Op::Steering(_) => "steering",
         Op::ReadPage { .. } => "read_page",
         Op::Barrier(_) => "barrier",
     }
@@ -1475,15 +1581,20 @@ impl Writer {
         if !matches!(self.mode, Mode::Damaged) {
             tracing::error!(%error, "the database is damaged; later writes go to the dead-letter file");
             journal::entry("saving_damaged").write();
-            self.mode = Mode::Damaged;
-            self.shared.paused.store(false, Ordering::Release);
-            self.shared.status.send_replace(StorageStatus {
-                state: StorageState::Failed {
-                    message: DAMAGED.to_owned(),
-                },
-                unsaved_bytes: 0,
-            });
+            self.fail(DAMAGED);
         }
+    }
+
+    /// From now on writes go to the dead-letter file, and the status says why.
+    fn fail(&mut self, message: &str) {
+        self.mode = Mode::Damaged;
+        self.shared.paused.store(false, Ordering::Release);
+        self.shared.status.send_replace(StorageStatus {
+            state: StorageState::Failed {
+                message: message.to_owned(),
+            },
+            unsaved_bytes: 0,
+        });
     }
 
     /// Runs `writes` in one transaction.
@@ -1612,7 +1723,7 @@ impl Writer {
                 let result = if matches!(self.mode, Mode::Damaged) {
                     Err(StoreError::Damaged(DAMAGED.into()))
                 } else {
-                    self.write_tx(|conn| super::steering::execute(conn, now, command))
+                    self.write_tx(|conn| super::steering::execute(conn, now, &command))
                 };
                 let _ = reply.send(result);
             }
@@ -1745,6 +1856,20 @@ impl Writer {
                 let _ = reply
                     .send(self.read(|conn| super::search::execute(conn, &query, include_archived)));
             }
+            Request::ChatImport { command, reply } => {
+                let device = self.device_id.clone();
+                let now = now_millis();
+                let result = if matches!(self.mode, Mode::Damaged) {
+                    Err(StoreError::Damaged(DAMAGED.into()))
+                } else {
+                    self.write_tx(|conn| super::import::execute(conn, &device, now, &command))
+                };
+                if matches!(result, Ok(true)) {
+                    // Its turns wait to be merged, and then they are found.
+                    self.shared.merging.notify_one();
+                }
+                let _ = reply.send(result);
+            }
             Request::SaveLineEdits { counted, reply } => {
                 let now = now_millis();
                 let result = if matches!(self.mode, Mode::Damaged) {
@@ -1856,6 +1981,93 @@ impl Writer {
                 };
                 let _ = reply.send(result);
             }
+            Request::Checks { command, reply } => {
+                let now = now_millis();
+                let device = self.device_id.clone();
+                let result = if command.read_only() {
+                    self.read(|conn| super::checks::execute(conn, &device, now, command))
+                } else if matches!(self.mode, Mode::Damaged) {
+                    Err(StoreError::Damaged(DAMAGED.into()))
+                } else {
+                    self.write_tx(|conn| super::checks::execute(conn, &device, now, command))
+                };
+                let _ = reply.send(result);
+            }
+            Request::GoesOn { command, reply } => {
+                let result = if command.read_only() {
+                    self.read(|conn| super::goes_on::execute(conn, command))
+                } else if matches!(self.mode, Mode::Damaged) {
+                    Err(StoreError::Damaged(DAMAGED.into()))
+                } else {
+                    self.write_tx(|conn| super::goes_on::execute(conn, command))
+                };
+                let _ = reply.send(result);
+            }
+            Request::Issue { command, reply } => {
+                let now = now_millis();
+                let result = if matches!(self.mode, Mode::Damaged) {
+                    Err(StoreError::Damaged(DAMAGED.into()))
+                } else {
+                    self.write_tx(|conn| super::issues::execute(conn, command, now))
+                };
+                let _ = reply.send(result);
+            }
+            Request::Schedules { command, reply } => {
+                let result = if command.read_only() {
+                    self.read(|conn| super::schedules::read(conn, command))
+                } else if matches!(self.mode, Mode::Damaged) {
+                    Err(StoreError::Damaged(DAMAGED.into()))
+                } else {
+                    // Committed before it is announced, so an open page can re-read.
+                    self.write_tx(|conn| super::schedules::execute_tracked(conn, command))
+                        .map(|(reply, changed)| {
+                            if let Some(changed) = changed {
+                                let _ = self.shared.schedule_changes.send(changed);
+                            }
+                            reply
+                        })
+                };
+                let _ = reply.send(result);
+            }
+            Request::Computers { command, reply } => {
+                let result = if command.read_only() {
+                    self.read(|conn| super::computers::execute(conn, command))
+                } else if matches!(self.mode, Mode::Damaged) {
+                    Err(StoreError::Damaged(DAMAGED.into()))
+                } else {
+                    self.write_tx(|conn| super::computers::execute(conn, command))
+                };
+                let _ = reply.send(result);
+            }
+            Request::Extensions { command, reply } => {
+                let result = if command.read_only() {
+                    self.read(|conn| super::extensions::execute(conn, command))
+                } else if matches!(self.mode, Mode::Damaged) {
+                    Err(StoreError::Damaged(DAMAGED.into()))
+                } else {
+                    self.write_tx(|conn| super::extensions::execute(conn, command))
+                };
+                let _ = reply.send(result);
+            }
+            Request::SideSave { save, reply } => {
+                let device = self.device_id.clone();
+                let result = if matches!(self.mode, Mode::Damaged) {
+                    Err(StoreError::Damaged(DAMAGED.into()))
+                } else {
+                    self.write_tx(|conn| super::side_chat::save(conn, &device, now_millis(), *save))
+                };
+                let _ = reply.send(result);
+            }
+            Request::Rules { command, reply } => {
+                let device = self.device_id.clone();
+                let now = now_millis();
+                let result = if matches!(self.mode, Mode::Damaged) {
+                    Err(StoreError::Damaged(DAMAGED.into()))
+                } else {
+                    self.write_tx(|conn| super::rules::execute(conn, &device, now, command))
+                };
+                let _ = reply.send(result);
+            }
             Request::Coordinator { command, reply } => {
                 let now = now_millis();
                 let result = if command.read_only() {
@@ -1913,6 +2125,9 @@ impl Writer {
                 };
                 let _ = reply.send(result);
             }
+            Request::PutInPlace { smaller, reply } => {
+                let _ = reply.send(self.put_in_place(*smaller));
+            }
             Request::CreateChat { new, reply } => {
                 let created = if let Mode::Damaged = self.mode {
                     Err(StoreError::Damaged(DAMAGED.to_owned()))
@@ -1924,6 +2139,9 @@ impl Writer {
             Request::Chats { reply } => {
                 let device = self.device_id.clone();
                 let _ = reply.send(self.read(|conn| rows::chats(conn, &device)));
+            }
+            Request::SetAside { reply } => {
+                let _ = reply.send(self.read(super::snooze::all));
             }
             Request::LoadChat { chat_id, reply } => {
                 let _ = reply.send(self.load_chat(&chat_id));
@@ -1950,6 +2168,31 @@ impl Writer {
                 let _ = reply.send(acknowledged);
             }
         }
+    }
+
+    /// Exchanges the database's file for a smaller one with everything in it, or leaves it as it is.
+    fn put_in_place(&mut self, smaller: Smaller<Reader>) -> Result<(), NotShrunk> {
+        if !matches!(self.mode, Mode::Normal) {
+            return Err(NotShrunk::Busy("Ghost can't save just now.".into()));
+        }
+        let Some(_quiet) = self.shared.readers.quiet(smaller.conn(), QUIET_LIMIT) else {
+            return Err(NotShrunk::Busy(
+                "Ghost was still reading in the chats. Try again in a moment.".into(),
+            ));
+        };
+        let Some(store) = self.store.take() else {
+            return Err(NotShrunk::Closing);
+        };
+        let (store, outcome) = store.put_in_place(smaller);
+        #[cfg(test)]
+        if let Some(store) = &store {
+            queries::watch(store.conn());
+        }
+        self.store = store;
+        if self.store.is_none() {
+            self.fail(AWAY);
+        }
+        outcome
     }
 
     /// One write in its own transaction, for a call that answers.
@@ -2400,6 +2643,16 @@ fn apply(
             chat_id,
             record.as_ref(),
         )),
+        Op::SaveGoOn { chat_id, plan } => sql(super::goes_on::save(conn, chat_id, plan.as_ref())),
+        Op::SaveUntilGreen { chat_id, watch } => {
+            sql(super::until_green::save(conn, chat_id, watch.as_deref()))
+        }
+        Op::SaveChatStart { chat_id, record } => sql(super::chat_start::save(
+            conn,
+            device_id,
+            chat_id,
+            record.as_ref(),
+        )),
         Op::UpdateAgentSession { id, patch } => {
             sql(rows::update_agent_session(conn, device_id, id, patch))
         }
@@ -2443,6 +2696,7 @@ fn apply(
             sql(super::line_edits::record(conn, turn_id, edits, now))
         }
         Op::TouchChat { chat_id, at } => sql(rows::touch_chat(conn, chat_id, *at)),
+        Op::EndSnooze { chat_id, at } => sql(super::snooze::end(conn, device_id, chat_id, *at)),
         Op::QueuePut(row) => sql(rows::queue_put(conn, device_id, row)),
         Op::QueueRemove { id } => sql(rows::queue_remove(conn, id)),
         Op::QueueHoldAll { chat_id } => {
@@ -2451,6 +2705,7 @@ fn apply(
         Op::QueueReleaseAll { chat_id } => {
             sql(rows::queue_hold(conn, Some(chat_id), false).map(|_| ()))
         }
+        Op::Steering(command) => sql(super::steering::apply(conn, now, command).map(|_| ())),
         Op::ReadPage { .. } | Op::SaveNativeIdentity { .. } | Op::Barrier(_) => Ok(()),
     }
 }
@@ -2469,6 +2724,18 @@ enum DeadOp<'a> {
     SaveChatAccount {
         chat_id: &'a str,
         record: Option<&'a super::ChatAccountRecord>,
+    },
+    SaveGoOn {
+        chat_id: &'a str,
+        plan: Option<&'a super::goes_on::GoOn>,
+    },
+    SaveUntilGreen {
+        chat_id: &'a str,
+        watch: Option<&'a super::until_green::Watch>,
+    },
+    SaveChatStart {
+        chat_id: &'a str,
+        record: Option<&'a super::ChatStartRecord>,
     },
     UpdateAgentSession {
         id: &'a str,
@@ -2504,6 +2771,10 @@ enum DeadOp<'a> {
         chat_id: &'a str,
         at: i64,
     },
+    EndSnooze {
+        chat_id: &'a str,
+        at: i64,
+    },
     RecordLineEdits {
         turn_id: &'a str,
         edits: &'a [(i64, u64)],
@@ -2519,6 +2790,9 @@ enum DeadOp<'a> {
     },
     QueueReleaseAll {
         chat_id: &'a str,
+    },
+    Steering {
+        command: &'a super::steering::Command,
     },
     #[cfg(test)]
     TestPanic,
@@ -2547,6 +2821,18 @@ fn dead_letter<'a>(item: &'a Item, error: &'a str, at: i64) -> Option<DeadLetter
                 chat_id,
                 record: record.as_ref(),
             },
+            Op::SaveGoOn { chat_id, plan } => DeadOp::SaveGoOn {
+                chat_id,
+                plan: plan.as_ref(),
+            },
+            Op::SaveUntilGreen { chat_id, watch } => DeadOp::SaveUntilGreen {
+                chat_id,
+                watch: watch.as_deref(),
+            },
+            Op::SaveChatStart { chat_id, record } => DeadOp::SaveChatStart {
+                chat_id,
+                record: record.as_ref(),
+            },
             Op::UpdateAgentSession { id, patch } => DeadOp::UpdateAgentSession { id, patch },
             Op::BeginTurn { turn, rows } => DeadOp::BeginTurn { turn, rows },
             Op::AppendEvents { chat_id, rows } => DeadOp::AppendEvents { chat_id, rows },
@@ -2572,6 +2858,7 @@ fn dead_letter<'a>(item: &'a Item, error: &'a str, at: i64) -> Option<DeadLetter
                 source: *source,
             },
             Op::TouchChat { chat_id, at } => DeadOp::TouchChat { chat_id, at: *at },
+            Op::EndSnooze { chat_id, at } => DeadOp::EndSnooze { chat_id, at: *at },
             Op::RecordLineEdits { turn_id, edits, .. } => {
                 DeadOp::RecordLineEdits { turn_id, edits }
             }
@@ -2579,6 +2866,7 @@ fn dead_letter<'a>(item: &'a Item, error: &'a str, at: i64) -> Option<DeadLetter
             Op::QueueRemove { id } => DeadOp::QueueRemove { id },
             Op::QueueHoldAll { chat_id } => DeadOp::QueueHoldAll { chat_id },
             Op::QueueReleaseAll { chat_id } => DeadOp::QueueReleaseAll { chat_id },
+            Op::Steering(command) => DeadOp::Steering { command },
             Op::ReadPage { .. } | Op::SaveNativeIdentity { .. } | Op::Barrier(_) => return None,
         },
         Work::Request(_) => return None,
@@ -2726,6 +3014,7 @@ mod tests {
                 created_at: 1,
                 origin: ghost_protocol::PromptOrigin::Person,
                 sender: None,
+                speed: None,
             },
         )
         .expect("queue");

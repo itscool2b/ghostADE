@@ -32,6 +32,8 @@
 // schema names its arguments: `[["write", "notes.md", "# Notes"], ["ask", "<form>…</form>"]]`.
 // "write" is the file-writing tool, whatever it is called. What the request offers no tool for is
 // run in its shell, as an agent may offer it there: Oh My Pi's plan mode has `propose <plan>`.
+// A call whose one value is an object is made with that object as it is, also when no such tool is
+// offered: what an agent does with a tool it does not have is asked that way (pi-control.mjs).
 
 import { appendFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -103,6 +105,8 @@ function quoted(word) {
 
 /** A call of the script by the names of the request's own tools, or null when it has no such tool. */
 function callOf(tools, [name, ...values]) {
+  if (values.length === 1 && values[0] && typeof values[0] === "object")
+    return { name, args: values[0] };
   if (name === "write") {
     const tool = writeTool(tools);
     if (!tool) return null;

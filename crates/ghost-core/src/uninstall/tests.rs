@@ -113,6 +113,14 @@ fn data_folder(root: &Path) {
         "whats-new.json",
         "counted.json",
         "update-restart.json",
+        "agents/agents.json",
+        "agents/agents.lock",
+        "agents/variables.json",
+        "agents/registry.json",
+        "agents/marks/one.svg",
+        "agents/installed/one/1.0.0/node_modules/one/index.js",
+        "agents/leftover/one-0.9.0/index.js",
+        "agents/empty/.keep",
         "devices/android/avd/one.ini",
         "devices/ios/simulators.json",
         "game/chats.json",
@@ -363,6 +371,7 @@ fn a_data_folder_from_the_environment_loses_only_what_auracode_made_in_it() {
         "whats-new.json",
         "counted.json",
         "update-restart.json",
+        "agents",
         "devices",
         "game",
         "links",
@@ -392,7 +401,12 @@ fn a_folder_with_a_name_anybody_may_use_keeps_what_is_not_ghosts() {
     let m = machine();
     let folder = m.home.join("chosen");
     data_folder(&folder);
+    // What a write of Ghost's left behind when the computer went off.
+    write(&folder.join("agents/.agents.json.tmp-1a2b"), "{");
+    write(&folder.join("agents/variables.json.corrupt-1"), "{");
     let theirs = [
+        "agents/reviewer.md",
+        "agents/agents.json.bak",
         "devices/printer.txt",
         "game/level-1.map",
         "links/bookmarks.html",
@@ -412,6 +426,16 @@ fn a_folder_with_a_name_anybody_may_use_keeps_what_is_not_ghosts() {
         assert!(folder.join(file).exists(), "{file}");
     }
     for gone in [
+        "agents/.agents.json.tmp-1a2b",
+        "agents/agents.json",
+        "agents/agents.lock",
+        "agents/empty",
+        "agents/installed",
+        "agents/leftover",
+        "agents/marks",
+        "agents/registry.json",
+        "agents/variables.json",
+        "agents/variables.json.corrupt-1",
         "devices/android",
         "devices/ios",
         "game/chats.json",
@@ -427,22 +451,67 @@ fn a_folder_with_a_name_anybody_may_use_keeps_what_is_not_ghosts() {
     }
 }
 
+/// The installed app's folder, the one a copy had under an earlier name, and a chosen one.
 #[test]
-fn the_profiles_a_cleanup_removes_name_their_agent_accounts_for_their_tokens() {
+fn the_profiles_a_cleanup_removes_name_what_they_keep_in_secure_storage() {
     let m = machine();
-    let folder = m.home.join("chosen");
-    data_folder(&folder);
+    let chosen = m.home.join("chosen");
+    data_folder(&chosen);
+    let targets = Targets::machine(Os::Windows, &m.dirs, Some(chosen.clone()));
+    let [used, earlier] = [&targets.data_roots[0], &targets.data_roots[2]];
     write(
-        &folder.join("profiles/local/agent-accounts.json"),
+        &used.join("profiles/local/agent-accounts.json"),
         r#"{"version":1,"agents":{"claude":{"active":"b","accounts":[{"id":"a","name":"Work","added_at":1},{"id":"b","name":"Home","added_at":2}]}}}"#,
     );
     write(
-        &folder.join("profiles/second/agent-accounts.json"),
-        r#"{"version":1,"agents":{"claude":{"accounts":[{"id":"c","name":"Spare","added_at":3}]}}}"#,
+        &used.join("profiles/local/project-env.json"),
+        r#"{"version":1,"key":"d"}"#,
     );
-    write(&folder.join("profiles/broken/agent-accounts.json"), "{");
-    let plan = plan(&Targets::data_folder(folder.clone()), &GitTool::from_path());
-    assert_eq!(agent_account_ids(&plan), ["a", "b", "c"]);
+    // The key for Linear is in secure storage under a name of its own.
+    write(
+        &earlier.join("profiles/second/linear.json"),
+        r#"{"version":1,"key":"0123456789abcdef","workspace":"Acme","person":"Ana","address":"acme"}"#,
+    );
+    write(&used.join("profiles/broken/agent-accounts.json"), "{");
+    let spare = |id: &str| {
+        format!(
+            r#"{{"version":1,"agents":{{"claude":{{"accounts":[{{"id":"{id}","name":"Spare","added_at":3}}]}}}}}}"#
+        )
+    };
+    write(
+        &earlier.join("profiles/second/agent-accounts.json"),
+        &spare("c"),
+    );
+    write(
+        &chosen.join("profiles/local/agent-accounts.json"),
+        &spare("e"),
+    );
+    assert_eq!(
+        secret_ids(&targets.data_roots),
+        ["a", "b", "c", "e", "linear-0123456789abcdef", "project-env-key:d"]
+    );
+    assert_eq!(secret_ids(&Targets::data_folder(chosen).data_roots), ["e"]);
+}
+
+/// The variables of added agents are sealed for the whole computer, not for a profile.
+#[test]
+fn the_key_of_the_added_agents_variables_is_named_for_every_data_folder() {
+    let m = machine();
+    let chosen = m.home.join("chosen");
+    let targets = Targets::machine(Os::Windows, &m.dirs, Some(chosen.clone()));
+    assert!(agents_key_ids(&targets.data_roots).is_empty());
+    write(
+        &targets.data_roots[0].join("agents/variables.json"),
+        r#"{"version":1,"key":"here"}"#,
+    );
+    write(
+        &chosen.join("agents/variables.json"),
+        r#"{"version":1,"key":"there"}"#,
+    );
+    assert_eq!(
+        agents_key_ids(&targets.data_roots),
+        ["project-env-key:here", "project-env-key:there"]
+    );
 }
 
 #[tokio::test]
@@ -573,6 +642,194 @@ fn the_macos_layout_covers_webkit_caches_and_preferences() {
     let default = targets.data_roots[0].clone();
     let same = Targets::machine(Os::Macos, &m.dirs, Some(default));
     assert!(same.shared_roots.is_empty());
+}
+
+/// What the desktop writes on Linux when the start at sign-in is switched on, as the app's name
+/// was at the time.
+fn autostart_entry(name: &str, program: &str) -> String {
+    format!(
+        "[Desktop Entry]\nType=Application\nName={name}\nComment=Opens {name} in the background when you sign in\nExec=\"{program}\" --background\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
+    )
+}
+
+/// Switched on and never thought of again, a start at sign-in would open an app that is gone, or
+/// one that was meant to be as if it had never been installed.
+#[test]
+fn what_opens_ghost_at_sign_in_goes_with_its_data() {
+    let agent = "<plist><dict/></plist>";
+    let hidden = |text: String| format!("{text}Hidden=true\n");
+    for (os, folder, ours, theirs) in [
+        (
+            Os::Macos,
+            "home/Library/LaunchAgents",
+            vec![
+                ("dev.onghost.open-at-sign-in.plist", agent.to_owned()),
+                ("codes.o7.open-at-sign-in.plist", agent.to_owned()),
+            ],
+            vec![
+                (
+                    "dev.onghost.development.open-at-sign-in.plist",
+                    agent.to_owned(),
+                ),
+                ("com.example.helper.plist", agent.to_owned()),
+            ],
+        ),
+        (
+            Os::Other,
+            "roaming/autostart",
+            vec![
+                ("ghost.desktop", autostart_entry("Ghost", "/usr/bin/ghost")),
+                // Switched off in the desktop's own settings, from when the app was o7.
+                (
+                    "o7.desktop",
+                    hidden(autostart_entry("o7", "/home/a b/100%% o7.AppImage")),
+                ),
+            ],
+            vec![
+                (
+                    "ghost-development.desktop",
+                    autostart_entry("Ghost (development)", "/home/me/ghost"),
+                ),
+                (
+                    "keyring.desktop",
+                    "[Desktop Entry]\nExec=\"/usr/bin/keyring\" --background\n".to_owned(),
+                ),
+            ],
+        ),
+    ] {
+        let m = machine();
+        let folder = m._temp.path().join(folder);
+        for (name, text) in ours.iter().chain(&theirs) {
+            write(&folder.join(name), text);
+        }
+        let targets = Targets::machine(os, &m.dirs, None);
+        let git = GitTool::missing();
+        let plan = plan(&targets, &git);
+        assert_eq!(plan.items.len(), ours.len(), "{:?}", plan.items);
+        assert!(plan.items.iter().all(|item| item.kind == ItemKind::Start));
+        let report = execute(&plan, &WorktreeChoice::KeepUnsaved, &git, &FAST);
+        assert!(report.complete(), "{:?}", report.failed);
+        for (name, _) in &ours {
+            assert!(!folder.join(name).exists(), "{name}");
+        }
+        for (name, text) in &theirs {
+            let kept = std::fs::read_to_string(folder.join(name)).unwrap();
+            assert_eq!(kept, *text, "{name}");
+        }
+        assert!(super::plan(&targets, &git).is_empty());
+    }
+}
+
+/// Another program may be called ghost as well.
+#[test]
+fn another_programs_entry_under_ghosts_name_stays() {
+    let m = machine();
+    let file = m._temp.path().join("roaming/autostart/ghost.desktop");
+    for theirs in [
+        "[Desktop Entry]\nName=Ghost\nExec=/opt/blog/ghost --background\n",
+        "[Desktop Entry]\nName=Ghost\nExec=\"/opt/blog/ghost\"\nComment=--background\n",
+        "",
+    ] {
+        write(&file, theirs);
+        let targets = Targets::machine(Os::Other, &m.dirs, None);
+        assert!(targets.login_starts.contains(&file));
+        let plan = plan(&targets, &GitTool::missing());
+        assert!(plan.is_empty(), "{theirs:?}: {:?}", plan.items);
+    }
+}
+
+/// A copy with a data folder of its own cannot be opened at sign-in, and deleting its data leaves
+/// the installed app's start as it is.
+#[test]
+fn a_data_folder_of_its_own_leaves_the_start_at_sign_in() {
+    let targets = Targets::data_folder(PathBuf::from("/chosen"));
+    assert!(targets.login_starts.is_empty() && targets.owned_files.is_empty());
+}
+
+/// A file of this repository, by its path from the root.
+fn repository_file(path: &str) -> String {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    std::fs::read_to_string(root.join(path)).unwrap_or_else(|error| panic!("{path}: {error}"))
+}
+
+/// Every place on a computer that `Targets` takes, as a person would write it.
+fn places(os: Os) -> Vec<String> {
+    let folders = |local: &str, config: &str, cache: &str| PlatformDirs {
+        home: Some("~".into()),
+        local_data: Some(local.into()),
+        config: Some(config.into()),
+        cache: Some(cache.into()),
+        temp: None,
+    };
+    let dirs = match os {
+        Os::Windows => folders("%LOCALAPPDATA%", "%APPDATA%", "%LOCALAPPDATA%"),
+        Os::Macos => folders(
+            "~/Library/Application Support",
+            "~/Library/Application Support",
+            "~/Library/Caches",
+        ),
+        Os::Other => folders("~/.local/share", "~/.config", "~/.cache"),
+    };
+    let targets = Targets::machine(os, &dirs, None);
+    let mut places: Vec<String> = targets
+        .owned_dirs
+        .iter()
+        .chain(&targets.owned_files)
+        .chain(&targets.login_starts)
+        .map(|path| path.to_string_lossy().replace('\\', "/"))
+        .collect();
+    places.sort();
+    places
+}
+
+/// `brew uninstall --zap` promises the same as Ghost's own deletion, by a list of its own.
+#[test]
+fn homebrews_cask_takes_the_same_places() {
+    let cask = repository_file("Casks/ghost-ade.rb");
+    for (os, block) in [(Os::Macos, "on_macos"), (Os::Other, "on_linux")] {
+        let block = cask.split_once(&format!("  {block} do\n")).expect(block).1;
+        let block = block.split_once("\n  end\n").expect("its end").0;
+        let mut zapped: Vec<String> = block
+            .split_once("zap trash: [\n")
+            .expect("a zap")
+            .1
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix('"')?.strip_suffix("\","))
+            .map(str::to_owned)
+            .collect();
+        zapped.sort();
+        // A socket the app left in /tmp is gone after a restart.
+        let places: Vec<String> = places(os)
+            .into_iter()
+            .filter(|place| !place.starts_with("/tmp/"))
+            .collect();
+        assert_eq!(zapped, places, "{os:?}");
+    }
+}
+
+/// The page people read when the app is already gone. It says once that the earlier names' places
+/// go too, so only this name's have to be written out.
+#[test]
+fn the_page_about_uninstalling_names_every_place() {
+    let page = repository_file("docs/uninstall.md").replace('\\', "/");
+    for os in [Os::Windows, Os::Macos, Os::Other] {
+        let now: Vec<String> = places(os)
+            .into_iter()
+            .filter(|place| {
+                let name = place.rsplit('/').next().unwrap_or_default();
+                name.starts_with("dev.onghost.")
+                    || name.starts_with("dev_onghost_")
+                    || name.starts_with("ghost")
+            })
+            .collect();
+        assert!(!now.is_empty());
+        for place in now {
+            assert!(
+                page.contains(&format!("`{place}`")),
+                "docs/uninstall.md does not name {place}"
+            );
+        }
+    }
 }
 
 /// Makes `link` a link to the folder `to`.

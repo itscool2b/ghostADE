@@ -4,6 +4,7 @@ import type {
   AgentAccounts,
   AgentUsage,
   ConfigOption,
+  GoesOn,
   SessionStatus,
   UsageLimit,
 } from "../../bindings";
@@ -15,7 +16,9 @@ import {
   resetText,
   useAgentAccounts,
 } from "../../lib/agentAccounts";
+import { atTime, type LimitStanding, limitStanding } from "../../lib/chat/goesOn";
 import { errorMessage } from "../../lib/errors";
+import { useClock } from "../../lib/hooks";
 import { AddAccountDialog } from "../setup/AddAccountDialog";
 import { usageBinding } from "./AccountPicker";
 
@@ -23,6 +26,45 @@ import { usageBinding } from "./AccountPicker";
 export interface OtherAgent {
   readonly id: string;
   readonly name: string;
+}
+
+/** Going on here, on the same agent and account, once the limit is over. */
+export interface AfterLimit {
+  /** When it can, and whether it does by itself (`SessionInfo.goes_on`). */
+  readonly goesOn: GoesOn | null;
+  /** What the limit stopped waits in the queue, and whether it is held there. */
+  readonly queued: boolean;
+  readonly held: boolean;
+  /** "Go on at 5:32 PM" for this chat, or its Cancel. Rejects with the reason. */
+  readonly onPlan: (on: boolean) => Promise<void>;
+  /** Sends what is held now. */
+  readonly onNow: () => Promise<void>;
+  /** Starts the agent again after a start that failed. */
+  readonly onRetry: () => Promise<void>;
+}
+
+/**
+ * A limit that ends this soon is worth waiting for: a session's window is five hours long. For one
+ * that lasts for days another agent is the better answer, where one is ready.
+ */
+const SOON_MS = 6 * 60 * 60 * 1000;
+/** Ghost goes on two minutes after a reset: more than this, and another limit lasts longer. */
+const LATER_MS = 10 * 60 * 1000;
+
+/** One of the card's ways on. The filled one is chosen by its key. */
+interface Answer {
+  readonly key: string;
+  readonly testId: string;
+  readonly label: string;
+  /** Its words while it is on its way. */
+  readonly doing?: string;
+  /** What it does, with every button waiting for it, and its reason under them when it fails. */
+  readonly work?: () => Promise<unknown>;
+  /** What it opens. */
+  readonly press?: () => void;
+  readonly account?: string;
+  readonly full?: boolean;
+  readonly quiet?: boolean;
 }
 
 /**
@@ -76,8 +118,12 @@ export function otherModel(
  * (filled), another account, a new one, or another agent. Each picks up where the turn stopped:
  * the agent goes on in the same session and Ghost sends a short continuation, since the session
  * holds the request. While the agent starts again the card is one live line; a start that fails
- * brings the card back under the reason, with Retry on the account it was starting on. Waiting for
- * the reset needs nothing here: Send in the queue carries on then.
+ * brings the card back under the reason, with Retry on the account it was starting on.
+ *
+ * Or the chat stays where it is and goes on by itself once the limit is over: "Go on at 5:32 PM"
+ * asks for that in one press, whatever the setting says, and the card then says when, with Go on
+ * now and Cancel (`after`; docs/agent-accounts.md). An agent that never said when its limit ends
+ * is offered nothing Ghost could not keep.
  */
 export function UsageLimitCard({
   limit,
@@ -95,6 +141,7 @@ export function UsageLimitCard({
   otherAgent = null,
   onOtherAgent,
   startError = null,
+  after = null,
 }: {
   readonly limit: UsageLimit;
   readonly chatId: string;
@@ -119,13 +166,24 @@ export function UsageLimitCard({
   readonly onOtherAgent?: (agentId: string) => void;
   /** Why the last start failed, while the chat is Failed after one. */
   readonly startError?: string | null;
+  /** Absent for a refused token: waiting does not help there. */
+  readonly after?: AfterLimit | null;
 }) {
   const { accounts, usage, error: loadError, cache } = useAgentAccounts(agentId, api);
+  // A time that passes while the card is read turns its button into Go on now.
+  const now = useClock(after?.goesOn != null, 15_000);
   const [busy, setBusy] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const error = failure ?? startError ?? loadError;
-  const resets = /\breset/i.test(limit.message) ? null : resetText(limit.resets_at);
+  const standing: LimitStanding = after
+    ? limitStanding({ ...after, resetsAt: limit.resets_at, status }, now)
+    : { state: "nothing" };
+  // The agent's own words may say it, and so does the time the chat goes on.
+  const resets =
+    /\breset/i.test(limit.message) || ["planned", "over", "failed"].includes(standing.state)
+      ? null
+      : resetText(limit.resets_at);
   const addable = api !== undefined && accounts?.unavailable === null;
   // A continue whose start failed: Retry goes back to that account, so it is not offered twice.
   const retry = status === "failed" && pending !== null && !pending.waiting && api !== undefined;
@@ -177,33 +235,170 @@ export function UsageLimitCard({
     );
   }
 
+  if (standing.state === "going" && !retry) {
+    return (
+      <div
+        className="chat-block"
+        data-kind="usage-limit"
+        data-state="switching"
+        data-testid="usage-limit-card"
+      >
+        <p className="chat-limit-live" role="status" data-testid="usage-limit-going">
+          <span className="ui-pulse" aria-hidden="true" />
+          Going on where it stopped…
+        </p>
+      </div>
+    );
+  }
+
   const best = choices[0];
-  // One filled answer: Retry after a failed start, another model when only the chat's model ran
-  // out, else the roomiest account that has room, else another agent.
-  const primary: "retry" | "model" | "account" | "agent" | null = retry
-    ? "retry"
-    : modelOnly && alternative
-      ? "model"
-      : best && (best.used === null || best.used < 100)
-        ? "account"
-        : otherAgent && onOtherAgent
-          ? "agent"
+  const room = best !== undefined && (best.used === null || best.used < 100);
+  const agent = otherAgent && onOtherAgent ? otherAgent : null;
+  const soon = standing.state === "offered" && standing.at - now <= SOON_MS;
+  // One filled answer, the one that gets on soonest and changes least: Retry after a failed start,
+  // Go on now once the limit is over, another model when only the chat's model ran out, the
+  // roomiest account that has room, waiting where it is not for long, else another agent. A chat
+  // that goes on by itself asks for nothing, so nothing is filled.
+  const primary =
+    standing.state === "planned"
+      ? null
+      : retry
+        ? "retry"
+        : standing.state === "failed"
+          ? "again"
+          : standing.state === "over"
+            ? "now"
+            : modelOnly && alternative
+              ? "model"
+              : room
+                ? `account:${best.id ?? "main"}`
+                : soon || (standing.state === "offered" && !agent)
+                  ? "plan"
+                  : agent
+                    ? "agent"
+                    : null;
+
+  const picksUp = `${agentName} picks up where it stopped`;
+  const lead = (() => {
+    if (refused) return `Continue on another account and ${picksUp}.`;
+    if (standing.state === "planned") {
+      const when = standing.at > now ? atTime(standing.at, now) : "in a moment";
+      // Sooner than its own reset, by what the settings say: another account has room then.
+      const there = limit.resets_at !== null && standing.at < limit.resets_at;
+      const models = modelOnly && alternative ? " Other models on this account still work." : "";
+      return `Goes on ${when}${there ? " on another account" : ""} and picks up where it stopped.${models}`;
+    }
+    if (standing.state === "over") return `The limit is over. Go on, and ${picksUp}.`;
+    if (standing.state === "failed" && !retry)
+      return `${agentName} did not start. Once it does, it picks up where it stopped.`;
+    if (modelOnly)
+      return `Only ${limit.model}'s own allowance is used up. Other models on this account still work, and ${picksUp}.`;
+    if (standing.state === "offered")
+      return room
+        ? `Continue on another account now, or here once the limit resets: ${picksUp}.`
+        : `This chat can go on by itself once the limit resets: ${picksUp}.`;
+    if (choices.length > 0) return `Continue on another account and ${picksUp}.`;
+    // Nothing waits any more: what the limit stopped was removed.
+    const gone = after?.queued === false && (status === "ready" || status === "stopped");
+    if (agent)
+      return `Continue with ${agent.name}, or wait for the reset: ${gone ? "write again then" : "Send in the queue carries on then"}.`;
+    return gone
+      ? "Once it resets, write again to carry on."
+      : "Once it resets, Send in the queue carries on where it stopped.";
+  })();
+  const time = standing.state === "offered" || standing.state === "planned" ? standing.at : null;
+  // What the buttons do not say. Another of the account's limits can outlast the one the agent named.
+  const note =
+    standing.state === "unknown"
+      ? `${agentName} did not say when the limit ends, so this chat cannot go on by itself.`
+      : time !== null && limit.resets_at !== null && time - limit.resets_at > LATER_MS
+        ? "Another limit of this account lasts until then."
+        : choices.length > 0 && !room
+          ? "Every other account is at its limit too."
           : null;
-  const lead = refused
-    ? `Continue on another account and ${agentName} picks up where it stopped.`
-    : modelOnly
-      ? `Only ${limit.model}'s own allowance is used up. Other models on this account still work, and ${agentName} picks up where it stopped.`
-      : choices.length > 0
-        ? `Continue on another account and ${agentName} picks up where it stopped.`
-        : otherAgent && onOtherAgent
-          ? `Continue with ${otherAgent.name}, or wait for the reset: Send in the queue carries on then.`
-          : "Once it resets, Send in the queue carries on where it stopped.";
-  const filled = (yes: boolean) => (yes ? "g-button g-button-primary" : "g-button");
+
+  const answers: Answer[] = [];
+  if (retry && pendingName !== null)
+    answers.push({
+      key: "retry",
+      testId: "usage-limit-retry",
+      label: `Retry on ${pendingName}`,
+      doing: "Retrying…",
+      account: pending?.account_id ?? "main",
+      work: () => switchTo(pending?.account_id ?? null),
+    });
+  else if (after && standing.state === "failed")
+    answers.push({
+      key: "again",
+      testId: "usage-limit-again",
+      label: "Retry",
+      doing: "Retrying…",
+      work: after.onRetry,
+    });
+  if (after && (standing.state === "over" || standing.state === "planned"))
+    answers.push({
+      key: "now",
+      testId: "usage-limit-now",
+      label: "Go on now",
+      doing: "Going on…",
+      work: after.onNow,
+    });
+  if (after && standing.state === "planned")
+    answers.push({
+      // The key of the button that asked for it: the keyboard is still on it to take it back.
+      key: "plan",
+      testId: "usage-limit-cancel",
+      label: "Cancel",
+      work: () => after.onPlan(false),
+    });
+  if (alternative && onModel)
+    answers.push({
+      key: "model",
+      testId: "usage-limit-model",
+      label: `Continue on ${alternative.name}`,
+      doing: `Moving to ${alternative.name}…`,
+      work: () => onModel(alternative.optionId, alternative.value),
+    });
+  for (const choice of choices)
+    answers.push({
+      key: `account:${choice.id ?? "main"}`,
+      testId: "usage-limit-account",
+      label: `Continue on ${accountName(accounts, choice.id)}`,
+      doing: "Continuing…",
+      account: choice.id ?? "main",
+      full: choice.used !== null && choice.used >= 100,
+      work: () => switchTo(choice.id),
+    });
+  if (after && standing.state === "offered")
+    answers.push({
+      key: "plan",
+      testId: "usage-limit-wait",
+      label: `Go on ${atTime(standing.at, now)}`,
+      work: () => after.onPlan(true),
+    });
+  if (agent && onOtherAgent)
+    answers.push({
+      key: "agent",
+      testId: "usage-limit-agent",
+      label: `Continue with ${agent.name}`,
+      press: () => onOtherAgent(agent.id),
+    });
+  if (addable && standing.state !== "planned")
+    answers.push({
+      key: "add",
+      testId: "usage-limit-add",
+      label: "Add account…",
+      quiet: true,
+      press: () => setAdding(true),
+    });
+  // The one that acts comes first, and the others keep their order.
+  answers.sort((a, b) => Number(b.key === primary) - Number(a.key === primary));
   return (
     <div
       className="chat-block"
       data-kind={refused ? "account-refused" : "usage-limit"}
       data-model-only={modelOnly ? "" : undefined}
+      data-goes-on={after ? standing.state : undefined}
       data-testid={refused ? "account-refused-card" : "usage-limit-card"}
     >
       <div className="chat-block-head">
@@ -211,84 +406,41 @@ export function UsageLimitCard({
           {limit.message}
         </span>
       </div>
-      <p className="chat-limit-text">
+      {/* Heard as it changes: a press that asks for a time is answered here. */}
+      <p className="chat-limit-text" aria-live="polite">
         {resets ? `${resets} ` : ""}
         {lead}
       </p>
-      {retry || alternative || choices.length > 0 || addable || (otherAgent && onOtherAgent) ? (
+      {answers.length > 0 ? (
         <div className="ui-row chat-limit-actions">
-          {retry && pendingName !== null ? (
+          {answers.map((answer) => (
             <button
+              key={answer.key}
               type="button"
-              className={filled(primary === "retry")}
-              data-testid="usage-limit-retry"
-              data-account={pending?.account_id ?? "main"}
-              disabled={busy !== null}
-              onClick={() => void run("retry", () => switchTo(pending?.account_id ?? null))}
-            >
-              {busy === "retry" ? "Retrying…" : `Retry on ${pendingName}`}
-            </button>
-          ) : null}
-          {alternative && onModel ? (
-            <button
-              type="button"
-              className={filled(primary === "model")}
-              data-testid="usage-limit-model"
-              disabled={busy !== null}
-              onClick={() =>
-                void run("model", () => onModel(alternative.optionId, alternative.value))
+              className={
+                answer.key === primary
+                  ? "g-button g-button-primary"
+                  : answer.quiet
+                    ? "g-button g-button-ghost"
+                    : "g-button"
               }
-            >
-              {busy === "model"
-                ? `Moving to ${alternative.name}…`
-                : `Continue on ${alternative.name}`}
-            </button>
-          ) : null}
-          {choices.map((choice, index) => {
-            const key = `account:${choice.id ?? "main"}`;
-            return (
-              <button
-                key={key}
-                type="button"
-                className={filled(primary === "account" && index === 0)}
-                data-testid="usage-limit-account"
-                data-account={choice.id ?? "main"}
-                data-full={choice.used !== null && choice.used >= 100 ? "" : undefined}
-                disabled={busy !== null}
-                onClick={() => void run(key, () => switchTo(choice.id))}
-              >
-                {busy === key ? "Continuing…" : `Continue on ${accountName(accounts, choice.id)}`}
-              </button>
-            );
-          })}
-          {otherAgent && onOtherAgent ? (
-            <button
-              type="button"
-              className={filled(primary === "agent")}
-              data-testid="usage-limit-agent"
+              data-testid={answer.testId}
+              data-account={answer.account}
+              data-full={answer.full ? "" : undefined}
               disabled={busy !== null}
-              onClick={() => onOtherAgent(otherAgent.id)}
+              onClick={(event) => {
+                // A double click's second press lands on what took the button's place.
+                if (event.detail > 1) return;
+                if (answer.work) void run(answer.key, answer.work);
+                else answer.press?.();
+              }}
             >
-              Continue with {otherAgent.name}
+              {busy === answer.key ? (answer.doing ?? answer.label) : answer.label}
             </button>
-          ) : null}
-          {addable ? (
-            <button
-              type="button"
-              className="g-button g-button-ghost"
-              data-testid="usage-limit-add"
-              disabled={busy !== null}
-              onClick={() => setAdding(true)}
-            >
-              Add account…
-            </button>
-          ) : null}
+          ))}
         </div>
       ) : null}
-      {choices.length > 0 &&
-      choices.every((choice) => choice.used !== null && choice.used >= 100) ? (
-        <p className="chat-limit-note">Every other account is at its limit too.</p>
-      ) : null}
+      {note ? <p className="chat-limit-note">{note}</p> : null}
       {accounts?.unavailable ? <span className="ui-muted">{accounts.unavailable}</span> : null}
       {error ? (
         <span role="alert" className="ui-error" data-testid="usage-limit-error">

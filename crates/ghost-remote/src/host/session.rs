@@ -154,17 +154,19 @@ fn hello(
     let Some(client_nonce) = crypto::decode::<NONCE_BYTES>(&hello.nonce) else {
         return Received::Refuse(None);
     };
-    // The key, the workspace it is good for and what the device is, read together.
-    let (key, scope, app) = {
+    // The key, the workspace it is good for, what the device is and whether its browser is told
+    // things, read together.
+    let (key, scope, app, told) = {
         let mut registry = lock(&shared.registry);
-        let (key, app) = match hello.kind {
-            CredentialKind::Pair => (registry.pairing_key(&hello.id, now()), false),
+        let (key, app, told) = match hello.kind {
+            CredentialKind::Pair => (registry.pairing_key(&hello.id, now()), false, false),
             CredentialKind::Device => (
                 registry.device_key(&hello.id),
                 registry.device_kind(&hello.id) == Some(DeviceKind::Ios),
+                registry.device_web_push(&hello.id),
             ),
         };
-        (key, registry.scope().to_owned(), app)
+        (key, registry.scope().to_owned(), app, told)
     };
     let Some(key) = key else {
         let elsewhere = hello.kind == CredentialKind::Device
@@ -194,6 +196,8 @@ fn hello(
         wire::FEATURES
     };
     let look = backend.look();
+    // A browser is offered notifications while the relay sends them, with the key it signs with.
+    let web_push = (!native).then(|| super::notify::web_key(shared)).flatten();
     let Ok(ready) = seal(
         &mut channel,
         &Event::Ready {
@@ -204,6 +208,9 @@ fn hello(
             // The app keeps the site it pairs through, and follows it when it moves.
             site: native.then_some(shared.config.site.as_str()),
             notifications: native.then(|| super::notify::relays(shared)),
+            web_push: web_push
+                .as_deref()
+                .map(|key| wire::WebPushOffer { key, on: told }),
         },
     ) else {
         return Received::Refuse(None);
@@ -785,7 +792,9 @@ async fn perform(
             "paired",
             "This browser is already paired.",
         )),
-        Op::Overview => done(Data::Overview(Box::new(backend.overview().await?))),
+        Op::Overview => done(Data::Overview(Box::new(crate::loose::seen(
+            backend.overview().await?,
+        )))),
         Op::Open { chat_id } => {
             let (sender, to, following) = (out.clone(), cid.to_owned(), chat_id.clone());
             let frames: Frames = Arc::new(move |batch| {
@@ -1097,6 +1106,16 @@ async fn perform(
         Op::PushUnregister => done(app::push_unregister(shared, context)?),
         Op::PushTest => done(app::push_test(shared, context)?),
         Op::Activity { token, env } => done(app::activity(shared, context, &token, &env)?),
+        // The page's own, which only a browser is offered.
+        Op::WebPushRegister { to, prefs } => {
+            done(app::web_push_register(shared, context, to, prefs)?)
+        }
+        Op::WebPushUnregister => done(app::push_unregister(shared, context)?),
+        Op::WebPushTest => done(app::push_test(shared, context)?),
+        Op::Looking { chat_id, ask } => {
+            super::notify::looking(shared, &context.device, &chat_id, ask);
+            done(Data::None {})
+        }
         Op::AnswerBotAsk { ask, approve } => {
             done(super::card::answer(shared, context, &ask, approve)?)
         }

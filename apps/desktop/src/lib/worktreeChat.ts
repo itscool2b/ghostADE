@@ -1,5 +1,6 @@
 import {
   commands,
+  type StartChoices,
   type WorktreeChatInput,
   type WorktreeChatPreview,
   type WorktreeChatResult,
@@ -14,7 +15,8 @@ import { worktreeSetupApi } from "./worktreeSetup";
  */
 export interface WorktreeChatApi {
   preview(input: WorktreeChatInput): Promise<WorktreeChatPreview>;
-  apply(token: string): Promise<WorktreeChatResult>;
+  /** `start` is what was chosen for the chat before it was made. */
+  apply(token: string, start?: StartChoices | null): Promise<WorktreeChatResult>;
   /** Starts the chat's agent once a pending setup command has had its turn. */
   start(chatId: string): Promise<void>;
   /** The owned terminal that runs the reviewed setup command, started only by its Start button. */
@@ -23,7 +25,7 @@ export interface WorktreeChatApi {
 
 export const worktreeChatApi: WorktreeChatApi = {
   preview: (input) => settle(commands.worktreeChatPreview(input)),
-  apply: (token) => settle(commands.worktreeChatApply(token)),
+  apply: (token, start = null) => settle(commands.worktreeChatApply(token, start)),
   start: async (chatId) => {
     await settle(commands.chatStart(chatId, false));
   },

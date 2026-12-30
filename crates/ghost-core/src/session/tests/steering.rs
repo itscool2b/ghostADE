@@ -282,6 +282,165 @@ async fn turn_compaction_waits_for_the_final_late_steering_event() {
     rig.manager.shutdown_all(Duration::from_secs(5)).await;
 }
 
+fn crashed() -> DriverExit {
+    DriverExit::Crashed {
+        exit: None,
+        stderr_tail: String::new(),
+    }
+}
+
+/// An agent that never answers a message and dies on command, the answer still open.
+struct SilentAgent {
+    prompts: mpsc::UnboundedSender<String>,
+    dies: Arc<tokio::sync::Notify>,
+}
+impl AgentDriver for SilentAgent {
+    fn run(self: Box<Self>, mut ctx: DriverContext) -> BoxFuture<'static, DriverExit> {
+        async move {
+            let Step::Emit(DriverEvent::Ready(mut ready)) = ready_step("silent") else {
+                unreachable!()
+            };
+            ready.capabilities.steer = true;
+            let event = DriverEvent::Ready(ready);
+            ctx.events
+                .reserve(event.approx_bytes())
+                .await
+                .unwrap()
+                .send(event);
+            let mut unanswered = Vec::new();
+            loop {
+                let command = tokio::select! {
+                    command = ctx.commands.recv() => command,
+                    () = self.dies.notified() => return crashed(),
+                };
+                match command {
+                    Some(DriverCommand::Prompt { turn, .. }) => {
+                        let _ = self.prompts.send(turn.turn_id);
+                    }
+                    Some(DriverCommand::Steer { reply, .. }) => {
+                        unanswered.push(reply);
+                        self.dies.notify_one();
+                    }
+                    Some(DriverCommand::Shutdown { .. }) | None => return DriverExit::Closed,
+                    Some(_) => {}
+                }
+            }
+        }
+        .boxed()
+    }
+}
+
+/// The agent dies before it answered for a message from the message box: its sender still has the
+/// words and hears that nobody knows, and Ghost queues nothing they did not ask for.
+#[tokio::test]
+async fn a_message_never_answered_stays_with_its_sender() {
+    let (prompts, mut received) = mpsc::unbounded_channel();
+    let factory = Arc::new(OneDriver(Mutex::new(Some(Box::new(SilentAgent {
+        prompts,
+        dies: Arc::new(tokio::sync::Notify::new()),
+    })))));
+    let rig = rig_with(factory, WriterConfig::STANDARD, Knobs::STANDARD);
+    let chat = rig.manager.create_chat("mock", &rig.folder).await.unwrap();
+    status(&rig, &chat.id, SessionStatus::Ready).await;
+    rig.manager.send(&chat.id, "Original".into()).await.unwrap();
+    let turn = received.recv().await.unwrap();
+    let ack = rig
+        .manager
+        .composer_steer(&chat.id, turn, input("Anybody there?"))
+        .await
+        .unwrap();
+    assert_eq!(ack.state, SteeringState::Unconfirmed);
+    assert!(ack.detail.is_some_and(|why| !why.is_empty()));
+    status(&rig, &chat.id, SessionStatus::Stopped).await;
+    let attach = rig
+        .manager
+        .attach(&chat.id, Arc::new(Sink::default()))
+        .await
+        .unwrap();
+    assert!(attach.snapshot.queue.is_empty());
+    rig.manager.shutdown_all(Duration::from_secs(5)).await;
+}
+
+/// The agent dies while a message for it is still being stored. It was never sent, its sender
+/// hears so, and the store learns it as soon as it knows the message.
+#[tokio::test]
+async fn a_message_the_agent_never_got_is_not_left_pending() {
+    let (driver, handle) = driver(true);
+    let rig = rig(vec![driver], WriterConfig::STANDARD, Knobs::STANDARD);
+    let (chat, turn) = open(&rig, &handle).await;
+    assert!(rig.store.barrier().await);
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    rig.store.with_store(move |_| {
+        let _ = held.recv_timeout(Duration::from_secs(30));
+    });
+    let (reply, answer) = oneshot::channel();
+    let sent = rig.manager.actor(&chat).send(ChatMsg::Steer {
+        expected_turn_id: turn,
+        text: "Too late".into(),
+        parts: vec![PromptPart::Text {
+            text: "Too late".into(),
+        }],
+        reply,
+    });
+    assert!(sent.is_ok());
+    handle.exit(crashed());
+    let ack = answer.await.unwrap().unwrap();
+    assert_eq!(ack.state, SteeringState::Rejected);
+    assert_eq!(
+        ack.detail.as_deref(),
+        Some("The agent stopped before this message was sent.")
+    );
+    drop(release);
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    loop {
+        let id = ack.message_id.clone();
+        let (found, state) = oneshot::channel();
+        rig.store.with_store(move |store| {
+            let state = store.conn().query_row(
+                "SELECT state FROM steering_inputs WHERE message_id=?1",
+                [id],
+                |row| row.get::<_, String>(0),
+            );
+            let _ = found.send(state.ok());
+        });
+        if state.await.unwrap().as_deref() == Some("rejected") {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "it stayed pending");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(
+        !handle
+            .commands()
+            .iter()
+            .any(|command| matches!(command, LoggedCommand::Steer { .. }))
+    );
+    rig.manager.shutdown_all(Duration::from_secs(5)).await;
+}
+
+/// A worker that has the coordinator's message and reads it at its next step: delivered, and
+/// nothing of it is interrupted.
+#[tokio::test]
+async fn coordinator_hears_that_the_worker_has_its_message() {
+    use actor::WorkerMode;
+    let (driver, handle) = driver(true);
+    handle.set_steer_reply(SteerResult::Waiting);
+    let rig = rig(vec![driver], WriterConfig::STANDARD, Knobs::STANDARD);
+    let (chat, _) = open(&rig, &handle).await;
+    for mode in [WorkerMode::Auto, WorkerMode::Steer] {
+        let heard = rig
+            .manager
+            .deliver_worker_message(&chat, "Revise the tests".into(), mode)
+            .await;
+        assert_eq!(heard, Ok("Delivered to the running turn."));
+    }
+    let commands = handle.commands();
+    let count = |which: fn(&LoggedCommand) -> bool| commands.iter().filter(|c| which(c)).count();
+    assert_eq!(count(|c| matches!(c, LoggedCommand::Steer { .. })), 2);
+    assert_eq!(count(|c| matches!(c, LoggedCommand::Interrupt)), 0);
+    rig.manager.shutdown_all(Duration::from_secs(5)).await;
+}
+
 #[tokio::test]
 async fn coordinator_steers_once_and_never_retries_uncertain_delivery() {
     use actor::WorkerMode;

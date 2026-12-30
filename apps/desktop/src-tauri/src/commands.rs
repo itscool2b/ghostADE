@@ -16,9 +16,10 @@ use std::time::Duration;
 
 use ghost_core::session::SessionError;
 use ghost_protocol::session::{
-    AgentEntry, BlobText, ChatAttach, ChatStatusUpdate, ChatSummary, ConfigChoice, ConfigValue,
-    EnvStatus, HistoryPage, PromptAck, QueuedPrompt, SessionLists, StorageStatus,
+    AgentEntry, BlobText, ChatAttach, ChatStatusUpdate, ChatSummary, ConfigChoice, ConfigOption,
+    ConfigValue, EnvStatus, HistoryPage, PromptAck, QueuedPrompt, SessionLists, StorageStatus,
 };
+use ghost_protocol::start::{NewChatLists, StartChoices};
 use ghost_protocol::{Autonomy, EventBatch, UiAnswer};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State, Webview};
@@ -298,18 +299,39 @@ pub async fn chats_list(state: State<'_, AppState>) -> Result<Vec<ChatSummary>, 
     Ok(chats)
 }
 
-/// Creates a chat with `agent_id` in `folder` (an absolute path) and starts its agent. Creating a
-/// chat whose agent `needs_download` is the consent to download its adapter.
+/// Creates a chat with `agent_id` in `folder` (an absolute path) and starts its agent with what was
+/// chosen for it (`start`). Creating a chat whose agent `needs_download` is the consent to download
+/// its adapter.
 #[tauri::command]
 #[specta::specta]
 pub async fn chat_create(
     state: State<'_, AppState>,
     agent_id: String,
     folder: String,
+    start: Option<StartChoices>,
 ) -> Result<ChatSummary, AppError> {
     Ok(state
         .sessions()?
-        .create_chat(&agent_id, Path::new(&folder))
+        .create_chat_with(&agent_id, Path::new(&folder), start.unwrap_or_default())
+        .await?)
+}
+
+/// What a new chat of `agent_id` in a project's folder would show and start with, once `choices` are
+/// made for it: New chat's controls, before there is a chat. `wait`: first ask an agent that can say
+/// what it offers without a conversation, when that is not known here yet.
+#[tauri::command]
+#[specta::specta]
+pub async fn new_chat_lists(
+    state: State<'_, AppState>,
+    agent_id: String,
+    folder_id: Option<String>,
+    choices: StartChoices,
+    wait: bool,
+    loose: bool,
+) -> Result<NewChatLists, AppError> {
+    Ok(state
+        .sessions()?
+        .new_chat_lists(&agent_id, folder_id.as_deref(), &choices, wait, loose)
         .await?)
 }
 
@@ -498,6 +520,20 @@ pub async fn agent_thinking_levels(
     let manager = state.sessions()?;
     manager.ensure_models(&agent_id).await;
     Ok(manager.reported_thinking(&agent_id, model.as_deref()))
+}
+
+/// The speeds `model` of `agent_id` has (`None`: the model the agent starts on), for Settings'
+/// default speed. Nothing when unknown or when the model has only one.
+#[tauri::command]
+#[specta::specta]
+pub async fn agent_speeds(
+    state: State<'_, AppState>,
+    agent_id: String,
+    model: Option<String>,
+) -> Result<Option<ConfigOption>, AppError> {
+    let manager = state.sessions()?;
+    manager.ensure_models(&agent_id).await;
+    Ok(manager.reported_speed(&agent_id, model.as_deref()))
 }
 
 /// The words of a queued prompt as typed, for editing it in place.

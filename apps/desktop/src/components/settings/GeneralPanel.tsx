@@ -21,19 +21,31 @@ import { Modal } from "../chat/Modal";
 import { Select } from "../Select";
 import { useWhole } from "../whole";
 import { AppearanceModes } from "./AppearanceModes";
+import { LoosePlaceRow } from "./LoosePlace";
 import type { Preferences } from "./preferences";
 import { Card, Notice, Row, Section, Switch } from "./SettingsRow";
 
-/** One line under Autonomy for the level chosen. */
-export function autonomyDetail(autonomy: Autonomy): string {
-  switch (autonomy) {
-    case "full_auto":
-      return "Agents work without asking, within their own rules.";
-    case "auto_edit":
-      return "Each agent applies it within its own rules and asks for the rest.";
-    case "ask":
-      return "Agents check with you before they act.";
-  }
+/** Whether the person has added an agent Ghost does not know itself (docs/more-agents.md). */
+const addsAgents = (agents: readonly AgentEntry[] | null) =>
+  agents?.some((agent) => agent.added != null) ?? false;
+
+const LEVEL_DETAIL: Readonly<Record<Autonomy, string>> = {
+  full_auto: "Agents work without asking, within their own rules.",
+  auto_edit: "Each agent applies it within its own rules and asks for the rest.",
+  ask: "Agents check with you before they act.",
+};
+
+/**
+ * One line under Autonomy for the level chosen. Until one is, a chat without a folder starts on
+ * another (startingAccess in lib/looseChats.ts), which the line says.
+ */
+export function autonomyDetail(autonomy: Autonomy, chosen = true, added = false): string {
+  const detail = chosen
+    ? LEVEL_DETAIL[autonomy]
+    : `${LEVEL_DETAIL[autonomy]} Chats without a folder start on ${autonomyLabel(
+        "auto_edit",
+      )} until you choose a level here.`;
+  return added && autonomy !== "ask" ? detail+" An agent you added starts at Ask." : detail;
 }
 
 /**
@@ -239,7 +251,10 @@ export function GeneralPage({
               ) : null}
             </Row>
           ) : null}
-          <Row title="Autonomy" detail={autonomyDetail(general.default_autonomy)}>
+          <Row
+            title="Autonomy"
+            detail={autonomyDetail(general.default_autonomy, general.default_autonomy_chosen, addsAgents(agents))}
+          >
             <fieldset className="g-segmented settings-control" disabled={disabled}>
               <legend className="sr-only">Autonomy</legend>
               {[...AUTONOMIES].reverse().map((value) => (
@@ -250,6 +265,11 @@ export function GeneralPage({
                     value={value}
                     checked={general.default_autonomy === value}
                     onChange={() => prefs.change({ type: "default_autonomy", value })}
+                    // The level that stands unchosen can be chosen as well, and says no change.
+                    onClick={() => {
+                      if (!general.default_autonomy_chosen && general.default_autonomy === value)
+                        prefs.change({ type: "default_autonomy", value });
+                    }}
                   />
                   {autonomyLabel(value)}
                 </label>
@@ -434,16 +454,19 @@ export function AppearancePage({ prefs }: { readonly prefs: Preferences }) {
 }
 
 /**
- * Settings' Chats page: where a new chat and a chat's files open, then what each turn keeps (its
- * steps on the face, a checkpoint before each message).
+ * Settings' Chats page: where a new chat and a chat's files open and where a chat without a folder
+ * keeps its own, then what each turn keeps (its steps on the face, a checkpoint before each message).
  */
 export function ChatsPage({
   prefs,
   editors,
+  pickFolder,
 }: {
   readonly prefs: Preferences;
   /** The installed editors; without it the page has no editor row. */
   readonly editors?: () => Promise<DetectedEditors>;
+  /** The computer's folder picker, for where chats without a folder keep their files. */
+  readonly pickFolder?: () => Promise<string | null>;
 }) {
   const general = prefs.shown?.general ?? DEFAULT_GENERAL;
   const disabled = !prefs.saved;
@@ -535,6 +558,7 @@ export function ChatsPage({
               ) : null}
             </Row>
           ) : null}
+          <LoosePlaceRow prefs={prefs} pickFolder={pickFolder} />
         </Card>
       </Section>
       <Section

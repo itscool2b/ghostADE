@@ -150,8 +150,11 @@ impl SessionManager {
                     .iter()
                     .map(|(chat, _)| chat.clone())
                     .collect();
-                // The removed chats' commands in the agent terminal end first: they hold the
-                // folders this removal changes.
+                // The removed chats' checks and commands in the agent terminal end first: they hold
+                // the folders this removal changes.
+                for chat in &removed {
+                    manager.stop_chat_checks(chat).await;
+                }
                 if let Some(terminals) = manager.shared().agent_terminals() {
                     for chat in &removed {
                         terminals.stop_chat(chat).await;

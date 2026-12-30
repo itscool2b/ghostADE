@@ -1,8 +1,8 @@
-import type { HoldCause, QueueWait } from "../../bindings";
+import type { Capabilities, HoldCause, QueueWait } from "../../bindings";
 
 /** The one thing a person can do about a wait, when there is one. */
 export type QueueAction =
-  /** Moves the next message ahead now: interrupts the running turn, or stops waiting for idle. */
+  /** Sends the next message now, in the way `QueueWaitView.sends` says. */
   | "send_now"
   /**
    * The held message everything waits behind: Send it now, or Discard (and Send all when more
@@ -15,6 +15,36 @@ export type QueueAction =
   | "recreate"
   | "setup";
 
+/** What sending a waiting message at once does to the turn that runs (`send_now` in the core). */
+export type SendWay =
+  /** No turn is in its way, or none that may be stopped for it: it goes next, and nothing stops. */
+  | "next"
+  /** The agent reads it in the turn that runs, and nothing stops. */
+  | "into_turn"
+  /** The turn is stopped for it, and with it what the agent runs in the background. */
+  | "stops_turn";
+
+export function sendWay(turn: {
+  /** A turn runs, and nobody is stopping it. */
+  readonly running: boolean;
+  /** The agent waits for the person's answer. */
+  readonly asks: boolean;
+  /** What the agent can do; `null` until its lists arrive. */
+  readonly capabilities: Pick<Capabilities, "steer" | "interrupt"> | null | undefined;
+}): SendWay {
+  if (!turn.running) return "next";
+  if (turn.capabilities?.steer) return "into_turn";
+  if (turn.asks || turn.capabilities?.interrupt === false) return "next";
+  // Not known yet is said as the worse of the two: a button never stops more than it says.
+  return "stops_turn";
+}
+
+/** The words of a button that sends a message at once: `words`, unless that stops the turn. */
+export function sendWords(way: SendWay, words: string): string {
+  return way === "stops_turn" ? "Stop and send" : words;
+}
+
+/** Flat, so that `steady` sees that it says the same as before while the agent works on. */
 export interface QueueWaitView {
   readonly reason: QueueWait["reason"];
   /** Why the next message waits, in plain words. */
@@ -22,13 +52,21 @@ export interface QueueWaitView {
   /** More about it, for the head's tooltip. */
   readonly detail: string | null;
   readonly action: QueueAction | null;
+  /** The next message may have been read already: sent once more, it could be read twice. */
+  readonly again: boolean;
+  /** What sending a waiting message at once does to the turn that runs. */
+  readonly sends: SendWay;
+  /** The same in words, for the tooltip of a button that does it. */
+  readonly sendTip: string | null;
+  /** The same in the line beside the button. */
+  readonly sendLine: string | null;
   /** A failure the person has to clear (drawn red), rather than a wait that passes. */
   readonly failed: boolean;
 }
 
 export interface QueueWaitContext {
-  /** The agent can interrupt a running turn (its capabilities say so, or are not known yet). */
-  readonly canInterrupt: boolean;
+  /** What sending a waiting message at once does (`sendWay`). */
+  readonly sends: SendWay;
   /** The missing folder is this chat's own worktree, which Recreate folder can bring back. */
   readonly canRecreate: boolean;
 }
@@ -49,6 +87,29 @@ function heldText(after: HoldCause, agent: string): string {
       return `Held at ${agent}'s usage limit`;
     case "bot":
       return "Held by a bot";
+    case "unconfirmed":
+      return `Held because ${agent} may have read it already`;
+  }
+}
+
+/** What sending at once does, and above all whether it stops anything: the tooltip, then the line. */
+type SendDoes = readonly [tip: string | null, line: string | null];
+const NOTHING_TO_SAY: SendDoes = [null, null];
+
+function sendDoes(way: SendWay, agent: string): SendDoes {
+  switch (way) {
+    case "next":
+      return NOTHING_TO_SAY;
+    case "into_turn":
+      return [
+        "Goes into the running turn. Nothing stops.",
+        "Sent now, it goes into the running turn. Nothing stops.",
+      ];
+    case "stops_turn":
+      return [
+        `Stops the turn and what ${agent} runs in the background, then sends this message`,
+        `Stop and send ends the turn and what ${agent} runs in the background.`,
+      ];
   }
 }
 
@@ -62,12 +123,24 @@ export function queueWaitView(
   context: QueueWaitContext,
 ): QueueWaitView | null {
   if (!wait) return null;
+  const { sends } = context;
   const view = (
     text: string,
     action: QueueAction | null = null,
     detail: string | null = null,
     failed = false,
-  ): QueueWaitView => ({ reason: wait.reason, text, detail, action, failed });
+    [sendTip, sendLine]: SendDoes = NOTHING_TO_SAY,
+  ): QueueWaitView => ({
+    reason: wait.reason,
+    text,
+    detail,
+    action,
+    again: wait.reason === "held" && wait.after === "unconfirmed",
+    sends,
+    sendTip,
+    sendLine,
+    failed,
+  });
   switch (wait.reason) {
     case "setup": {
       const failed = wait.state === "failed" || wait.state === "interrupted";
@@ -91,16 +164,18 @@ export function queueWaitView(
     case "working":
       return view(
         `${agent} is still working`,
-        context.canInterrupt ? "send_now" : null,
-        context.canInterrupt
-          ? "Send now stops the current turn and sends the next message."
-          : "Your message goes when this turn ends.",
+        sends === "next" ? null : "send_now",
+        "The next message goes when this turn ends.",
+        false,
+        sendDoes(sends, agent),
       );
     case "finishing_turn":
       return view(
         `Waiting for ${agent} to finish its turn`,
         "send_now",
         `${agent} still reports work after its reply (a hook or a background task). The next message goes on its own within a few seconds, or now with Send now.`,
+        false,
+        ["Goes at once. Nothing stops.", "Sent now, it goes at once. Nothing stops."],
       );
     case "needs_answer":
       return view(
@@ -138,7 +213,11 @@ export function queueWaitView(
       return view(
         heldText(wait.after, agent),
         "send_held",
-        "A held message waits for you, and every message after it waits behind it. Send it now, or discard it.",
+        wait.after === "unconfirmed"
+          ? `${agent} did not say whether it read this message, so Ghost does not send it twice by itself. Read its answer, then send the message again or discard it.`
+          : "A held message waits for you, and every message after it waits behind it. Send it now, or discard it.",
+        false,
+        sendDoes(sends, agent),
       );
   }
 }

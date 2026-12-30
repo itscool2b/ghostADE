@@ -847,6 +847,7 @@ export const BrowserPanel = steady(function BrowserPanel({
           label="Browser menu"
           tip="More"
           className="browser-menu"
+          round
           trigger={<Ellipsis size={16} />}
         >
           <div className="browser-menu-actions">

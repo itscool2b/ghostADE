@@ -1,7 +1,7 @@
 //! `ghost --ghost-bot-helper`: Ghost's bot tools as an MCP server on standard input and output, for an
 //! assistant that runs on this computer too (Hermes, OpenClaw). It reaches the running Ghost through
 //! its door on loopback (`ghost_remote`, `door.json` in Ghost's data folder), never through the relay,
-//! so a bot's calls stay on this computer.
+//! so a bot's calls stay on this computer. It needs no account, and works with remote access off.
 //!
 //! The assistant starts it with the bot link's address, as Settings shows it: in a file named
 //! after `--link-file` (bot_link_file.rs), which Ghost writes and rewrites when the link is

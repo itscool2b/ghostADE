@@ -8,26 +8,14 @@ import {
   billingLine,
   freeForNow,
   PLUS_PRICE,
-  planName,
+  planLine,
+  planShare,
 } from "../../lib/account";
 import { Modal } from "../chat/Modal";
 import { Notice, Row } from "./SettingsRow";
 
 const message = (error: unknown): string =>
   error instanceof Error && error.message ? error.message : "Something went wrong.";
-
-/**
- * How many connections are in use, once the relay said; else only what the plan holds. While
- * remote access is free for everyone the limit is not the point, so only what is in use is said.
- */
-function connections(status: AccountStatus, plan: RemotePlan | null): string {
-  const open = freeForNow(status) && status.plan !== "plus";
-  if (plan?.settled)
-    return open
-      ? `${plan.used} ${plan.used === 1 ? "connection" : "connections"} in use`
-      : `${plan.used} of ${plan.limit} connections in use`;
-  return open ? "Free for now" : `${status.limit} connections at once`;
-}
 
 /**
  * The Ghost account, on Settings > Remote access (docs/accounts.md): signing in with an email
@@ -52,7 +40,7 @@ export function RemoteAccount({
   readonly signedIn: boolean;
   /** The site could not be asked. */
   readonly unheard: boolean;
-  /** How the relay counted this computer's connections, when it counts. */
+  /** How the relay counted the account's computers, when it counts. */
   readonly plan: RemotePlan | null;
   readonly onChange: (status: AccountStatus) => void;
 }) {
@@ -260,10 +248,8 @@ function SignedIn({
   };
   const billing = billingLine(status);
   const others = status.computers.filter((computer) => !computer.this);
-  // How much of the plan is in use, as a line under the words, once the relay counted and the
-  // limit is what counts (not while remote access is free for everyone).
-  const counted = plan?.settled === true && !(freeForNow(status) && status.plan !== "plus");
-  const share = counted && plan && plan.limit > 0 ? Math.min(1, plan.used / plan.limit) : null;
+  // How much of the plan is taken, as a line under the words, where there is a limit to meet.
+  const share = planShare(status, plan);
   return (
     <>
       <div className="g-card settings-group" data-testid="account-card">
@@ -273,7 +259,7 @@ function SignedIn({
           mark={<UserRound size={18} />}
           detail={
             <>
-              {planName(status.plan)} · {connections(status, plan)}
+              {planLine(status, plan)}
               {billing ? <span className="remote-account-billing">{billing}</span> : null}
               {share === null ? null : (
                 <Meter
@@ -361,7 +347,7 @@ function SignedIn({
         </p>
       ) : null}
       <p className="settings-lead">
-        An account can be signed in on {status.max_computers} computers.{" "}
+        {freeForNow(status) ? null : "Your plan counts computers. Phones and bots never count. "}
         <button
           className="remote-account-link"
           type="button"
@@ -426,8 +412,8 @@ export function UpgradeDialog({
     <Modal title="Ghost Plus" onClose={onClose}>
       <div className="remote-step">
         <p className="remote-note">
-          {status.plus_limit} connections at once, where a free account has {status.free_limit}.
-          Ghost itself stays free.
+          {status.plus_limit} computers at once, where a free account has {status.free_limit}.
+          Phones and bots never count. Ghost itself stays free.
         </p>
         <p className="remote-note">
           {PLUS_PRICE.month}, or {PLUS_PRICE.year}. You pay on Stripe's page in your browser. It

@@ -1154,6 +1154,7 @@ pub(crate) mod tests {
             usage: None,
             duration_ms: Some(5),
             recovered: false,
+            speed: None,
         };
         let rows = vec![
             row(1, &plan("a")),
@@ -1485,6 +1486,7 @@ pub(crate) mod tests {
                     usage: None,
                     duration_ms: None,
                     recovered: false,
+                    speed: None,
                 },
             );
             // Late output after the reply, stored outside any turn.

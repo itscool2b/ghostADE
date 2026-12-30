@@ -39,7 +39,8 @@ pub(super) async fn enable_worktree_fixture(rig: &mut Rig) {
                 env: HelperEnv::Resolved(Arc::clone(&resolved)),
                 set: vec![],
                 new_session: true,
-                timeout: Duration::from_secs(15),
+                // Only a safeguard: a computer at full load starts Git slowly.
+                timeout: Duration::from_secs(120),
                 max_stdout: 8192,
             },
         )

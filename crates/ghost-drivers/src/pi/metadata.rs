@@ -158,6 +158,8 @@ fn select(
         category,
         kind: ConfigKind::Select { current, choices },
         pending: None,
+        note: None,
+        unavailable: None,
     }
 }
 

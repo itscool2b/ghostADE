@@ -24,6 +24,8 @@ const PENDING: usize = 8;
 struct Pending {
     generation: crate::state::ProfileGeneration,
     prepared: Prepared,
+    /// The rules from the person's chats it adds ("Rules from your chats"), by their ids.
+    rules: Vec<String>,
 }
 
 #[derive(Default)]
@@ -55,7 +57,7 @@ fn task_error() -> AppError {
 }
 
 /// The app-owned folder for the managed-copy record and backups: never a project or agent folder.
-fn state_dir(state: &AppState) -> Result<PathBuf, AppError> {
+pub(crate) fn state_dir(state: &AppState) -> Result<PathBuf, AppError> {
     state
         .data_dir()
         .map(|dir| dir.join("instructions"))
@@ -103,6 +105,10 @@ pub async fn instructions_review(
     let context = manager
         .instructions_context(&target, state_dir(&state)?)
         .await?;
+    let rules = match &change {
+        Change::AddRules { rules } => rules.iter().map(|rule| rule.id.clone()).collect(),
+        _ => Vec::new(),
+    };
     let gate = Arc::clone(&library.mutation);
     let _serial = gate.lock_owned().await;
     let prepared = tauri::async_runtime::spawn_blocking(move || {
@@ -126,6 +132,7 @@ pub async fn instructions_review(
         Pending {
             generation,
             prepared,
+            rules,
         },
     );
     Ok(review)
@@ -157,10 +164,17 @@ pub async fn instructions_apply(
     // Apply outlives the webview that asked: the task owns the gate and the transaction.
     tauri::async_runtime::spawn(async move {
         let _serial = gate.lock_owned().await;
-        manager
-            .instructions_apply(pending.prepared)
-            .await
-            .map_err(AppError::from)
+        let result = manager.instructions_apply(pending.prepared).await?;
+        // They stand in the files now, so they are proposed no more. Were this not saved, the
+        // page would offer them again, and its review would say that they are there already.
+        if !pending.rules.is_empty()
+            && !result.rolled_back
+            && !result.recovery_required
+            && let Err(error) = manager.rules_added(pending.rules).await
+        {
+            tracing::warn!(%error, "the added rules still wait among the proposed ones");
+        }
+        Ok(result)
     })
     .await
     .map_err(|_| task_error())?

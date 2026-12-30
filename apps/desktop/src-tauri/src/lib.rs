@@ -17,6 +17,7 @@
 //! closes, and everything else ends; then the app exits with the code it was asked for.
 //! `RunEvent::Exit` is the synchronous last resort ([`quit::at_exit`]).
 
+pub mod added_agent_commands;
 pub mod agent_account_commands;
 pub mod agent_installation_commands;
 pub mod agent_terminal;
@@ -30,9 +31,11 @@ pub mod browser;
 pub mod catalog_refresh;
 pub mod changes_commands;
 pub mod chat_export;
+pub mod chat_import;
 pub mod clone_commands;
 pub mod commands;
 pub mod composer_commands;
+pub mod computers;
 pub mod config_library;
 pub mod conversation_commands;
 pub mod coordinator_commands;
@@ -46,6 +49,7 @@ pub mod general_preferences;
 pub mod ghost_account;
 pub mod git_commands;
 pub mod glass;
+pub mod goes_on_commands;
 #[cfg(windows)]
 pub mod icons;
 pub mod instructions_commands;
@@ -67,6 +71,7 @@ pub mod processes;
 pub mod profile_commands;
 pub mod project_env_commands;
 pub mod project_tools;
+pub mod pulls_commands;
 pub mod quit;
 pub mod remote;
 pub mod remote_bots;
@@ -77,9 +82,12 @@ mod remote_links;
 pub mod reopen;
 pub mod repository_publication_commands;
 pub mod reveal;
+pub mod schedule_commands;
+pub mod rules;
 pub mod search_commands;
 pub mod sessions;
 pub mod smoke;
+pub mod snooze;
 pub mod speech;
 pub mod state;
 mod sync;
@@ -299,6 +307,7 @@ fn setup(app: &mut tauri::App, launch: LaunchOptions) {
     remote::setup(app.handle(), &rt);
     // After remote access: the entitlement kept from last time goes to its relay.
     ghost_account::setup(app.handle());
+    computers::setup(app.handle());
     general_preferences::refresh(app.handle());
     // After the saved preferences: the first check waits a while, and honours the switch.
     if smoke.is_none() {
@@ -307,6 +316,10 @@ fn setup(app: &mut tauri::App, launch: LaunchOptions) {
     appearance::refresh(app.handle());
     memory_commands::forward_changes(app.handle());
     coordinator_commands::forward_changes(app.handle());
+    pulls_commands::forward_changes(app.handle());
+    schedule_commands::forward_changes(app.handle());
+    chat_import::forward_changes(app.handle());
+    rules::forward_changes(app.handle());
     commands::forward_agent_changes(app.handle());
     watchdog::start(app.handle().clone());
 

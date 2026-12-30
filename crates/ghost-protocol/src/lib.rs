@@ -14,12 +14,16 @@
 //! name they do not know as their fallback (`lenient.rs`).
 
 pub mod activity;
+pub mod added;
 pub mod agents;
 pub mod changes;
+pub mod chat_import;
+pub mod checks;
 pub mod commands;
 pub mod composer;
 pub mod conversation;
 pub mod coordinator;
+pub mod extensions;
 pub mod factory;
 pub mod folder_resolution;
 pub mod forms;
@@ -30,13 +34,20 @@ pub mod memory;
 pub mod plugins;
 pub mod project_env;
 pub mod project_tools;
+pub mod pulls;
 pub mod remote;
 pub mod repository_publication;
+pub mod rules;
+pub mod schedules;
 pub mod search;
 pub mod session;
 pub mod setup_actions;
+pub mod side_chat;
 pub mod signals;
+pub mod speed;
+pub mod start;
 pub mod tasks;
+pub mod until_green;
 pub mod workspace;
 pub mod workspace_removal;
 
@@ -94,6 +105,9 @@ pub enum GhostEvent {
         duration_ms: Option<u64>,
         /// Ended by recovery at startup: Ghost quit or crashed while the turn ran.
         recovered: bool,
+        /// The speed the agent said the turn ran at ("Fast"), when it was faster than standard.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        speed: Option<String>,
     },
     /// The user's prompt text, as sent. The session actor emits it; drivers never do.
     UserMessageDelta {
@@ -108,6 +122,9 @@ pub enum GhostEvent {
         /// The linked bot that sent it, said with the first state ([`PromptSender`]).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sender: Option<PromptSender>,
+        /// Absent where `state` says it all, and from older producers.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        step: Option<composer::SteeringStep>,
     },
     MessageDelta {
         message_id: String,
@@ -171,6 +188,10 @@ pub enum GhostEvent {
         /// The linked bot that sent it, sent with `Queued` ([`PromptSender`]).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sender: Option<PromptSender>,
+        /// Where a prompt that comes back into the queue stands in it (0 goes next), sent with
+        /// `Queued`. Absent: it joins at the end, or keeps the place it has.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        place: Option<u32>,
     },
     Notice {
         level: NoticeLevel,
@@ -965,6 +986,31 @@ pub struct SessionInfo {
     /// while it is stopped, since its next start signs in with it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account_switch: Option<Box<AccountSwitch>>,
+    /// A usage limit holds the chat, and it is known when it can go on. Absent: no limit holds it,
+    /// or nobody said when the limit ends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub goes_on: Option<Box<GoesOn>>,
+    /// The pull request the chat keeps working on until it is green, or worked on last. Absent: it
+    /// was never asked to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub until_green: Option<Box<until_green::UntilGreen>>,
+}
+
+/// When a chat that a usage limit stopped goes on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct GoesOn {
+    /// A little after the limit ends. It may have passed: then the chat can go on now.
+    pub at: Millis,
+    /// Ghost goes on by itself then. `false`: the person may ask for it.
+    #[serde(default)]
+    pub planned: bool,
+    /// The speed the turn under way runs at ("Fast"), when the agent said it is faster than
+    /// standard. What the chat chose is in its options; this is what happens.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub speed: Option<String>,
 }
 
 /// A continue on another account still to finish: the chat's next start signs in with it.
@@ -1060,6 +1106,9 @@ pub enum HoldCause {
     UsageLimit,
     /// A linked bot held what waits.
     Bot,
+    /// It was sent into a running turn and the agent did not say whether it read it, so Ghost does
+    /// not send it a second time by itself.
+    Unconfirmed,
 }
 
 /// Where a chat's agent is in its life.
@@ -1128,6 +1177,8 @@ lenient_enum! {
         AuthRequired = "auth_required",
         /// The account the agent runs on reached its usage limit.
         UsageLimit = "usage_limit",
+        /// The prompt was not given to the agent, so it waits in the queue.
+        NotSent = "not_sent",
         AgentError = "agent_error",
         AgentExited = "agent_exited",
         ProtocolError = "protocol_error",
@@ -1146,6 +1197,21 @@ pub enum Autonomy {
     FullAuto,
     AutoEdit,
     Ask,
+}
+
+impl Autonomy {
+    /// Whether an agent at `other` does nothing without asking that one at this level would ask
+    /// about.
+    pub const fn covers(self, other: Autonomy) -> bool {
+        const fn steps(level: Autonomy) -> u8 {
+            match level {
+                Autonomy::Ask => 0,
+                Autonomy::AutoEdit => 1,
+                Autonomy::FullAuto => 2,
+            }
+        }
+        steps(self) >= steps(other)
+    }
 }
 
 /// What the agent's dialect made of the requested autonomy. The session's permission policy reads
@@ -1311,6 +1377,8 @@ mod tests {
                     ],
                 },
                 pending: None,
+                note: None,
+                unavailable: None,
             }]
         };
         let fable_week = window(LimitKind::Model, Some("Fable"), 100.0);
@@ -1577,6 +1645,45 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn steering_and_a_returning_prompt_say_more_only_where_there_is_more_to_say() {
+        let status = |step| GhostEvent::SteeringStatus {
+            message_id: "steer".into(),
+            state: composer::SteeringState::Pending,
+            detail: None,
+            step,
+        };
+        // A row and a phone from before read what they always read.
+        assert_eq!(
+            serde_json::to_value(status(None)).unwrap(),
+            json!({"type": "steering_status", "message_id": "steer", "state": "pending", "detail": null})
+        );
+        let waiting = serde_json::to_value(status(Some(composer::SteeringStep::Waiting))).unwrap();
+        assert_eq!(waiting["step"], "waiting");
+        let mut later = waiting;
+        later["step"] = json!("a step of a later version");
+        assert_eq!(
+            serde_json::from_value::<GhostEvent>(later).unwrap(),
+            status(Some(composer::SteeringStep::FALLBACK))
+        );
+        let queued = |place| GhostEvent::PromptLifecycle {
+            prompt_id: "p".into(),
+            state: PromptState::Queued,
+            preview: None,
+            held: Some(false),
+            origin: None,
+            place,
+        };
+        assert!(
+            serde_json::to_value(queued(None))
+                .unwrap()
+                .get("place")
+                .is_none()
+        );
+        assert_eq!(serde_json::to_value(queued(Some(0))).unwrap()["place"], 0);
+        assert_eq!(round_trip(&queued(Some(3))), queued(Some(3)));
+    }
+
     fn round_trip(event: &GhostEvent) -> GhostEvent {
         let text = serde_json::to_string(event).expect("serialize");
         serde_json::from_str(&text).expect("deserialize")
@@ -1630,6 +1737,14 @@ mod tests {
                 state: composer::SteeringState::Accepted,
                 detail: None,
                 sender: None,
+                step: None,
+            },
+            GhostEvent::SteeringStatus {
+                message_id: "steer".into(),
+                state: composer::SteeringState::Rejected,
+                detail: Some("The turn ended first.".into()),
+                step: Some(composer::SteeringStep::Moved),
+                sender: None,
             },
             GhostEvent::TurnStarted {
                 turn_id: "t".into(),
@@ -1656,6 +1771,7 @@ mod tests {
                 }),
                 duration_ms: Some(1_234),
                 recovered: true,
+                speed: None,
             },
             GhostEvent::TurnEnded {
                 turn_id: "t".into(),
@@ -1663,6 +1779,7 @@ mod tests {
                 usage: None,
                 duration_ms: None,
                 recovered: false,
+                speed: None,
             },
             GhostEvent::UserMessageDelta {
                 message_id: "t.u".into(),
@@ -1898,6 +2015,7 @@ mod tests {
                 held: Some(false),
                 origin: Some(PromptOrigin::Continuation),
                 sender: None,
+                place: Some(0),
             },
             GhostEvent::Notice {
                 level: NoticeLevel::Error,
@@ -2123,6 +2241,11 @@ mod tests {
         );
         check_lenient(LimitKind::ALL, LimitKind::Other, LimitKind::as_str);
         check_lenient(
+            until_green::UntilGreenState::ALL,
+            until_green::UntilGreenState::Stopped,
+            until_green::UntilGreenState::as_str,
+        );
+        check_lenient(
             LimitSeverity::ALL,
             LimitSeverity::Normal,
             LimitSeverity::as_str,
@@ -2141,6 +2264,11 @@ mod tests {
             factory::RouteSource::ALL,
             factory::RouteSource::Fallback,
             factory::RouteSource::as_str,
+        );
+        check_lenient(
+            rules::RuleWidens::ALL,
+            rules::RuleWidens::More,
+            rules::RuleWidens::as_str,
         );
         check_lenient(ToolKind::ALL, ToolKind::Other, ToolKind::as_str);
         check_lenient(ToolStatus::ALL, ToolStatus::Pending, ToolStatus::as_str);

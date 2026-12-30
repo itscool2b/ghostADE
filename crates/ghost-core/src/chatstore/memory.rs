@@ -189,11 +189,7 @@ fn check_markdown(markdown: &str, reason: &str) -> rusqlite::Result<()> {
     Ok(())
 }
 fn project(conn: &Connection, id: &str) -> rusqlite::Result<()> {
-    if !conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM projects WHERE id=?1 AND deleted=0)",
-        [id],
-        |r| r.get::<_, bool>(0),
-    )? {
+    if !super::loose_chats::listed(conn, id)? {
         return Err(invalid("This project is unavailable."));
     }
     Ok(())
@@ -578,6 +574,10 @@ pub(crate) fn execute(conn: &Connection, command: Command, now: i64) -> rusqlite
             let Some(id) = id else {
                 return Ok(Reply::Snapshot(None));
             };
+            // A chat without a folder is in no project, so nobody shares a memory with it.
+            if super::loose_chats::loose_project(conn, &chat_id)?.is_some() {
+                return Ok(Reply::Snapshot(None));
+            }
             project(conn, &id)?;
             let saved = conn.query_row("SELECT revision,markdown,visible_text FROM project_memory_snapshots WHERE prompt_id=?1 AND chat_id=?2 AND project_id=?3",params![prompt_id,chat_id,id],|r|Ok((r.get::<_,Option<String>>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?))).optional()?;
             if let Some((revision, markdown, mut visible_text)) = saved {

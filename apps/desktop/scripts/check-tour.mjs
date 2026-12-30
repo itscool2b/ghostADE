@@ -73,6 +73,8 @@ const LARGE = { width: 1440, height: 900 };
 const USUAL = { width: 1280, height: 800 };
 const SMALL = { width: 960, height: 640 };
 const NOTHING_DONE = { sent: 0, started: 0, stopped: 0, created: 0, shells: 0 };
+/** What the tour writes in New chat for you to send (lib/tour/stops.ts). */
+const FIRST_PROMPT = "What can you do here?";
 /** Whose keys a page draws goes by its user agent, and what the key beside K is called there. */
 const SYSTEMS = [
   ["Command", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"],
@@ -309,6 +311,12 @@ async function visit(browser, label, { look = {}, fixture = "" } = {}) {
     chat: () =>
       page.evaluate(
         () => document.querySelector('[data-testid="chat-view"]')?.dataset.testChatId ?? null,
+      ),
+    /** The first prompt stands in New chat's box, whole. */
+    example: () =>
+      page.waitForFunction(
+        (words) => document.querySelector('[data-testid="new-chat-message"]')?.value === words,
+        FIRST_PROMPT,
       ),
     /** The tour stands at a stop: the card is in, the ghost is down and the ring is on. */
     at: async (stop) => {
@@ -589,13 +597,14 @@ async function flight(browser, label, look, command) {
 
 /** Who is offered what, and that no control is left out. */
 async function rules(browser, label) {
-  const t = await visit(browser, label, { fixture: "&open" });
+  const t = await visit(browser, label, { fixture: "&open&loose&computers=studio:ready" });
   const { page, what, offer, chooser, next } = t;
   const stops = await t.stops();
 
   // The rule: every control of the sidebar and the header is toured, or says why not.
   await page.getByTestId("chat-header").waitFor();
   await t.control("composer").waitFor();
+  await page.getByTestId("computer-row").waitFor();
   const untoured = await page.evaluate(() => {
     const reasons = window.tourFixture.notToured;
     const controls = [
@@ -801,11 +810,7 @@ async function tries(browser, label) {
 
   // The first prompt: an example writes itself, and Enter sends nothing.
   await asked("first-message", /Nothing is sent/);
-  await page.waitForFunction(
-    () =>
-      document.querySelector('[data-testid="new-chat-message"]')?.value ===
-      "Where does this project start?",
-  );
+  await t.example();
   await message.press("Enter");
   await t.did("first-message");
   await nothing("Enter in the first prompt");
@@ -1011,9 +1016,7 @@ async function kept(browser, label) {
   await t.open("&go");
   await t.take("intro");
   await t.until("first-message");
-  await page.waitForFunction(
-    () => document.querySelector('[data-testid="new-chat-message"]')?.value.length === 30,
-  );
+  await t.example();
   await t.leave();
   assert.equal(await page.getByTestId("new-chat").count(), 0, what("an example is not a draft"));
   await t.control("new-chat").click();
@@ -1049,13 +1052,13 @@ async function kept(browser, label) {
   assert.match(await archive.textContent(), /Back to projects/);
   await t.search("Take the tour");
   await t.take("organize");
-  await t.at("project-page");
+  await t.until("project-page");
   assert.match(await archive.textContent(), /Archived chats/, what("the projects show for it"));
   await t.leave();
   assert.match(await archive.textContent(), /Back to projects/, what("the archive is back"));
   // The same for a sidebar that was folded away.
   await page.keyboard.press("ControlOrMeta+\\");
-  await page.locator('[data-testid="chat-row"]').first().waitFor({ state: "detached" });
+  await page.locator('[data-testid="chat-row"]').first().waitFor({ state: "hidden" });
   await t.search("Take the tour");
   await t.take("organize");
   await t.until("dashboard");
@@ -1134,9 +1137,7 @@ async function keys(browser, label) {
 
   // In a message box the arrows are the text's.
   await t.until("first-message");
-  await page.waitForFunction(
-    () => document.querySelector('[data-testid="new-chat-message"]')?.value.length === 30,
-  );
+  await t.example();
   await page.getByTestId("new-chat-message").focus();
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("ArrowRight");

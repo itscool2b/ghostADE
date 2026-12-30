@@ -3,9 +3,18 @@ use ghost_drivers::driver::{LoggedCommand, NativeStartOptions};
 use ghost_drivers::testing::ScriptHandle;
 use ghost_protocol::{PromptPart, conversation::ContinuationAction};
 
-fn turn_driver(native: &str, answer: &str) -> (ScriptedDriver, ScriptHandle) {
+pub(super) fn turn_driver(native: &str, answer: &str) -> (ScriptedDriver, ScriptHandle) {
+    opened_driver(native, ResumeOutcome::New, answer)
+}
+
+pub(super) fn opened_driver(
+    native: &str,
+    resumed: ResumeOutcome,
+    answer: &str,
+) -> (ScriptedDriver, ScriptHandle) {
     let mut ready = ready_step(native);
     if let Step::Emit(DriverEvent::Ready(info)) = &mut ready {
+        info.resumed = resumed;
         info.capabilities.resume = true;
         info.capabilities.fork = true;
         info.capabilities.images = true;
@@ -30,7 +39,7 @@ fn turn_driver(native: &str, answer: &str) -> (ScriptedDriver, ScriptHandle) {
     ])
 }
 
-async fn stop(rig: &Rig, chat: &str) {
+pub(super) async fn stop(rig: &Rig, chat: &str) {
     rig.manager.stop(chat).await.expect("stop");
     eventually("driver retired", || {
         !rig.manager.shared().live.contains(chat)
@@ -38,7 +47,7 @@ async fn stop(rig: &Rig, chat: &str) {
     .await;
 }
 
-async fn turn(rig: &Rig, chat: &str, handle: &ScriptHandle, text: &str) -> String {
+pub(super) async fn turn(rig: &Rig, chat: &str, handle: &ScriptHandle, text: &str) -> String {
     rig.manager.send(chat, text.into()).await.expect("send");
     handle.wait_for(CommandMatch::Prompt).await;
     status(rig, chat, SessionStatus::Ready).await;
@@ -176,7 +185,7 @@ async fn changed_preview_and_live_session_cannot_change_conversation() {
     assert_eq!(rig.manager.chats().await.expect("chats").len(), 1);
 }
 
-type Starts = Arc<Mutex<Vec<(String, Option<String>, NativeStartOptions)>>>;
+pub(super) type Starts = Arc<Mutex<Vec<(String, Option<String>, NativeStartOptions)>>>;
 
 #[tokio::test]
 async fn fresh_session_reviews_complete_context_and_waits_for_the_next_visible_prompt() {
@@ -308,9 +317,9 @@ async fn fresh_session_reviews_complete_context_and_waits_for_the_next_visible_p
         2
     );
 }
-struct RecordingFactory {
-    inner: Arc<dyn DriverFactory>,
-    starts: Starts,
+pub(super) struct RecordingFactory {
+    pub inner: Arc<dyn DriverFactory>,
+    pub starts: Starts,
 }
 struct RecordingDriver {
     inner: Box<dyn AgentDriver>,
@@ -570,10 +579,8 @@ async fn a_photo_from_the_phone_reaches_the_agent_as_a_jpeg() {
         .composer_send(
             &chat.id,
             ghost_protocol::composer::ComposerInput {
-                text: String::new(),
                 attachments: vec![attachment.id],
-                annotations: Vec::new(),
-                mentions: vec![],
+                ..Default::default()
             },
         )
         .await
@@ -631,8 +638,7 @@ async fn fork_copies_only_selected_image_metadata_and_missing_metadata_rolls_bac
             ghost_protocol::composer::ComposerInput {
                 text: "look at this image".into(),
                 attachments: vec![attachment.id],
-                annotations: Vec::new(),
-                mentions: vec![],
+                ..Default::default()
             },
         )
         .await

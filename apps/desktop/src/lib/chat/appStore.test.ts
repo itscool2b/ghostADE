@@ -141,6 +141,39 @@ describe("the app store", () => {
     store.stop();
   });
 
+  it("takes over with a chat's state whether it is set aside, and when it is back", async () => {
+    const fake = new FakeTransport({
+      chatsList: () => Promise.resolve([chatSummary("c1"), chatSummary("c2", { updated_at: 5 })]),
+    });
+    const store = new AppStore(fake);
+    store.start();
+    await vi.advanceTimersByTimeAsync(0);
+    const update = (snoozed: ChatSummary["snoozed"], at: number) =>
+      fake.statusChannels[0]?.onUpdate({
+        chat_id: "c1",
+        status: "ready",
+        needs_attention: false,
+        title: null,
+        updated_at: at,
+        ...(snoozed ? { snoozed } : {}),
+      });
+    const listed = () => store.getSnapshot().chats?.map((chat) => [chat.id, chat.snoozed ?? null]);
+
+    const aside = { set_at: 2, until: 9 };
+    update(aside, 1);
+    expect(listed()).toEqual([
+      ["c2", null],
+      ["c1", aside],
+    ]);
+    // An update that says nothing of it says that it is back, on top of the others.
+    update(null, 9);
+    expect(listed()).toEqual([
+      ["c1", null],
+      ["c2", null],
+    ]);
+    store.stop();
+  });
+
   it("reloads the list when a start fails or gets past a folder problem, for the folder's state", async () => {
     let row: Partial<ChatSummary> = { status: "starting", folder_state: "ok" };
     const fake = new FakeTransport({ chatsList: () => Promise.resolve([chatSummary("c1", row)]) });

@@ -104,7 +104,11 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   { page: "general", title: "Agent", words: "default new chat harness" },
   { page: "general", title: "Model", words: "default new chat" },
   { page: "general", title: "Thinking", words: "effort reasoning level default" },
-  { page: "general", title: "Autonomy", words: "permissions ask auto-edit full auto approve" },
+  {
+    page: "general",
+    title: "Autonomy",
+    words: "permissions access ask auto-edit allow edits full auto approve",
+  },
   { page: "general", title: "Notifications", words: "alerts background finished" },
   { page: "general", title: "Sounds", words: "audio chime tone finished needs you" },
   { page: "general", title: "Keep awake", words: "sleep power" },
@@ -159,6 +163,11 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
     title: "Open files in",
     words: "editor cursor vs code visual studio zed jetbrains intellij line links",
   },
+  {
+    page: "chats",
+    title: "Where chats without a folder keep their files",
+    words: "no folder no project new chat home place path directory ghost scratch",
+  },
   { page: "voice", title: "Dictation", words: "speech voice talk parakeet transcribe" },
   {
     page: "voice",
@@ -171,8 +180,9 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   { page: "agents", title: "Agents", words: "install update claude code codex pi cursor harness" },
   {
     page: "agents",
-    title: "Continue on another account",
-    words: "usage limit rate limit accounts switch automatically auto continue out of usage",
+    title: "When a usage limit stops a chat",
+    words:
+      "usage limit rate limit reset wait go on resume later accounts another account switch automatically auto continue out of usage",
   },
   {
     page: "factory",
@@ -313,6 +323,16 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
     title: "Copy into new worktree chats",
     words: "worktree gitignored local instruction files",
   },
+  {
+    page: "instructions",
+    title: "Rules from your chats",
+    words: "look for repeat again habits preferences learn suggest propose messages last 30 days",
+  },
+  {
+    page: "instructions",
+    title: "Agent that reads your messages",
+    words: "read by rules model small haiku mini cost",
+  },
   { page: "memory", title: "Project memory", words: "context notes shared" },
   {
     page: "memory",
@@ -343,16 +363,32 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   {
     page: "remote",
     title: "Devices",
-    words: "paired phone browser remove unpair remote switch saved Claude accounts permissions",
+    words:
+      "paired phone browser remove unpair remote switch saved Claude accounts permissions test notifications",
   },
   { page: "remote", title: "Link a bot", words: "grok bot mcp connector assistant remote" },
   { page: "remote", title: "Bots", words: "linked bot remove level full control remote" },
   {
     page: "remote",
     title: "New automation",
-    words: "automation webhook hook trigger ci github alert issue remote",
+    words: "automation webhook hook trigger ci github alert issue remote schedule timer cron daily",
   },
-  { page: "remote", title: "Automations", words: "automation webhook address remove renew remote" },
+  {
+    page: "remote",
+    title: "Automations",
+    words:
+      "automation webhook address remove renew remote schedule scheduled recurring every morning",
+  },
+  {
+    page: "remote",
+    title: "Add a computer",
+    words: "another other second machine server desktop laptop pair link connect remote",
+  },
+  {
+    page: "remote",
+    title: "Computers",
+    words: "another other machine server desktop laptop open remove paired sidebar remote",
+  },
   { page: "privacy", title: "Data folder", words: "files location storage" },
   { page: "privacy", title: "What stays on this device", words: "privacy local audio" },
   {

@@ -42,6 +42,19 @@
 //!     zero, since stopping it ends that work and what the agent would have done when it finished.
 //!     It says how many of them are plain shell commands: an agent with nothing left but those (a
 //!     server it started) does not work, and is no reason to keep Ghost open.
+//! 11. A `Steer` answered with [`SteerResult::Waiting`] is settled with exactly one
+//!     [`DriverEvent::Steered`], soon after the end of the turn it was sent into at the latest and
+//!     before `RunState { idle: true }`, unless `run` ends first (then the actor settles it
+//!     itself). The actor may read that event before the answer. [`SteerFate::Opens`] opens a turn
+//!     no `Prompt` asked for: from there rules 2, 3 and 8 hold for it as for a prompt's.
+//! 11. A faster speed costs the person more, so a `Prompt` says how fast it may run
+//!     ([`PromptSpeed`]), decided by who sent it. A driver whose agent has more than one speed
+//!     sees to it that the agent stands at the right one before the prompt's words leave, or
+//!     sends the speed with them. When the agent refuses or does not answer, a prompt that must
+//!     not run fast is not sent: its `TurnEnded` carries [`ErrorKind::NotSent`]. The options
+//!     always show the chat's own choice, whatever one prompt ran at, and the next prompt that
+//!     runs as the chat is set gets it back. A change the person makes while a prompt of
+//!     Ghost's runs holds from their next prompt.
 //!
 //! Error text crosses raw: a driver holds no session redactor, so it puts stderr tails and the
 //! agent's error text into [`DriverError`] and [`DriverExit::Crashed`] unredacted, and never writes
@@ -120,6 +133,21 @@ pub struct NativeStartOptions {
     /// Explicitly enable the native SDK's file checkpointing.
     #[serde(skip_serializing_if = "is_false")]
     pub file_checkpointing: bool,
+    /// Whoever starts the agent tells the person when `resume` cannot go on, and what is done.
+    #[serde(skip_serializing_if = "is_false")]
+    pub caller_tells: bool,
+    /// The way the person last signed in to an agent they added, by the agent's own id for it.
+    /// Some keep a sign-in only for the connection it was made on: it is asked for again, once.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sign_in: Option<String>,
+    /// The agent reads and changes nothing: the start of a side chat (`asker`). A connection that
+    /// cannot hold its agent to that refuses the start.
+    #[serde(skip_serializing_if = "is_false")]
+    pub read_only: bool,
+    /// An asker that does not read either: it has no tool, no server and no other folder, and
+    /// answers from what it is told ([`crate::asker`]). Only together with `read_only`.
+    #[serde(skip_serializing_if = "is_false")]
+    pub no_tools: bool,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -247,9 +275,69 @@ pub struct FileRewindResult {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum SteerResult {
+    /// The turn has it, and nothing more is said about it.
     Accepted,
-    Rejected { message: String },
-    Unconfirmed { message: String },
+    /// The agent has it and has not read it yet: one [`DriverEvent::Steered`] says what became
+    /// of it (rule 11).
+    Waiting,
+    Rejected {
+        message: String,
+    },
+    Unconfirmed {
+        message: String,
+    },
+}
+
+/// What became of a message that was answered [`SteerResult::Waiting`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "fate", rename_all = "snake_case")]
+pub enum SteerFate {
+    /// The agent read it in this turn: the one it was sent into, or one that opened since.
+    Read { turn_id: String },
+    /// Its turn ended before the agent read it, and the agent answers it in a turn of its own,
+    /// which opens here.
+    Opens { turn_id: String },
+    /// The agent gave it back unread and will not answer it: it can be sent again.
+    Unread,
+    /// Nobody can say whether the agent read it: it must not be sent again by itself.
+    Unknown,
+}
+
+/// How fast one prompt runs (rule 11).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "speed", content = "value", rename_all = "snake_case")]
+pub enum PromptSpeed {
+    /// As the chat is set: its person sent it.
+    #[default]
+    Chosen,
+    /// At the agent's ordinary speed, whatever the chat is set to: nobody is waiting for it, or
+    /// nobody who may spend more sent it.
+    Ordinary,
+    /// At this speed for this prompt alone, the ordinary one where the model does not have it:
+    /// whoever sent it was allowed to choose, and did.
+    Exactly(ConfigValue),
+}
+
+impl PromptSpeed {
+    fn is_chosen(&self) -> bool {
+        *self == PromptSpeed::Chosen
+    }
+
+    /// What `option`, a speed, has to stand at for this prompt, when the chat is set to `chosen`.
+    pub fn value(&self, option: &ConfigOption, chosen: &ConfigValue) -> ConfigValue {
+        let ordinary = || option.standard_speed().unwrap_or_else(|| option.current());
+        match self {
+            PromptSpeed::Chosen if option.offers(chosen) => chosen.clone(),
+            // A slower speed costs less, so it stays.
+            PromptSpeed::Ordinary
+                if option.offers(chosen) && option.faster_speed(chosen).is_none() =>
+            {
+                chosen.clone()
+            }
+            PromptSpeed::Exactly(value) if option.offers(value) => value.clone(),
+            PromptSpeed::Chosen | PromptSpeed::Ordinary | PromptSpeed::Exactly(_) => ordinary(),
+        }
+    }
 }
 
 /// What the session actor asks of a driver.
@@ -266,8 +354,10 @@ pub enum DriverCommand {
     Prompt {
         turn: TurnRef,
         parts: Vec<PromptPart>,
+        speed: PromptSpeed,
     },
-    /// Explicit user input for exactly this running turn. Never queue it for a later turn.
+    /// Explicit user input for exactly this running turn. A driver never queues it for a later
+    /// one; an agent that does so itself is one that answers `Waiting` (rule 11).
     Steer {
         turn_id: String,
         message_id: String,
@@ -346,6 +436,13 @@ pub enum DriverEvent {
         turn: Option<String>,
         event: GhostEvent,
     },
+    /// The speed the agent says its open turn runs at, by the maker's name ("Fast"); `None` is the
+    /// ordinary one. Sent when the agent said so and again when it changes, never from what was
+    /// asked for: a turn without one ran at the ordinary speed as far as its agent said.
+    TurnSpeed {
+        turn_id: String,
+        speed: Option<String>,
+    },
     TurnEnded {
         turn_id: String,
         stop_reason: StopReason,
@@ -366,6 +463,12 @@ pub enum DriverEvent {
     },
     UiWithdrawn {
         request_id: String,
+    },
+    /// What became of a message the agent had not read when it was answered (rule 11).
+    Steered {
+        message_id: String,
+        #[serde(flatten)]
+        fate: SteerFate,
     },
     /// The full reduced list.
     Commands(Vec<SlashCommand>),
@@ -597,6 +700,8 @@ pub enum LoggedCommand {
     Prompt {
         turn_id: String,
         parts: Vec<PromptPart>,
+        #[serde(default, skip_serializing_if = "PromptSpeed::is_chosen")]
+        speed: PromptSpeed,
     },
     Steer {
         turn_id: String,
@@ -646,9 +751,10 @@ impl From<&DriverCommand> for LoggedCommand {
                 server_name: server_name.clone(),
                 action: *action,
             },
-            DriverCommand::Prompt { turn, parts } => LoggedCommand::Prompt {
+            DriverCommand::Prompt { turn, parts, speed } => LoggedCommand::Prompt {
                 turn_id: turn.turn_id.clone(),
                 parts: parts.clone(),
+                speed: speed.clone(),
             },
             DriverCommand::Steer {
                 turn_id,
@@ -708,6 +814,7 @@ impl From<&DriverCommand> for LoggedCommand {
 #[cfg(test)]
 mod tests {
     use ghost_process::{EnvMap, EnvSource, ProcessCwd};
+    use ghost_protocol::session::{ConfigCategory, ConfigChoice, ConfigKind};
     use ghost_protocol::{NoticeLevel, StopReason};
     use serde_json::json;
 
@@ -810,6 +917,73 @@ mod tests {
         );
     }
 
+    /// What each prompt runs at, against what the chat is set to. One that is not the person's is
+    /// never faster than ordinary, whatever stands in the chat.
+    #[test]
+    fn a_prompt_runs_at_the_speed_its_sender_may_have() {
+        let choice = |value: &str| ConfigValue::Choice {
+            value: value.into(),
+        };
+        let names = [
+            ("flex", "Flex"),
+            ("standard", "Standard"),
+            ("fast", "Fast"),
+            ("ultrafast", "Ultrafast"),
+        ];
+        let list = ConfigOption {
+            id: "speed".into(),
+            name: "Speed".into(),
+            description: None,
+            category: ConfigCategory::Speed,
+            kind: ConfigKind::Select {
+                current: "fast".into(),
+                choices: names
+                    .iter()
+                    .map(|(value, name)| ConfigChoice {
+                        value: (*value).into(),
+                        name: (*name).into(),
+                        description: None,
+                        group: None,
+                    })
+                    .collect(),
+            },
+            pending: None,
+            note: None,
+            unavailable: None,
+        };
+        for (chosen, ordinary) in [
+            ("standard", "standard"),
+            ("fast", "standard"),
+            ("ultrafast", "standard"),
+            // Slower and cheaper than ordinary, so it stays.
+            ("flex", "flex"),
+            // Chosen for another model.
+            ("warp", "standard"),
+        ] {
+            let shown = if chosen == "warp" { "standard" } else { chosen };
+            let at = |speed: PromptSpeed| speed.value(&list, &choice(chosen));
+            assert_eq!(at(PromptSpeed::Chosen), choice(shown), "{chosen}");
+            assert_eq!(at(PromptSpeed::Ordinary), choice(ordinary), "{chosen}");
+            assert_eq!(
+                at(PromptSpeed::Exactly(choice("ultrafast"))),
+                choice("ultrafast")
+            );
+            // Not a speed of this model.
+            for other in [choice("priority"), ConfigValue::Toggle { value: true }] {
+                assert_eq!(at(PromptSpeed::Exactly(other)), choice("standard"));
+            }
+        }
+        let switch = ConfigOption {
+            kind: ConfigKind::Toggle { current: true },
+            ..list
+        };
+        let on = ConfigValue::Toggle { value: true };
+        let off = ConfigValue::Toggle { value: false };
+        assert_eq!(PromptSpeed::Chosen.value(&switch, &on), on);
+        assert_eq!(PromptSpeed::Ordinary.value(&switch, &on), off);
+        assert_eq!(PromptSpeed::Exactly(on.clone()).value(&switch, &off), on);
+    }
+
     #[test]
     fn logged_commands_mirror_driver_commands() {
         let (reply, _rx) = oneshot::channel();
@@ -822,8 +996,31 @@ mod tests {
                     parts: vec![PromptPart::Text {
                         text: "Reply with exactly: ok".into(),
                     }],
+                    speed: PromptSpeed::Chosen,
                 },
                 json!({"type": "prompt", "turn_id": "019a", "parts": [{"type": "text", "text": "Reply with exactly: ok"}]}),
+            ),
+            (
+                DriverCommand::Prompt {
+                    turn: TurnRef {
+                        turn_id: "019b".into(),
+                    },
+                    parts: Vec::new(),
+                    speed: PromptSpeed::Ordinary,
+                },
+                json!({"type": "prompt", "turn_id": "019b", "parts": [], "speed": {"speed": "ordinary"}}),
+            ),
+            (
+                DriverCommand::Prompt {
+                    turn: TurnRef {
+                        turn_id: "019c".into(),
+                    },
+                    parts: Vec::new(),
+                    speed: PromptSpeed::Exactly(ConfigValue::Choice {
+                        value: "fast".into(),
+                    }),
+                },
+                json!({"type": "prompt", "turn_id": "019c", "parts": [], "speed": {"speed": "exactly", "value": {"type": "choice", "value": "fast"}}}),
             ),
             (DriverCommand::Interrupt, json!({"type": "interrupt"})),
             (

@@ -4,6 +4,7 @@ use crate::chatstore::composer::{ComposerCommand, FILE_PREFIX, selection_note, s
 use ghost_protocol::{
     PromptPart,
     composer::{ComposerAttachment, ComposerInput, FileMention},
+    workspace::IssueRef,
 };
 use sha2::{Digest as _, Sha256};
 use std::{
@@ -37,10 +38,13 @@ fn invalid(message: impl Into<String>) -> SessionError {
 }
 
 fn validate_annotations(input: &ComposerInput, limit: usize) -> Result<(), SessionError> {
-    if input.annotations.len() + input.attachments.len() > MAX_ITEMS {
+    if input.annotations.len() + input.attachments.len() + input.issues.len() > MAX_ITEMS {
         return Err(invalid(
-            "Send up to eight attachments and selections at a time.",
+            "Send up to eight attachments, selections and issues at a time.",
         ));
+    }
+    if !input.issues.iter().all(super::pulls::fits) {
+        return Err(invalid("This is not an issue Ghost knows how to read."));
     }
     let mut size = input.text.len();
     for note in &input.annotations {
@@ -425,15 +429,19 @@ impl SessionManager {
         input: ComposerInput,
         sender: Option<ghost_protocol::PromptSender>,
     ) -> Result<PromptAck, SessionError> {
-        let (text, parts) = self.prepare_composer_input(chat_id, input).await?;
-        self.ask(chat_id, |reply| ChatMsg::Send {
-            text: text.clone(),
-            parts: parts.clone(),
-            origin: ghost_protocol::PromptOrigin::Person,
-            sender: sender.clone(),
-            reply,
-        })
-        .await
+        let (text, parts, issue) = self.prepare_composer_input(chat_id, input).await?;
+        let sent = self
+            .ask(chat_id, |reply| ChatMsg::Send {
+                text: text.clone(),
+                parts: parts.clone(),
+                origin: ghost_protocol::PromptOrigin::Person,
+                speed: None,
+                sender: sender.clone(),
+                reply,
+            })
+            .await?;
+        self.began_with(chat_id, issue).await;
+        Ok(sent)
     }
 
     pub async fn composer_steer(
@@ -454,22 +462,26 @@ impl SessionManager {
         input: ComposerInput,
         sender: Option<ghost_protocol::PromptSender>,
     ) -> Result<ghost_protocol::composer::SteeringAck, SessionError> {
-        let (text, parts) = self.prepare_composer_input(chat_id, input).await?;
-        self.ask(chat_id, |reply| ChatMsg::Steer {
-            expected_turn_id: expected_turn_id.clone(),
-            text: text.clone(),
-            parts: parts.clone(),
-            sender: sender.clone(),
-            reply,
-        })
-        .await
+        let (text, parts, issue) = self.prepare_composer_input(chat_id, input).await?;
+        let sent = self
+            .ask(chat_id, |reply| ChatMsg::Steer {
+                expected_turn_id: expected_turn_id.clone(),
+                text: text.clone(),
+                parts: parts.clone(),
+                sender: sender.clone(),
+                reply,
+            })
+            .await?;
+        self.began_with(chat_id, issue).await;
+        Ok(sent)
     }
 
+    /// The words shown, the parts the agent is given, and the first issue among them.
     async fn prepare_composer_input(
         &self,
         chat_id: &str,
         input: ComposerInput,
-    ) -> Result<(String, Vec<PromptPart>), SessionError> {
+    ) -> Result<(String, Vec<PromptPart>, Option<IssueRef>), SessionError> {
         if self.shared().is_shutting_down() {
             return Err(SessionError::ShuttingDown);
         }
@@ -500,6 +512,8 @@ impl SessionManager {
             })
             .await
             .map_err(|e| invalid(e.to_string()))?;
+        let quoted = self.quoted_issues(&folder, &input.issues).await?;
+        let issue = quoted.first().map(|quoted| quoted.issue.clone());
         let (text, parts) = self
             .deps()
             .rt
@@ -509,6 +523,13 @@ impl SessionManager {
                 // attachment-only prompts. Continuations preserve every subsequent part verbatim.
                 let mut parts = vec![PromptPart::Text { text: input.text }];
                 let mut payload_bytes = display.len();
+                // Right after the person's words, each in a part of its own: what others wrote is
+                // never joined to them (`pulls/quote.rs`).
+                for issue in quoted {
+                    display.push_str(&issue.shown);
+                    payload_bytes += issue.text.len();
+                    parts.push(PromptPart::Text { text: issue.text });
+                }
                 let mut image_bytes = 0usize;
                 let mut seen = HashSet::new();
                 let mut attachments = attachments.into_iter();
@@ -609,7 +630,7 @@ impl SessionManager {
             })
             .await
             .map_err(|_| invalid("The message context could not be prepared."))??;
-        Ok((text, parts))
+        Ok((text, parts, issue))
     }
 
     pub(super) async fn composer_folder(&self, chat_id: &str) -> Result<PathBuf, SessionError> {
@@ -629,9 +650,8 @@ impl SessionManager {
     }
 }
 
-/// Files that hold keys and sign-ins: they are not attached and not shown. For who is not at this
-/// computer there are more of them ([`super::kept_from_bots`]).
-pub(super) fn restricted(path: &Path) -> bool {
+/// A credential or private-key file, by its name: never attached, shown or pushed by Ghost itself.
+pub(crate) fn restricted(path: &Path) -> bool {
     path.components().any(|part| {
         let name = part.as_os_str().to_string_lossy().to_ascii_lowercase();
         matches!(

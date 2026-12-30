@@ -169,6 +169,32 @@
           "pending": null
         },
         {
+          "id": "speed",
+          "name": "Speed",
+          "description": "How fast Claude answers, from the next turn.",
+          "category": "speed",
+          "kind": {
+            "type": "select",
+            "current": "standard",
+            "choices": [
+              {
+                "value": "standard",
+                "name": "Standard",
+                "description": "The model's ordinary speed",
+                "group": null
+              },
+              {
+                "value": "fast",
+                "name": "Fast",
+                "description": "The same model, up to 2.5 times faster",
+                "group": null
+              }
+            ]
+          },
+          "pending": null,
+          "note": "Up to 2.5 times faster, paid from usage credits instead of your plan. Each switch reads the whole chat again."
+        },
+        {
           "id": "aura.access",
           "name": "Access",
           "description": null,
@@ -264,7 +290,7 @@
         "agent_version": "2.1.310",
         "capabilities": {
           "images": true,
-          "steer": false,
+          "steer": true,
           "interrupt": true,
           "resume": true,
           "fork": true,

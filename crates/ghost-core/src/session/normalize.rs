@@ -316,11 +316,13 @@ impl Normalizer {
                 state,
                 detail,
                 sender,
+                step,
             } => GhostEvent::SteeringStatus {
                 message_id,
                 state,
                 detail: detail.map(|detail| cap_escaped(detail, MESSAGE_BYTES)),
                 sender,
+                step,
             },
             GhostEvent::UsageUpdated(mut usage) => {
                 if let Some(cost) = &mut usage.cost {
@@ -700,6 +702,16 @@ impl Normalizer {
     /// Every open card, oldest first.
     pub(crate) fn cards(&self) -> &[OpenCard] {
         &self.cards
+    }
+
+    /// The ids of everything that waits for an answer.
+    pub(crate) fn open_ids(&self) -> impl Iterator<Item = &str> {
+        let cards = self.cards.iter().map(|card| &card.request.request_id);
+        let questions = self
+            .questions
+            .iter()
+            .map(|question| &question.request.request_id);
+        cards.chain(questions).map(String::as_str)
     }
 
     pub(crate) fn has_open_requests(&self) -> bool {

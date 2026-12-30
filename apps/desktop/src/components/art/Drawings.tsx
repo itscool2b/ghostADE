@@ -135,6 +135,33 @@ export function DevicesDrawing() {
   );
 }
 
+/** No other computer yet: a laptop here, a larger one elsewhere, and the ghost at home there. */
+export function ComputersDrawing() {
+  return (
+    <Drawing ghost={{ x: 85, y: 5.5, width: 44 }}>
+      <Sheet d={boxPath(66, 36, 82, 46, 7)} i={0} />
+      <Line d="M107 82v7M94 89h26" i={1} />
+      <Sheet d={boxPath(20, 46, 60, 38, 6)} i={2} />
+      <Sheet d="M10 84h80l-4 6H14z" i={3} />
+      <Line d="M32 58h20M32 67h32" i={4} className="faded" />
+    </Drawing>
+  );
+}
+
+/** A list of bots with none linked: the ghost, and a bot it could talk to. */
+export function BotsDrawing() {
+  return (
+    <Drawing ghost={{ x: 14, y: 28, width: 48 }}>
+      <Line d="M68 52h14" i={0} className="dash" />
+      <Sheet d={boxPath(90, 30, 50, 44, 12)} i={1} />
+      <Line d="M115 30v-9" i={2} />
+      <Line d={ringPath(115, 17, 3.4)} i={3} />
+      <Line d="M106 47v7M124 47v7" i={4} className="ink" />
+      <Line d="M109 64h12" i={5} className="faded" />
+    </Drawing>
+  );
+}
+
 /** Automations with none made: a clock, and the ghost waiting behind it for the hour. */
 export function AutomationsDrawing() {
   return (
@@ -142,6 +169,22 @@ export function AutomationsDrawing() {
       <Sheet d={ringPath(80, 62, 29)} i={0} />
       <Line d="M80 38v3M80 83v3M56 62h3M101 62h3" i={1} className="faded" />
       <Line d="M80 62V46M80 62l11 7" i={2} className="ink" />
+    </Drawing>
+  );
+}
+
+/** Nothing was sent here yet: an open envelope with a letter in it, and the ghost behind it. */
+export function EnvelopeDrawing() {
+  return (
+    <Drawing
+      ghost={{ x: 88, y: 6, width: 44 }}
+      behind={<Line d="M36 44 80 14l44 30" i={0} className="faded" />}
+    >
+      <Sheet d="M46 50V25a5 5 0 0 1 5-5h34a5 5 0 0 1 5 5v25" i={1} />
+      <Line d="M56 31h22" i={2} className="ink" />
+      <Line d="M56 40h16" i={2} className="faded" />
+      <Sheet d={boxPath(36, 44, 88, 48, 7)} i={3} />
+      <Line d="M37 47l38 25a9 9 0 0 0 10 0l38-25" i={4} />
     </Drawing>
   );
 }
@@ -325,6 +368,21 @@ export function DecisionsDrawing() {
       <Sheet d="M72 38H36l-9 9 9 9h36Z" i={2} />
       <Line d="M82 23h22" i={3} className="ink" />
       <Line d="M42 47h20" i={3} className="faded" />
+    </Drawing>
+  );
+}
+
+/** No pull request, no issue: a branch that left the line and comes back to it, and who took it. */
+export function PullsDrawing() {
+  return (
+    <Drawing ghost={{ x: 58, y: 12, width: 44 }}>
+      <Line d="M10 80h140" i={0} />
+      <Line d="M28 80c10 0 8-26 18-26M114 54c10 0 8 26 18 26" i={1} />
+      <Sheet d={boxPath(46, 42, 68, 24, 8)} i={2} />
+      <Line d="M56 51h26" i={3} className="ink" />
+      <Line d="M56 58h40" i={3} className="faded" />
+      <Sheet d={ringPath(28, 80, 5)} i={1} />
+      <Sheet d={ringPath(132, 80, 5)} i={2} />
     </Drawing>
   );
 }

@@ -64,6 +64,7 @@ mod binary {
         for (flag, tool) in [
             ("--ghost-memory-helper", "ghost_memory_read"),
             ("--ghost-terminal-helper", "terminal_run"),
+            ("--ghost-files-helper", "read_file"),
         ] {
             let mut child = Command::new(env!("CARGO_BIN_EXE_ghost-cli"))
                 .args([flag, "--mcp"])

@@ -27,8 +27,8 @@ pub struct RemoteStatus {
     /// it is not connected.
     #[serde(default)]
     pub notifications: bool,
-    /// How this computer's connections stand against a Ghost account's plan. Absent where the
-    /// relay it is connected to counts nothing, and where a relay has never asked for an account.
+    /// How this computer stands in a Ghost account's plan. Absent where the relay it is connected
+    /// to counts nothing, and where a relay has never asked for an account.
     #[serde(default)]
     pub plan: Option<RemotePlan>,
     /// The card that links a bot, while it is open.
@@ -40,7 +40,7 @@ pub struct RemoteStatus {
     pub questions: Vec<RemoteBotQuestion>,
 }
 
-/// The relay counts connections against a Ghost account's plan
+/// The relay counts the computers of a Ghost account against its plan
 /// (`docs/remote-sessions.md`, "Plans"). What it said; the computer decides none of it.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
 pub struct RemotePlan {
@@ -48,19 +48,25 @@ pub struct RemotePlan {
     pub required: bool,
     /// The app holds an entitlement for this computer: someone is signed in.
     pub signed_in: bool,
-    /// The relay answered for the list as it stands. False while it has not yet, and while
-    /// nobody is signed in: `name`, `limit`, `used` and `paused` say nothing then.
+    /// The relay answered for this computer. False while it has not yet, and while nobody is
+    /// signed in: nothing below says anything then.
     pub settled: bool,
     /// `free` or `plus`; empty for a plan this build has no name for.
     pub name: String,
-    /// How many connections the account may hold at once.
+    /// How many computers the account has room for at once.
     pub limit: u32,
-    /// How many it holds, over every computer signed in to it.
-    pub used: u32,
-    /// The connections of this computer the relay does not serve, over the limit: a device's,
-    /// a bot link's or an automation's id.
+    /// How many computers of the account the relay serves, this one with them unless `no_room`.
+    /// Absent when it could not ask the account just now, and from a relay from before computers
+    /// were counted.
+    pub computers: Option<u32>,
+    /// The relay serves nothing on this computer: the account has no room for it, or could not
+    /// be asked (`computers` is absent then).
+    pub no_room: bool,
+    /// What the relay does not serve of this computer, by a device's, a bot link's or an
+    /// automation's id: all of it while there is no room, none of it otherwise. A relay from
+    /// before computers were counted names what was over its own count.
     pub paused: Vec<String>,
-    /// The pairing link that is open has no place: it would open nothing.
+    /// The pairing link that is open is one of them: it would open nothing.
     pub pairing_paused: bool,
 }
 
@@ -94,10 +100,11 @@ pub struct RemoteDevice {
     /// The app's version, as Ghost for iPhone gave it when it paired. A browser has none.
     #[serde(default)]
     pub app_version: Option<String>,
-    /// Ghost for iPhone turned notifications on: this computer knows where Apple delivers them.
+    /// It turned notifications on: this computer knows where they go (to Apple for Ghost for
+    /// iPhone, to the browser maker's push service for a browser).
     #[serde(default)]
     pub notifications: bool,
-    /// When Apple last took a notification for it.
+    /// When its push service last took a notification for it.
     #[serde(default)]
     pub last_push: Option<Millis>,
 }
