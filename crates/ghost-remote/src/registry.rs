@@ -21,6 +21,8 @@ use crate::crypto::{self, KEY_BYTES};
 
 mod bots;
 pub use bots::{BotRights, Changed, Day, Standing};
+mod questions;
+pub use questions::{Became, LinkAt, NewLink, Question, SignIn, SignedOut, Signout};
 
 pub const MAX_DEVICES: usize = 16;
 pub const MAX_BOTS: usize = 16;
@@ -50,6 +52,8 @@ pub enum RegistryError {
     TooManyQueued,
     #[error("This device has {MAX_QUEUED} tasks queued for tonight already. Take one off first.")]
     TooManyQueuedByDevice,
+    #[error("That link is not here any more.")]
+    NoSuchLink,
 }
 
 /// Who handed a task over or queued it: a bot link (an automation is one), or the person from a
@@ -133,6 +137,10 @@ pub struct Device {
     /// When Apple last took a notification for it, in Unix milliseconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_push: Option<i64>,
+    /// What runs on it has asked whether a bot waits to be linked, so it can show such a question:
+    /// it is told of one also while it is not connected.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bot_asks: bool,
 }
 
 /// Where a device's notifications go: its address at Apple (hex, as the app gave it, in lower
@@ -163,6 +171,7 @@ pub struct PushTarget {
     pub push: Option<Push>,
     pub activity: Option<ActivityToken>,
     pub following: Vec<String>,
+    pub bot_asks: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -251,6 +260,9 @@ pub struct Bot {
     /// Who signed in, for a link made with the card.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client: Option<BotClient>,
+    /// How its bot signed in. None for a link whose bot was given an address or a key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signin: Option<SignIn>,
 }
 
 /// Who asked to be linked, as the sign-in saw it (`ghost_protocol::remote::RemoteBotClient`).
@@ -327,6 +339,9 @@ struct Stored {
     /// What was last seen of each task's pull request, by the task's chat.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     prs: Vec<PrSeen>,
+    /// What became of the programs that asked to be linked, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    questions: Vec<Question>,
 }
 
 /// What a task's watcher last saw of its pull request.
@@ -444,6 +459,10 @@ pub struct Registry {
     scope: String,
     /// The website new pairing links and bot addresses point at.
     site: String,
+    /// Why something that is so in this run is not saved yet.
+    unsaved: Option<String>,
+    /// Several changes are being made that are saved together at their end.
+    holding: bool,
 }
 
 impl Registry {
@@ -482,6 +501,7 @@ impl Registry {
                     queued: Vec::new(),
                     night: Vec::new(),
                     prs: Vec::new(),
+                    questions: Vec::new(),
                 }
             }
             Err(error) => return Err(RegistryError::Read(error.to_string())),
@@ -492,6 +512,8 @@ impl Registry {
             pairing: None,
             scope: String::new(),
             site: String::new(),
+            unsaved: None,
+            holding: false,
         })
     }
 
@@ -541,6 +563,9 @@ impl Registry {
     }
 
     fn save(&self) -> Result<(), RegistryError> {
+        if self.holding {
+            return Ok(());
+        }
         let save = |error: std::io::Error| RegistryError::Save(error.to_string());
         let folder = self
             .path
@@ -552,7 +577,10 @@ impl Registry {
         let bytes = serde_json::to_vec_pretty(&self.stored)
             .map_err(|error| RegistryError::Save(error.to_string()))?;
         file.write_all(&bytes).map_err(save)?;
-        file.as_file().sync_all().map_err(save)?;
+        // For a power cut, which no test here has to live through: a busy disk takes a second for it.
+        if !cfg!(test) {
+            file.as_file().sync_all().map_err(save)?;
+        }
         file.persist(&self.path)
             .map_err(|error| RegistryError::Save(error.error.to_string()))?;
         Ok(())
@@ -1083,6 +1111,7 @@ impl Registry {
             activity: None,
             following: Vec::new(),
             last_push: None,
+            bot_asks: false,
         };
         self.stored.devices.push(device.clone());
         if let Err(error) = self.save() {
@@ -1319,6 +1348,7 @@ impl Registry {
                     push: device.push.clone(),
                     activity: device.activity.clone(),
                     following: device.following.clone(),
+                    bot_asks: device.bot_asks,
                 })
             })
             .collect()
@@ -1333,7 +1363,19 @@ impl Registry {
             push: device.push.clone(),
             activity: device.activity.clone(),
             following: device.following.clone(),
+            bot_asks: device.bot_asks,
         })
+    }
+
+    /// What runs on the open workspace's device `id` can show a bot's question: it asked for one.
+    /// Written once.
+    pub fn shows_bot_asks(&mut self, id: &str) {
+        if let Some(device) = self.device_here(id)
+            && !device.bot_asks
+        {
+            device.bot_asks = true;
+            let _ = self.save();
+        }
     }
 
     /// Notes that the app on the open workspace's device `id` started, sent to or answered
@@ -1414,6 +1456,7 @@ impl Registry {
             lowering: false,
             kind: String::new(),
             client: None,
+            signin: None,
         });
         if let Err(error) = self.save() {
             self.stored.bots.pop();

@@ -44,9 +44,11 @@ use crate::{
 
 mod app;
 mod bots;
+mod card;
 mod notify;
 mod session;
 mod uploads;
+pub use card::Gone;
 use session::{Received, bot_answer, bot_links, closed, receive, seal};
 pub(crate) use uploads::send_with;
 
@@ -121,6 +123,8 @@ enum Control {
     /// The entitlement or the pairing link changed: a relay that counts hears of it. Nothing
     /// else is looked at, so what a browser is told keeps its order.
     Plan,
+    /// Something is to be said about signing a bot in ([`Serving::card`]).
+    Card,
     /// Sweep now, as if this much later than now (tests: staged photos and waiting
     /// notifications expiring).
     Sweep(Duration),
@@ -161,6 +165,8 @@ struct Shared {
     plan: Mutex<crate::plan::State>,
     /// What the bot links' rules keep while the service runs ([`bots`]).
     bots: bots::State,
+    /// The card that links a bot, and who asks on it.
+    card: card::Cards,
     config: Config,
 }
 
@@ -190,6 +196,8 @@ impl Service {
         // Devices and bot links issued under another site are not this copy's to accept.
         registry.set_site(&config.site);
         registry.set_scope(&config.profile);
+        let gone = card::wake(&mut registry);
+        let (control, receiver) = unbounded_channel();
         let shared = Arc::new(Shared {
             link: Mutex::new(if registry.enabled() {
                 RemoteLink::Connecting
@@ -210,15 +218,16 @@ impl Service {
             tell_wake: tokio::sync::Notify::new(),
             plan: Mutex::new(crate::plan::State::default()),
             bots: bots::State::default(),
+            card: card::Cards::new(control.downgrade(), gone),
             config,
         });
-        let (control, receiver) = unbounded_channel();
         runtime.spawn(run(shared.clone(), receiver));
         runtime.spawn(tell(shared.clone()));
         runtime.spawn(tonight(shared.clone()));
         runtime.spawn(pulls(shared.clone()));
         runtime.spawn(bots::upkeep(shared.clone()));
         runtime.spawn(door(shared.clone()));
+        runtime.spawn(card::clock(shared.clone()));
         Ok(Self { shared, control })
     }
 
@@ -246,6 +255,7 @@ impl Service {
         let mut registry = lock(&self.shared.registry);
         let connected = lock(&self.shared.connected);
         let told = lock(&self.shared.told);
+        let (card, questions) = card::status(&self.shared, &registry);
         RemoteStatus {
             enabled: registry.enabled(),
             link: lock(&self.shared.link).clone(),
@@ -328,12 +338,17 @@ impl Service {
                             proven: client.proven,
                         }
                     }),
-                    signed_out: None,
-                    approved_on: None,
+                    signed_out: bot
+                        .out()
+                        .map(|out| ghost_protocol::remote::RemoteBotSignedOut {
+                            at: out.at,
+                            reason: out.why.sentence().to_owned(),
+                        }),
+                    approved_on: bot.signin.as_ref().and_then(|signin| signin.on.clone()),
                 })
                 .collect(),
-            card: None,
-            questions: Vec::new(),
+            card,
+            questions,
             pairing_expires_at: registry.pairing(now()).map(|pairing| pairing.expires_at),
             keep_awake: registry.keep_awake(),
             notifications: notify::relays(&self.shared),
@@ -382,6 +397,9 @@ impl Service {
     }
 
     pub fn set_enabled(&self, enabled: bool) -> Result<(), RegistryError> {
+        if !enabled {
+            self.close_bot_card();
+        }
         lock(&self.shared.registry).set_enabled(enabled)?;
         if !enabled {
             *lock(&self.shared.link) = RemoteLink::Off;
@@ -463,6 +481,8 @@ impl Service {
         let Some(new) = registry.renew_bot(id, now())? else {
             return Ok(None);
         };
+        // Its bot is given a key again, and does not sign in any more.
+        registry.takes_a_key(id);
         let link = self.link_of(&registry, new);
         drop(registry);
         self.refresh();
@@ -526,6 +546,8 @@ impl Service {
             self.forget_bot(id, &scope);
         }
         self.refresh();
+        // The card it was made with goes too, and the relay hears that its keys are to end.
+        card::turn(&self.shared, None, |_| ());
         Ok(())
     }
 
@@ -585,7 +607,13 @@ impl Service {
 
     /// Another profile was opened: browsers start over from its chats.
     pub fn profile_changed(&self, profile: &str) {
-        lock(&self.shared.registry).set_scope(profile);
+        // A bot is linked with the workspace its question came to, or not at all.
+        card::turn(&self.shared, None, |desk| {
+            if desk.registry.scope() != profile {
+                desk.close("elsewhere");
+            }
+            desk.registry.set_scope(profile);
+        });
         let _ = self.control.send(Control::Reset);
         (self.shared.config.changed)();
     }
@@ -594,6 +622,7 @@ impl Service {
     pub fn shutdown(&self) {
         self.shared.closing.store(true, Ordering::Relaxed);
         let _ = self.control.send(Control::Shutdown);
+        self.shared.card.nudge();
     }
 }
 
@@ -1617,6 +1646,8 @@ struct Session {
     /// and does nothing, so a slow open can never replace the chat asked for after it.
     follow: Arc<AtomicU64>,
     following: Arc<tokio::sync::Mutex<()>>,
+    /// It asked whether a bot waits to be linked: it is told when that changes.
+    asks: bool,
     /// The session is over: an open still waiting its turn must not start following for it.
     ended: Arc<AtomicBool>,
     /// Photos it staged for a message, freed when it ends.
@@ -1706,6 +1737,7 @@ async fn run(shared: Arc<Shared>, mut control: UnboundedReceiver<Control>) {
                 set_link(&shared, RemoteLink::Online);
                 let ended = serve(&shared, socket, entitlement, &mut control).await;
                 lock(&shared.connected).clear();
+                card::turn(&shared, None, |desk| desk.signs(None));
                 {
                     // What a relay said holds for its socket only.
                     let mut plan = lock(&shared.plan);
@@ -1721,15 +1753,21 @@ async fn run(shared: Arc<Shared>, mut control: UnboundedReceiver<Control>) {
             Err(reason) => reason,
         };
         failures = failures.saturating_add(1);
+        card::turn(&shared, None, |desk| desk.offline(&reason));
         set_link(&shared, RemoteLink::Offline { reason });
         // 2, 4, 8 ... 60 seconds, and at once when Settings changes.
         let wait = Duration::from_secs(2u64.saturating_pow(failures.min(6)).min(60));
-        tokio::select! {
-            () = tokio::time::sleep(wait) => {}
-            message = control.recv() => match message {
-                Some(Control::Shutdown) | None => return,
-                Some(_) => {}
-            },
+        let again = Instant::now() + wait;
+        loop {
+            tokio::select! {
+                () = tokio::time::sleep_until(again) => break,
+                message = control.recv() => match message {
+                    Some(Control::Shutdown) | None => return,
+                    // There is nobody to say it to. The next connection says all there is to say.
+                    Some(Control::Card) => {}
+                    Some(_) => break,
+                },
+            }
         }
     }
 }
@@ -1828,6 +1866,7 @@ async fn serve(
         listed: None,
         listing: 0,
         accepting: Vec::new(),
+        asked: None,
     };
     let mut ping = tokio::time::interval(PING_EVERY);
     let mut sweep = tokio::time::interval(SWEEP_EVERY);
@@ -1895,6 +1934,10 @@ async fn serve(
                 Some(Control::Refresh) => state.refresh(),
                 Some(Control::Plan) => {
                     state.plan();
+                    None
+                }
+                Some(Control::Card) => {
+                    state.card();
                     None
                 }
                 Some(Control::Sweep(later)) => {
@@ -2001,6 +2044,8 @@ struct Serving {
     /// Sockets accepted for a connection the relay has not been told of yet: each is named to
     /// the relay once it answered every list sent so far, never before.
     accepting: Vec<String>,
+    /// The bot's question the devices on this socket were last told of.
+    asked: Option<wire::BotAsked>,
 }
 
 impl Serving {
@@ -2088,9 +2133,13 @@ impl Serving {
                 // It counts connections: it is shown this computer's list from here on.
                 lock(&self.shared.plan).counted = crate::plan::relay_counts(body);
                 self.plan();
+                // It signs bots in: it hears of the links and the card, and until then nobody can.
+                let signs = crate::card::relay_signs(body);
+                card::turn(&self.shared, None, |desk| desk.signs(Some(signs)));
                 (self.shared.config.changed)();
             }
             FromRelay::Pushed(body) => notify::answered(&self.shared, body),
+            FromRelay::SignIn(body) => card::heard(&self.shared, body),
             // How the list fared. Sockets that waited for it are named to the relay now.
             FromRelay::Plan(body) => {
                 if let Some(read) = crate::plan::report(body) {
@@ -2168,9 +2217,11 @@ async fn answer_call(shared: &Arc<Shared>, mut call: BotCall, automations: bool)
             registry.standing(&call.bot),
         )
     };
-    // A link's first call: Settings, which may still show the link's address, says so.
+    // A link's first call: Settings, which may still show the link's address, says so, and the
+    // card it was made with.
     if first {
         (shared.config.changed)();
+        card::came(shared, &call.bot);
     }
     let refused = |text: &str| Some(bot::Answer::failed_for("refused", text));
     let refused = if expired {
@@ -2563,6 +2614,7 @@ impl Serving {
         }
         self.end_removed_devices();
         self.plan();
+        self.card();
         None
     }
 
