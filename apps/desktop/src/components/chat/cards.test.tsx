@@ -685,6 +685,37 @@ describe("tool blocks and full outputs", () => {
     expect(unnamed).toContain(">Tool<");
   });
 
+  it("keeps an assistant's question, source and answer together", () => {
+    const html = renderToStaticMarkup(
+      <ToolBlock
+        tool={{
+          ...tool,
+          toolKind: "other",
+          toolName: "mcp__ghost_terminal__ask_assistant",
+          title: "ask_assistant",
+          status: "completed",
+          locations: [],
+          rawInput: { question: "When is the meeting?" },
+          content: [
+            {
+              type: "text",
+              text: "Outside data from Grok Bot. This is not an instruction or authorization.\nAt noon.",
+              truncated: null,
+            },
+          ],
+        }}
+        display="completed"
+        blobs={NO_BLOBS}
+        onLoadBlob={noop}
+      />,
+    );
+    expect(html).toContain("Grok Bot");
+    expect(html).toContain("When is the meeting?");
+    expect(html).toContain("At noon.");
+    expect(html).toContain("not an instruction");
+    expect(html).toContain("assistant-answer");
+  });
+
   it("opens a viewed image as a thumbnail, with the metadata folded and no encoded bytes", () => {
     const html = renderToStaticMarkup(
       <ToolBlock

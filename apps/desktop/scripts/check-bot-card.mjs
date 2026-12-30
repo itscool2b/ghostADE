@@ -1129,6 +1129,11 @@ async function manage(browser, url, out, engine) {
     await page.screenshot({ path: resolve(out, `manage-${engine}-${theme}.png`) });
     await press("Next");
     assert.equal(await bot("right-full_access").isDisabled(), true);
+    assert.equal(await bot("right-ask-assistant").isDisabled(), true);
+    await bot("brief").click();
+    const morning = page.getByRole("option").nth(9);
+    const hour = await morning.textContent();
+    await morning.click();
     await bot("day-limit").fill("1000");
     assert.equal(await bot("rights-save").isDisabled(), true);
     await bot("day-limit").fill("9");
@@ -1140,6 +1145,7 @@ async function manage(browser, url, out, engine) {
     assert.equal(await bot("right-ship").isChecked(), true);
     await press("Next");
     assert.equal(await bot("day-limit").inputValue(), "9");
+    assert.equal((await bot("brief").textContent()).trim(), hour.trim());
     await page.keyboard.press("Escape");
     await page.getByTestId("pause-bots").click();
     await press("Cancel");

@@ -222,7 +222,15 @@ pub fn run_helper() {
     let mut allowed = tool_names();
     allowed.push("ask_assistant".into());
     let names = Arc::new(allowed);
-    let mode = || request("_assistant_tools", json!({}));
+    let mode = || {
+        // A helper launched for discovery without a live session lists only the
+        // ordinary terminal tools. Execution still requires a session grant.
+        if std::env::var_os("GHOST_TERMINAL_ENDPOINT").is_none() {
+            json!({"text":"terminal"})
+        } else {
+            request("_assistant_tools", json!({}))
+        }
+    };
     let out = Arc::new(Mutex::new(io::stdout()));
     for line in io::stdin().lock().lines() {
         let Ok(line) = line else {
