@@ -12,7 +12,9 @@ use super::closing::{Of, Unfinished, WorkKind};
 use super::workspace::{bounded, checked_folder, missing, usable};
 use super::*;
 use crate::chatstore::organization::{Organization, OrganizationCommand};
-use crate::gitworkspaces::{NewChatPlan, NewChatRequest, PullChatPlan, PullChatRequest, PullFrom};
+use crate::gitworkspaces::{
+    NewChatPlan, NewChatRequest, PullChatPlan, PullChatRequest, PullFrom, same_folder,
+};
 
 pub(super) struct Prepared {
     chat_id: String,
@@ -37,6 +39,8 @@ pub(super) enum Begin {
         /// Its own branch, when the chat may work on it.
         branch: Option<String>,
         base: String,
+        /// The commit GitHub says it stands at.
+        head: String,
     },
 }
 
@@ -120,6 +124,7 @@ impl SessionManager {
                 repository,
                 branch,
                 base,
+                head,
             } => {
                 let reviewed = self
                     .worktrees()?
@@ -128,6 +133,7 @@ impl SessionManager {
                         folder: &source,
                         number: *number,
                         repository,
+                        head,
                         from: match branch {
                             Some(branch) => PullFrom::Branch(branch),
                             None => PullFrom::Base(base),
@@ -136,8 +142,31 @@ impl SessionManager {
                     .await;
                 match reviewed {
                     Ok(PullChatPlan::Worktree(plan)) => Ok(NewChatPlan::Worktree(plan)),
-                    Ok(PullChatPlan::Taken { branch, path }) => {
-                        return Err(self.taken(&branch, &path, &source).await);
+                    Ok(PullChatPlan::Taken {
+                        branch,
+                        path: taken,
+                        whole,
+                    }) => {
+                        if !same_folder(&taken, &source) {
+                            return Err(self.taken(&branch, &taken).await);
+                        }
+                        let behind = if whole {
+                            ""
+                        } else {
+                            " GitHub has commits that this folder does not have yet."
+                        };
+                        return Ok(WorktreeChatPreview::InFolder {
+                            folder: path,
+                            message: format!(
+                                "{branch} is checked out in the project's own folder, so the chat works there.{behind}"
+                            ),
+                            chip: WorktreeChatChip {
+                                mode: ChatFolderMode::Direct,
+                                starting_branch: Some(branch.clone()),
+                                branch: Some(branch),
+                                label: format!("Direct in {}", preview.folder.display_name),
+                            },
+                        });
                     }
                     Err(error) => Err(error),
                 }

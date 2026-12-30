@@ -18,7 +18,9 @@ mod publication;
 mod pull_chat;
 #[cfg(test)]
 mod pull_chat_tests;
-pub(crate) use pull_chat::{PullChatPlan, PullChatRequest, PullFrom, pull_reference, same_folder};
+#[cfg(test)]
+pub(crate) use pull_chat::pull_reference;
+pub(crate) use pull_chat::{PullChatPlan, PullChatRequest, PullFrom, same_folder};
 mod pull_request;
 
 pub use branch_diff::{BranchChanges, BranchDiff, BranchFile};

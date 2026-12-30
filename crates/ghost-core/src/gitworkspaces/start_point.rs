@@ -82,7 +82,7 @@ pub(super) enum Fetch {
     Refused(String),
 }
 
-/// Recent fetches by repository (common directory), remote and branch.
+/// Recent fetches by repository (common directory), remote and what was fetched into what.
 pub(super) type FetchTable = HashMap<(PathBuf, String, String), (Instant, Fetch)>;
 
 fn invalid(message: impl Into<String>) -> GitError {
@@ -261,32 +261,21 @@ impl GitWorkspaces {
         branch: &str,
     ) -> Fetch {
         let refspec = format!("+refs/heads/{branch}:refs/remotes/{remote}/{branch}");
-        self.fetch_once(git, source, remote, branch, &refspec).await
+        self.fetch_once(git, source, remote, &refspec, false).await
     }
 
-    /// Fetches the commits of a pull request into the name Ghost keeps them under.
-    pub(super) async fn fetch_pull(
+    /// Fetches what `refspec` names, or reuses a recent outcome of the same unless it has to be
+    /// asked `again`.
+    pub(super) async fn fetch_once(
         &self,
         git: &Git,
         source: &Inspection,
         remote: &str,
-        number: u32,
-    ) -> Fetch {
-        let there = format!("refs/pull/{number}/head");
-        let refspec = format!("+{there}:{}", super::pull_chat::pull_reference(number));
-        self.fetch_once(git, source, remote, &there, &refspec).await
-    }
-
-    async fn fetch_once(
-        &self,
-        git: &Git,
-        source: &Inspection,
-        remote: &str,
-        what: &str,
         refspec: &str,
+        again: bool,
     ) -> Fetch {
-        let key = (source.common.clone(), remote.to_owned(), what.to_owned());
-        {
+        let key = (source.common.clone(), remote.to_owned(), refspec.to_owned());
+        if !again {
             let fetched = self
                 .fetched
                 .lock()

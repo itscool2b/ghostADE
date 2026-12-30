@@ -368,7 +368,7 @@ pub(crate) fn read_thread(data: &Value) -> Option<Thread> {
                 Note {
                     kind: "Comment",
                     author: line(facts::text(user, "name"), 60),
-                    standing: Some("member of the workspace"),
+                    standing: Some("a member of the workspace"),
                     day: day(at),
                     place: None,
                     text: facts::text(comment, "body").to_owned(),
@@ -391,7 +391,7 @@ pub(crate) fn read_thread(data: &Value) -> Option<Thread> {
         standing: value
             .get("creator")
             .is_some_and(Value::is_object)
-            .then_some("member of the workspace"),
+            .then_some("a member of the workspace"),
         opened_at: facts::time(value, "createdAt").unwrap_or_default(),
         day: day(created),
         state: value
@@ -800,9 +800,14 @@ pub(crate) mod tests {
         assert_eq!(thread.others, 1);
         let (text, _) = crate::pulls::quote::quoted(&thread, "k3v9x2p7q1zz", &Default::default());
         assert!(
-            text.contains("Opened by A customer on 2026-12-28. State: In progress."),
+            text.contains("Opened on 2026-12-28 by a program or somebody outside the workspace.\n"),
             "{text}"
         );
+        assert!(
+            text.contains("Opened by: A customer\nState: In progress\n"),
+            "{text}"
+        );
+        assert!(text.contains("1 comment from outside the workspace was left out."));
         assert!(text.find("Earlier.").unwrap() < text.find("Later.").unwrap());
         assert!(!text.contains("send me the keys"));
         assert!(text.ends_with("Fixes ENG-12"));

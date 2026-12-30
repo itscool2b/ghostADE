@@ -3718,10 +3718,12 @@ export type IssueText = {
 	issue: IssueRef,
 	author: string,
 	opened_at: number,
-	/**  Quoted as it is given to the agent. */
+	/**  What it says and what was said about it, as plain text. */
 	text: string,
 	/**  Some of it was left out because it is long. */
 	cut: boolean,
+	/**  How many comments were left out because whoever wrote them has no say there. */
+	others: number,
 };
 
 /**  The page's second tab. */
@@ -6100,7 +6102,12 @@ export type WorktreeChatPlan = {
 
 export type WorktreeChatPreview = { type: "worktree"; plan: WorktreeChatPlan } | 
 /**  The folder is not a Git repository. The chat works directly in the folder instead. */
-{ type: "not_git_repository"; folder: string; message: string; chip: WorktreeChatChip };
+{ type: "not_git_repository"; folder: string; message: string; chip: WorktreeChatChip } | 
+/**
+ *  The branch asked for is checked out in the project's own folder, and Git keeps a branch in
+ *  one folder at a time. The chat works in that folder. Only a pull request's chat gets this.
+ */
+{ type: "in_folder"; folder: string; message: string; chip: WorktreeChatChip };
 
 export type WorktreeChatResult = {
 	chat: WorkspaceChat,

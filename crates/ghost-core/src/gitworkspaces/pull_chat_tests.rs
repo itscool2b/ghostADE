@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use super::pull_chat::pull_reference;
 use super::tests::{Rig, rig};
 use super::*;
 use crate::pulls::shape::Repository;
@@ -20,15 +21,30 @@ async fn present(rig: &Rig, folder: &Path, reference: &str) -> Option<String> {
     git::resolve_commit(&rig.git, folder, reference).await.ok()
 }
 
-fn app() -> Vec<Repository> {
-    vec![Repository::parse("acme/app").expect("name")]
+fn named(names: &[&str]) -> Vec<Repository> {
+    names
+        .iter()
+        .map(|name| Repository::parse(name).expect("name"))
+        .collect()
 }
 
-/// The rig's folder with `origin` at github.com/acme/app, which Git is told to find in a bare
-/// folder beside it.
+fn app() -> Vec<Repository> {
+    named(&["acme/app"])
+}
+
+/// The rig's folder with `origin` at github.com/acme/app.
 async fn with_github(rig: &Rig) -> PathBuf {
-    let origin = rig.work.with_file_name("acme-app.git");
+    with_remote(rig, "origin", "acme/app").await
+}
+
+/// The rig's folder with a remote at github.com/`name`, which Git is told to find in a bare folder
+/// beside it.
+async fn with_remote(rig: &Rig, remote: &str, name: &str) -> PathBuf {
+    let origin = rig
+        .work
+        .with_file_name(format!("{}.git", name.replace('/', "-")));
     let path = origin.to_string_lossy().replace('\\', "/");
+    let address = format!("https://github.com/{name}.git");
     git_in(
         rig,
         &rig.work,
@@ -38,20 +54,11 @@ async fn with_github(rig: &Rig) -> PathBuf {
     git_in(
         rig,
         &rig.work,
-        &[
-            "config",
-            &format!("url.{path}.insteadOf"),
-            "https://github.com/acme/app.git",
-        ],
+        &["config", &format!("url.{path}.insteadOf"), &address],
     )
     .await;
-    git_in(
-        rig,
-        &rig.work,
-        &["remote", "add", "origin", "https://github.com/acme/app.git"],
-    )
-    .await;
-    git_in(rig, &rig.work, &["push", "-q", "origin", "main"]).await;
+    git_in(rig, &rig.work, &["remote", "add", remote, &address]).await;
+    git_in(rig, &rig.work, &["push", "-q", remote, "main"]).await;
     origin
 }
 
@@ -132,23 +139,42 @@ async fn commit_there(
     commit
 }
 
-async fn review(rig: &Rig, from: PullFrom<'_>) -> Result<PullChatPlan> {
-    let repository = app();
+/// Pull request 7 of the repository with these names, which GitHub says stands at `head`.
+async fn review_of(
+    rig: &Rig,
+    repository: &[Repository],
+    head: &str,
+    from: PullFrom<'_>,
+) -> Result<PullChatPlan> {
     rig.service
         .pull_chat_preview(PullChatRequest {
             chat_id: "chat",
             folder: &rig.work,
             number: 7,
-            repository: &repository,
+            repository,
+            head,
             from,
         })
         .await
 }
 
+/// Pull request 7 of acme/app, where GitHub knows what the bare folder does.
+async fn review(rig: &Rig, from: PullFrom<'_>) -> Result<PullChatPlan> {
+    let reference = match from {
+        PullFrom::Branch(branch) => format!("refs/heads/{branch}"),
+        PullFrom::Base(_) => "refs/pull/7/head".into(),
+    };
+    let origin = rig.work.with_file_name("acme-app.git");
+    let head = present(rig, &origin, &reference).await;
+    review_of(rig, &app(), &head.unwrap_or("0".repeat(40)), from).await
+}
+
 async fn plan(rig: &Rig, from: PullFrom<'_>) -> WorktreeChatPlan {
     match review(rig, from).await.expect("review") {
         PullChatPlan::Worktree(plan) => *plan,
-        PullChatPlan::Taken { branch, path } => panic!("{branch} is taken by {}", path.display()),
+        PullChatPlan::Taken { branch, path, .. } => {
+            panic!("{branch} is taken by {}", path.display())
+        }
     }
 }
 
@@ -242,7 +268,12 @@ async fn a_chat_gets_the_pull_requests_branch_and_pushes_back_to_it() {
         .await
         .expect("review")
     {
-        PullChatPlan::Taken { branch, path } => {
+        PullChatPlan::Taken {
+            branch,
+            path,
+            whole,
+        } => {
+            assert!(whole, "it was brought up to GitHub's");
             assert_eq!(branch, "fix/login");
             assert!(same_folder(&path, &folder), "{}", path.display());
         }
@@ -349,6 +380,7 @@ async fn commits_only_this_computer_has_are_never_left_behind() {
         ["Your local topic has 1 commit that origin/topic does not, so the chat starts from it."]
     );
 
+    // GitHub knows of it already, so what was fetched a moment ago is too old and fetched again.
     commit_there(
         &rig,
         &origin,
@@ -358,7 +390,6 @@ async fn commits_only_this_computer_has_are_never_left_behind() {
         "refs/heads/topic",
     )
     .await;
-    rig.service.fetched.lock().expect("fetched").clear();
     let review = plan(&rig, PullFrom::Branch("topic")).await;
     assert_eq!(review.starting_commit, mine);
     assert_eq!(
@@ -420,8 +451,16 @@ async fn somebody_elses_files_are_fetched_to_read_and_never_checked_out() {
         "{:?}",
         review.warnings
     );
-    assert!(rig.service.has_pull(&rig.work, 7).await);
-    assert!(!rig.service.has_pull(&rig.work, 8).await);
+    let kept = pull_reference(&app()[0], 7);
+    assert!(
+        review.warnings[0].contains(&format!("to read as {kept};")),
+        "{:?}",
+        review.warnings
+    );
+    let found = rig.service.kept_pull(&rig.work, &app(), 7, &theirs).await;
+    assert_eq!(found.as_deref(), Some(kept.as_str()));
+    let none = rig.service.kept_pull(&rig.work, &app(), 8, &theirs).await;
+    assert_eq!(none, None);
     let worktree = rig
         .service
         .new_chat_apply("chat", &review.token)
@@ -434,7 +473,7 @@ async fn somebody_elses_files_are_fetched_to_read_and_never_checked_out() {
         "their orders are not a file of the chat's"
     );
     assert_eq!(
-        present(&rig, &folder, "refs/ghost/pull/7").await.as_deref(),
+        present(&rig, &folder, &kept).await.as_deref(),
         Some(theirs.as_str()),
         "the chat can read them"
     );
@@ -452,16 +491,156 @@ async fn somebody_elses_files_are_fetched_to_read_and_never_checked_out() {
 
     // Once no chat is about it, its commits go again.
     rig.service
-        .drop_pulls(&rig.work, &HashSet::from([7]))
+        .drop_pulls(&rig.work, &app(), &HashSet::from([7]))
         .await
         .expect("kept");
-    assert!(rig.service.has_pull(&rig.work, 7).await);
+    assert!(present(&rig, &rig.work, &kept).await.is_some());
     rig.service
-        .drop_pulls(&rig.work, &HashSet::new())
+        .drop_pulls(&rig.work, &app(), &HashSet::new())
         .await
         .expect("dropped");
-    assert!(!rig.service.has_pull(&rig.work, 7).await);
+    assert!(present(&rig, &rig.work, &kept).await.is_none());
     assert!(present(&rig, &rig.work, "refs/heads/main").await.is_some());
+}
+
+/// A person's copy and the repository it was made from are two remotes of one clone, and both
+/// have a pull request 7.
+#[tokio::test]
+async fn a_number_in_two_repositories_is_two_pull_requests() {
+    let rig = rig().await;
+    let copy = with_remote(&rig, "origin", "me/app").await;
+    let parent = with_remote(&rig, "upstream", "acme/app").await;
+    let main = git_in(&rig, &rig.work, &["rev-parse", "HEAD"]).await;
+    let there = "refs/pull/7/head";
+    let to_copy = commit_there(&rig, &copy, &main, "copy.txt", "1\n", there).await;
+    let to_parent = commit_there(&rig, &parent, &main, "parent.txt", "2\n", there).await;
+    let both = [
+        (named(&["me/app"]), &to_copy),
+        (named(&["acme/app"]), &to_parent),
+    ];
+    for (names, head) in &both {
+        let kept = pull_reference(&names[0], 7);
+        let review = review_of(&rig, names, head, PullFrom::Base("main")).await;
+        match review.expect("review") {
+            PullChatPlan::Worktree(plan) => assert!(plan.warnings[0].contains(&kept)),
+            PullChatPlan::Taken { .. } => panic!("it is a new branch"),
+        }
+    }
+    // The second did not take the first one's place, and each is found under its own.
+    for (names, head) in &both {
+        let kept = pull_reference(&names[0], 7);
+        assert_eq!(
+            present(&rig, &rig.work, &kept).await.as_deref(),
+            Some(head.as_str())
+        );
+        let found = rig.service.kept_pull(&rig.work, names, 7, head).await;
+        assert_eq!(found, Some(kept));
+    }
+    // No other repository's number 7 is one of them.
+    let other = named(&["acme/other"]);
+    let found = rig.service.kept_pull(&rig.work, &other, 7, &to_copy).await;
+    assert_eq!(found, None);
+    // Chats on one repository's say nothing about the other's.
+    rig.service
+        .drop_pulls(&rig.work, &both[0].0, &HashSet::new())
+        .await
+        .expect("dropped");
+    let copys = pull_reference(&both[0].0[0], 7);
+    let parents = pull_reference(&both[1].0[0], 7);
+    assert!(present(&rig, &rig.work, &copys).await.is_none());
+    assert_eq!(
+        present(&rig, &rig.work, &parents).await,
+        Some(to_parent.clone())
+    );
+}
+
+#[tokio::test]
+async fn a_repository_that_was_renamed_is_found_by_what_github_calls_it() {
+    let rig = rig().await;
+    let origin = with_remote(&rig, "origin", "old-owner/App").await;
+    let main = git_in(&rig, &rig.work, &["rev-parse", "HEAD"]).await;
+    let there = "refs/pull/7/head";
+    let theirs = commit_there(&rig, &origin, &main, "new.txt", "1\n", there).await;
+    // Fetched while it had its old name, however anybody writes that.
+    let before = named(&["OLD-owner/app"]);
+    let old = pull_reference(&before[0], 7);
+    assert_eq!(old, pull_reference(&named(&["old-owner/App"])[0], 7));
+    review_of(&rig, &before, &theirs, PullFrom::Base("main"))
+        .await
+        .expect("review");
+    assert!(present(&rig, &rig.work, &old).await.is_some());
+
+    // GitHub calls it something else now, and says that this is the same one.
+    let now = named(&["new-owner/Tool", "old-owner/app"]);
+    let found = rig.service.kept_pull(&rig.work, &now, 7, &theirs).await;
+    assert_eq!(found, Some(old.clone()));
+    // Without that word, the same number and the same commit are not enough.
+    let found = rig
+        .service
+        .kept_pull(&rig.work, &now[..1], 7, &theirs)
+        .await;
+    assert_eq!(found, None);
+    // Fetched anew it stands under its name of today, through the address of then.
+    review_of(&rig, &now, &theirs, PullFrom::Base("main"))
+        .await
+        .expect("review");
+    let new = pull_reference(&now[0], 7);
+    assert_ne!(new, old);
+    let found = rig.service.kept_pull(&rig.work, &now, 7, &theirs).await;
+    assert_eq!(found, Some(new.clone()));
+    // Once no chat is about it, it is gone under every name it had.
+    rig.service
+        .drop_pulls(&rig.work, &now, &HashSet::new())
+        .await
+        .expect("dropped");
+    for name in [&old, &new] {
+        assert!(present(&rig, &rig.work, name).await.is_none(), "{name}");
+    }
+}
+
+/// An address can lead to another repository than it did, one with a number 7 and a branch of the
+/// same name. What came from there is not what GitHub speaks of, and nothing starts from it.
+#[tokio::test]
+async fn what_is_not_the_commit_github_names_is_never_used() {
+    let rig = rig().await;
+    let origin = with_github(&rig).await;
+    let main = git_in(&rig, &rig.work, &["rev-parse", "HEAD"]).await;
+    let there = "refs/pull/7/head";
+    let theirs = commit_there(&rig, &origin, &main, "one.txt", "1\n", there).await;
+    commit_there(&rig, &origin, &main, "topic.txt", "1\n", "refs/heads/topic").await;
+    for from in [PullFrom::Branch("topic"), PullFrom::Base("main")] {
+        let refused = review_of(&rig, &app(), &"c".repeat(40), from)
+            .await
+            .expect_err("another one")
+            .to_string();
+        assert_eq!(
+            refused,
+            "What origin has is not what GitHub shows for pull request 7. If it changed just now, try again in a minute. Otherwise the address of origin in this folder leads to another repository."
+        );
+    }
+    assert!(rig.service.read_records().expect("records").is_empty());
+    assert!(present(&rig, &rig.work, "refs/heads/topic").await.is_none());
+
+    // Pushed to since GitHub answered: what stands on top of it is the same pull request.
+    let newer = commit_there(&rig, &origin, &theirs, "two.txt", "2\n", there).await;
+    rig.service.fetched.lock().expect("fetched").clear();
+    review_of(&rig, &app(), &theirs, PullFrom::Base("main"))
+        .await
+        .expect("review");
+    let kept = pull_reference(&app()[0], 7);
+    assert_eq!(present(&rig, &rig.work, &kept).await, Some(newer));
+
+    // Written anew by its author, and looked at again from a chat: brought up to what it is now.
+    let anew = commit_there(&rig, &origin, &main, "three.txt", "3\n", there).await;
+    let found = rig.service.kept_pull(&rig.work, &app(), 7, &anew).await;
+    assert_eq!(found, Some(kept.clone()));
+    assert_eq!(present(&rig, &rig.work, &kept).await, Some(anew));
+    // Where that can't be had, nothing older is passed off as it.
+    let found = rig
+        .service
+        .kept_pull(&rig.work, &app(), 7, &"d".repeat(40))
+        .await;
+    assert_eq!(found, None);
 }
 
 #[tokio::test]
@@ -528,6 +707,7 @@ async fn what_stands_in_the_way_is_said_with_what_to_do() {
             folder: &rig.work,
             number: 7,
             repository: &other,
+            head: &"0".repeat(40),
             from: PullFrom::Branch("main"),
         })
         .await
@@ -587,20 +767,8 @@ async fn a_repository_is_found_by_any_name_it_answers_to() {
         &["push", "-q", "origin", "main:refs/heads/topic"],
     )
     .await;
-    let names = [
-        Repository::parse("acme/app-renamed").expect("name"),
-        Repository::parse("Acme/App").expect("name"),
-    ];
-    let found = rig
-        .service
-        .pull_chat_preview(PullChatRequest {
-            chat_id: "chat",
-            folder: &rig.work,
-            number: 7,
-            repository: &names,
-            from: PullFrom::Branch("topic"),
-        })
-        .await
-        .expect("found");
-    assert!(matches!(found, PullChatPlan::Worktree(_)));
+    let head = git_in(&rig, &rig.work, &["rev-parse", "HEAD"]).await;
+    let names = named(&["acme/app-renamed", "Acme/App"]);
+    let found = review_of(&rig, &names, &head, PullFrom::Branch("topic")).await;
+    assert!(matches!(found.expect("found"), PullChatPlan::Worktree(_)));
 }

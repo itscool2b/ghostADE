@@ -7,10 +7,15 @@
 //! their files may hold instructions, hooks and tools for an agent. The chat starts from the
 //! branch the pull request goes to, on a new branch, and their commits are fetched beside it
 //! under a name only Ghost uses, to be read.
+//!
+//! A number alone never says which pull request it is: a clone can have two remotes, and both
+//! have a number 12. So what is fetched is kept under its repository, and it counts only when it
+//! is the commit GitHub says the pull request stands at.
 
 use std::collections::HashSet;
 
 use ghost_protocol::git::{ManagedWorktree, WorktreeChatPlan};
+use sha2::{Digest as _, Sha256};
 
 use super::{
     create::{branch_exists, local_branches},
@@ -22,18 +27,27 @@ use super::{
 };
 use crate::pulls::shape::Repository;
 
-/// Where the commits of somebody else's pull request are kept in the person's repository.
-pub(crate) fn pull_reference(number: u32) -> String {
-    format!("refs/ghost/pull/{number}")
+/// Where the commits of somebody else's pull request are kept in the person's repository. The
+/// repository it was opened in is part of the name, as a hash of its one spelling: GitHub allows
+/// names that Git does not (`.github`, `a..b`, `x.lock`).
+pub(crate) fn pull_reference(repository: &Repository, number: u32) -> String {
+    format!("{}{number}", kept_under(repository))
+}
+
+fn kept_under(repository: &Repository) -> String {
+    let hash = crate::chatstore::rows::hex(&Sha256::digest(repository.key().as_bytes()));
+    format!("refs/ghost/pull/{}/", &hash[..32])
 }
 
 pub(crate) struct PullChatRequest<'a> {
     pub(crate) chat_id: &'a str,
     pub(crate) folder: &'a Path,
     pub(crate) number: u32,
-    /// The repository to fetch from, by every name it answers to: a folder's settings may still
-    /// hold the one from before it was renamed.
+    /// The repository to fetch from, by every name it answers to, the one GitHub gives it now
+    /// first: a folder's settings may still hold the one from before it was renamed.
     pub(crate) repository: &'a [Repository],
+    /// The commit GitHub says the pull request stands at.
+    pub(crate) head: &'a str,
     pub(crate) from: PullFrom<'a>,
 }
 
@@ -52,6 +66,8 @@ pub(crate) enum PullChatPlan {
     Taken {
         branch: String,
         path: PathBuf,
+        /// That folder has every commit GitHub shows for the pull request.
+        whole: bool,
     },
 }
 
@@ -138,7 +154,9 @@ impl GitWorkspaces {
             .into_iter()
             .find(|entry| entry.branch.as_deref() == Some(reference.as_str()))
         {
+            let here = resolve_commit(git, &root, &reference).await?;
             return Ok(PullChatPlan::Taken {
+                whole: holds(git, &root, &here, request.head).await?,
                 branch: branch.into(),
                 path: crate::fsutil::plain_path(Path::new(&entry.path)),
             });
@@ -155,7 +173,17 @@ impl GitWorkspaces {
             )));
         }
         let shown = format!("{remote}/{branch}");
-        let outcome = self.fetch_branch(git, &source, remote, branch).await;
+        let tracking = format!("refs/remotes/{remote}/{branch}");
+        let outcome = self
+            .fetch_what_github_says(
+                git,
+                &source,
+                remote,
+                (&reference, &tracking),
+                request.number,
+                request.head,
+            )
+            .await?;
         let late = match &outcome {
             Fetch::Fetched => None,
             Fetch::Missing => {
@@ -168,7 +196,6 @@ impl GitWorkspaces {
             )),
             Fetch::Refused(reason) => Some(reason.clone()),
         };
-        let tracking = format!("refs/remotes/{remote}/{branch}");
         let there = resolve_commit(git, &root, &tracking).await.ok();
         let local = match here {
             true => Some(resolve_commit(git, &root, &reference).await?),
@@ -271,7 +298,12 @@ impl GitWorkspaces {
         checked_branch_name(git, &root, base).await.map_err(|_| {
             invalid("Ghost can't use the name of the branch this pull request goes to.")
         })?;
-        match self.fetch_pull(git, &source, remote, number).await {
+        let kept = pull_reference(name_now(request.repository)?, number);
+        let theirs = format!("refs/pull/{number}/head");
+        match self
+            .fetch_what_github_says(git, &source, remote, (&theirs, &kept), number, request.head)
+            .await?
+        {
             Fetch::Fetched => {}
             Fetch::Missing => {
                 return Err(invalid(format!(
@@ -327,45 +359,105 @@ impl GitWorkspaces {
             transfer: None,
             local_branches: Vec::new(),
             warnings: vec![format!(
-                "This pull request comes from somebody else's copy of the repository. Its commits are fetched to read as {}; none of its files are checked out, and the chat can't push to its branch.",
-                pull_reference(number)
+                "This pull request comes from somebody else's copy of the repository. Its commits are fetched to read as {kept}; none of its files are checked out, and the chat can't push to its branch."
             )],
             onto: Onto::default(),
         })
         .map(|plan| PullChatPlan::Worktree(Box::new(plan)))
     }
 
-    /// Whether the commits of a pull request were fetched into `folder`'s repository.
-    pub(crate) async fn has_pull(&self, folder: &Path, number: u32) -> bool {
-        let Ok(git) = self.git().await else {
-            return false;
-        };
-        resolve_commit(&git, folder, &pull_reference(number))
-            .await
-            .is_ok()
+    /// Fetches one name of `remote`'s into one here, and makes sure that what came is what GitHub
+    /// speaks of: the commit the pull request stands at, or one that was put on top of it since.
+    /// An address can lead to another repository than it did, and that one has a number 12 and a
+    /// `main` too.
+    async fn fetch_what_github_says(
+        &self,
+        git: &Git,
+        source: &Inspection,
+        remote: &str,
+        (there, here): (&str, &str),
+        number: u32,
+        head: &str,
+    ) -> Result<Fetch> {
+        let refspec = format!("+{there}:{here}");
+        for again in [false, true] {
+            let outcome = self.fetch_once(git, source, remote, &refspec, again).await;
+            if !matches!(outcome, Fetch::Fetched) {
+                return Ok(outcome);
+            }
+            // What was fetched a moment ago can be older than what GitHub said since, so it is
+            // fetched once more before this is a refusal.
+            if let Ok(came) = resolve_commit(git, &source.root, here).await
+                && holds(git, &source.root, &came, head).await?
+            {
+                return Ok(outcome);
+            }
+        }
+        Err(invalid(format!(
+            "What {remote} has is not what GitHub shows for pull request {number}. If it changed just now, try again in a minute. Otherwise the address of {remote} in this folder leads to another repository."
+        )))
     }
 
-    /// Takes away the commits of pull requests no chat is about any more.
-    pub(crate) async fn drop_pulls(&self, folder: &Path, keep: &HashSet<u32>) -> Result<()> {
+    /// The name under which the commits of somebody else's pull request are in `folder`'s
+    /// repository, where they were fetched for a chat: `names` are the repository's, and `head` is
+    /// the commit GitHub says it stands at. When it has moved on since, they are fetched again.
+    pub(crate) async fn kept_pull(
+        &self,
+        folder: &Path,
+        names: &[Repository],
+        number: u32,
+        head: &str,
+    ) -> Option<String> {
+        let git = self.git().await.ok()?;
+        let mut fetched = false;
+        for name in names {
+            let reference = pull_reference(name, number);
+            if let Ok(commit) = resolve_commit(&git, folder, &reference).await {
+                if commit == head {
+                    return Some(reference);
+                }
+                fetched = true;
+            }
+        }
+        if !fetched {
+            return None;
+        }
+        let source = inspect(&git, folder).await.ok()?;
+        let remote = remote_of(&git, &source.root, names).await.ok()??;
+        let reference = pull_reference(name_now(names).ok()?, number);
+        let theirs = format!("refs/pull/{number}/head");
+        let outcome = self
+            .fetch_what_github_says(&git, &source, &remote, (&theirs, &reference), number, head)
+            .await;
+        matches!(outcome, Ok(Fetch::Fetched)).then_some(reference)
+    }
+
+    /// Takes away the commits of one repository's pull requests that no chat is about any more.
+    /// `names` are all that repository's; what belongs to another stays.
+    pub(crate) async fn drop_pulls(
+        &self,
+        folder: &Path,
+        names: &[Repository],
+        keep: &HashSet<u32>,
+    ) -> Result<()> {
         let git = self.git().await?;
-        let output = git
-            .run(
-                folder,
-                args(&["for-each-ref", "--format=%(refname)", "refs/ghost/pull/"]),
-                1024 * 1024,
-            )
-            .await?;
-        for reference in String::from_utf8_lossy(&output).lines() {
-            let number = reference
-                .strip_prefix("refs/ghost/pull/")
-                .and_then(|number| number.parse::<u32>().ok());
-            if let Some(number) = number.filter(|number| !keep.contains(number)) {
-                git.run(
+        for under in names.iter().map(kept_under) {
+            let output = git
+                .run(
                     folder,
-                    args(&["update-ref", "-d", &pull_reference(number)]),
-                    4096,
+                    args(&["for-each-ref", "--format=%(refname)", &under]),
+                    1024 * 1024,
                 )
                 .await?;
+            for reference in String::from_utf8_lossy(&output).lines() {
+                let over = reference
+                    .strip_prefix(&under)
+                    .and_then(|number| number.parse::<u32>().ok())
+                    .is_some_and(|number| !keep.contains(&number));
+                if over {
+                    git.run(folder, args(&["update-ref", "-d", reference]), 4096)
+                        .await?;
+                }
             }
         }
         Ok(())
@@ -528,6 +620,28 @@ impl GitWorkspaces {
 
 fn commits(count: u64) -> String {
     format!("{count} {}", if count == 1 { "commit" } else { "commits" })
+}
+
+/// What GitHub calls the repository now.
+fn name_now(names: &[Repository]) -> Result<&Repository> {
+    names
+        .first()
+        .ok_or_else(|| invalid("The pull request's repository has no name."))
+}
+
+/// Whether `commit` is `head` or stands on top of it. A `head` that is not here is neither.
+async fn holds(git: &Git, root: &Path, commit: &str, head: &str) -> Result<bool> {
+    if commit == head {
+        return Ok(true);
+    }
+    let output = git
+        .output(
+            root,
+            args(&["merge-base", "--is-ancestor", head, commit]),
+            4096,
+        )
+        .await?;
+    Ok(exit(&output) == Some(0))
 }
 
 /// How many commits `to` has that `from` lacks.

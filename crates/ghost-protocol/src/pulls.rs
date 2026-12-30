@@ -285,10 +285,12 @@ pub struct IssueText {
     pub issue: IssueRef,
     pub author: String,
     pub opened_at: Millis,
-    /// Quoted as it is given to the agent.
+    /// What it says and what was said about it, as plain text.
     pub text: String,
     /// Some of it was left out because it is long.
     pub cut: bool,
+    /// How many comments were left out because whoever wrote them has no say there.
+    pub others: u32,
 }
 
 /// Where a chat on a pull request starts.

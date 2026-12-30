@@ -408,7 +408,7 @@ pub(crate) fn thread(repository: &Repository, number: u32) -> Value {
                labels(first: 10) {{ nodes {{ name }} }} \
                comments(last: 40) {{ totalCount nodes {{ {NOTE} }} }} }} \
              ... on PullRequest {{ number title state isDraft createdAt author {{ login }} authorAssociation body \
-               headRefName baseRefName isCrossRepository headRepository {{ nameWithOwner }} \
+               headRefName headRefOid baseRefName isCrossRepository headRepository {{ nameWithOwner }} \
                labels(first: 10) {{ nodes {{ name }} }} \
                comments(last: 40) {{ totalCount nodes {{ {NOTE} }} }} \
                reviews(last: 20) {{ nodes {{ state {NOTE} }} }} \

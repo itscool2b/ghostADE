@@ -19,8 +19,8 @@ use futures::stream::{self, StreamExt as _};
 use ghost_process::{EnvResolver, LeftoverRegistry};
 use ghost_protocol::Millis;
 use ghost_protocol::pulls::{
-    AskProblem, Asking, IssuePick, IssueRow, IssueSearch, IssuesPage, LinearState, PullsChanged,
-    PullsPage, PullsTab,
+    AskProblem, Asking, IssuePick, IssueSearch, IssuesPage, LinearState, PullsChanged, PullsPage,
+    PullsTab,
 };
 use tokio::sync::broadcast;
 use tokio::task::AbortHandle;
@@ -48,7 +48,7 @@ use linear::{LinearApi, LinearKey};
 use quote::Thread;
 use shape::Repository;
 use trouble::Trouble;
-use view::{Asked, ChatFacts, ProjectPlace};
+use view::{Asked, ChatFacts, Found, ProjectPlace};
 
 /// How many repositories are asked at once.
 const AT_ONCE: usize = 3;
@@ -1020,6 +1020,7 @@ impl Pulls {
             open: pull.state == State::Open,
             branch: pull.branch.clone(),
             base: pull.base.clone(),
+            head: pull.head.clone(),
             home: pull.home.as_deref().and_then(Repository::parse),
         })
     }
@@ -1078,22 +1079,22 @@ impl Pulls {
             .into_iter()
             .map(|(repository, _)| repository)
             .collect();
-        let mut found: Vec<IssueRow> = Vec::new();
+        let mut found = Found::default();
         let mut problems = Vec::new();
+        let rows = |found: &Found| {
+            let known = lock(&self.known);
+            view::found_rows(found, projects, &known.kept, chats)
+        };
         if let Some((pick, surely)) = named(words, &repositories) {
             match self.thread(&pick, false).await {
-                Ok(thread) => {
-                    let place = pick.key.split('#').next().unwrap_or_default();
-                    let ids = view::projects_of(projects, &lock(&self.known).kept, place);
-                    found.push(row_of(&thread, ids, chats));
-                }
+                Ok(thread) => found.thread = Some(thread),
                 Err(problem) if surely => problems.push(problem),
                 // "utf-8" is written like an issue of Linear's too.
                 Err(_) => {}
             }
-            if surely || !found.is_empty() {
+            if surely || found.thread.is_some() {
                 return IssueSearch {
-                    issues: found,
+                    issues: rows(&found),
                     problems,
                 };
             }
@@ -1119,31 +1120,18 @@ impl Pulls {
         };
         let (github, linear) = futures::join!(github, linear);
         match github {
-            Ok(issues) => {
-                let known = lock(&self.known);
-                found.extend(issues.iter().filter_map(|issue| {
-                    let ids = view::projects_of(projects, &known.kept, &issue.repository);
-                    view::github_issue_row(issue, ids, chats)
-                }));
-            }
+            Ok(issues) => found.github = issues,
             Err(problem) => problems.push(problem),
         }
         match linear {
-            Ok(Some((workspace, issues))) => found.extend(
-                issues
-                    .iter()
-                    .map(|issue| view::linear_issue_row(issue, &workspace, chats)),
-            ),
-            Ok(None) => {}
+            Ok(issues) => found.linear = issues,
             Err(problem) => problems.push(problem),
         }
-        if repositories.is_empty() && found.is_empty() && problems.is_empty() {
+        let issues = rows(&found);
+        if repositories.is_empty() && issues.is_empty() && problems.is_empty() {
             problems.push(view::no_repository());
         }
-        IssueSearch {
-            issues: found,
-            problems,
-        }
+        IssueSearch { issues, problems }
     }
 }
 
@@ -1156,6 +1144,8 @@ pub(crate) struct PullBranch {
     pub(crate) open: bool,
     pub(crate) branch: String,
     pub(crate) base: String,
+    /// The commit it stands at.
+    pub(crate) head: String,
     /// The repository its branch is in, unless that is gone.
     pub(crate) home: Option<Repository>,
 }
@@ -1164,12 +1154,15 @@ impl PullBranch {
     fn read(data: &serde_json::Value) -> Option<Self> {
         let place = data.get("repository").filter(|value| value.is_object())?;
         let value = place.get("pullRequest").filter(|value| value.is_object())?;
+        let head = facts::text(value, "headRefOid");
+        shape::commit(head).then_some(())?;
         Some(Self {
             repository: facts::repository_name(place)?,
             number: facts::number(value, "number").filter(|number| *number > 0)?,
             open: facts::text(value, "state") == "OPEN",
             branch: facts::text(value, "headRefName").into(),
             base: facts::text(value, "baseRefName").into(),
+            head: head.into(),
             home: value.get("headRepository").and_then(facts::repository_name),
         })
     }
@@ -1180,41 +1173,6 @@ fn put(rows: &mut [facts::Pull], found: Vec<(String, Detail)>) {
         if let Some(pull) = rows.iter_mut().find(|pull| pull.id == id) {
             pull.detail = Some(detail);
         }
-    }
-}
-
-fn row_of(thread: &Thread, project_ids: Vec<String>, chats: &[ChatFacts]) -> IssueRow {
-    IssueRow {
-        chat: chats
-            .iter()
-            .filter(|chat| {
-                chat.issue.as_ref().is_some_and(|issue| {
-                    issue.source == thread.issue.source
-                        && issue.key.eq_ignore_ascii_case(&thread.issue.key)
-                })
-            })
-            .max_by_key(|chat| chat.updated_at)
-            .map(|chat| ghost_protocol::pulls::WorkChat {
-                id: chat.id.clone(),
-                title: chat.title.clone(),
-                working: chat.working,
-                asks: chat.asks,
-            }),
-        issue: thread.issue.clone(),
-        place: thread
-            .issue
-            .key
-            .split('#')
-            .next()
-            .filter(|_| thread.issue.source == "github")
-            .unwrap_or("Linear")
-            .into(),
-        author: thread.author.clone(),
-        labels: thread.labels.clone(),
-        assigned: false,
-        opened_at: thread.opened_at,
-        updated_at: thread.opened_at,
-        project_ids,
     }
 }
 

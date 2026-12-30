@@ -1559,7 +1559,8 @@ impl Backend for AppBackend {
                         base: Some(made.worktree.base_commit),
                     })
                 }
-                WorktreeChatPreview::NotGitRepository { .. } => Ok(ghost_remote::TaskChat {
+                WorktreeChatPreview::NotGitRepository { .. }
+                | WorktreeChatPreview::InFolder { .. } => Ok(ghost_remote::TaskChat {
                     chat: sessions
                         .chat_project_create(ProjectChatCreate {
                             agent_id,

@@ -1692,7 +1692,8 @@ impl SessionManager {
                         ),
                     )
                 }
-                WorktreeChatPreview::NotGitRepository { .. } => (
+                WorktreeChatPreview::NotGitRepository { .. }
+                | WorktreeChatPreview::InFolder { .. } => (
                     self.create_project_chat(direct, false).await.map_err(said)?,
                     "the project folder itself, which is not a Git repository, so other workers share it".to_owned(),
                 ),

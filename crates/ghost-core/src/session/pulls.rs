@@ -204,19 +204,22 @@ impl SessionManager {
         Ok(pulls.search(words, &projects, &work.chats).await)
     }
 
-    /// One issue or pull request as an agent would be given it, for the person to read first.
+    /// One issue or pull request for the person to read first: the words an agent would be given,
+    /// without the marks around them and without what only an agent has to be told.
     pub async fn issue_read(&self, pick: &IssuePick) -> Result<IssueText, SessionError> {
         if !fits(pick) {
             return Err(invalid("This is not an issue Ghost knows how to read."));
         }
         let thread = self.pulls()?.thread(pick, true).await.map_err(problem)?;
         let (text, cut) = quote::quoted(&thread, &quote::fresh_mark(), &Here::Nothing);
+        let read = quote::read_back(&text).map(|read| read.text);
         Ok(IssueText {
             issue: thread.issue,
             author: thread.author,
             opened_at: thread.opened_at,
-            text: text.trim_start().into(),
+            text: read.unwrap_or_else(|| text.trim_start().into()),
             cut,
+            others: thread.others,
         })
     }
 
@@ -344,13 +347,16 @@ impl SessionManager {
         input.start_branch = None;
         input.branch = None;
         input.bring_changes = false;
-        let PullBranch { branch, base, .. } = pull.clone();
+        let PullBranch {
+            branch, base, head, ..
+        } = pull.clone();
         let begin = match home {
             Some(home) => Begin::Pull {
                 number,
                 repository: home,
                 branch: Some(branch),
                 base,
+                head,
             },
             None => {
                 self.make_room_for(&pulls, folder, &pull).await;
@@ -359,6 +365,7 @@ impl SessionManager {
                     repository: pulls.names(&pull.repository),
                     branch: None,
                     base,
+                    head,
                 }
             }
         };
@@ -405,18 +412,13 @@ impl SessionManager {
                 .filter(|(repository, _)| names.contains(repository))
                 .map(|(_, number)| number),
         );
-        if let Err(error) = git.drop_pulls(&folder.path, &keep).await {
+        if let Err(error) = git.drop_pulls(&folder.path, &names, &keep).await {
             tracing::debug!(%error, "older pull requests' commits stay");
         }
     }
 
     /// Why a branch can't be checked out: it already is, and where.
-    pub(super) async fn taken(&self, branch: &str, path: &Path, source: &Path) -> SessionError {
-        if same_folder(path, source) {
-            return invalid(format!(
-                "{branch} is checked out in the project's own folder, and Git keeps a branch in one folder at a time. Start the chat in the project's folder."
-            ));
-        }
+    pub(super) async fn taken(&self, branch: &str, path: &Path) -> SessionError {
         let every = WorkspaceFilter {
             include_archived: true,
             project_id: None,
@@ -500,17 +502,21 @@ impl SessionManager {
         else {
             return Here::Nothing;
         };
+        let names = |repository: &Repository| {
+            self.pulls().map_or_else(
+                |_| vec![repository.clone()],
+                |pulls| pulls.names(repository),
+            )
+        };
         let home = match &branch.fork {
             Some(fork) => Repository::parse(fork),
-            None => Some(repository),
+            None => Some(repository.clone()),
         };
         let place = self.places(vec![folder.to_path_buf()]).await.remove(folder);
         let on = place.is_some_and(|place| {
             place.on(&branch.name)
                 && home.is_some_and(|home| {
-                    let names = self
-                        .pulls()
-                        .map_or_else(|_| vec![home.clone()], |pulls| pulls.names(&home));
+                    let names = names(&home);
                     place
                         .repositories
                         .iter()
@@ -521,9 +527,10 @@ impl SessionManager {
             return Here::OnBranch;
         }
         match self.worktrees() {
-            Ok(git) if branch.fork.is_some() && git.has_pull(folder, number).await => {
-                Here::Fetched(crate::gitworkspaces::pull_reference(number))
-            }
+            Ok(git) if branch.fork.is_some() => git
+                .kept_pull(folder, &names(&repository), number, &branch.head)
+                .await
+                .map_or(Here::Nothing, Here::Fetched),
             _ => Here::Nothing,
         }
     }

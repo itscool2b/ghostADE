@@ -167,14 +167,11 @@ pub(crate) fn nodes<'a>(value: &'a Value, key: &str) -> impl Iterator<Item = &'a
 
 /// Who wrote something. An account that is gone is GitHub's "ghost", which would read as Ghost's.
 pub(crate) fn author(value: &Value) -> String {
-    match value
+    value
         .get("author")
-        .map(|author| text(author, "login"))
+        .map(|author| line(text(author, "login"), NAME))
         .filter(|login| !login.is_empty())
-    {
-        Some(login) => line(login, NAME),
-        None => "a deleted account".into(),
-    }
+        .unwrap_or_else(|| "a deleted account".into())
 }
 
 pub(crate) fn labels(value: &Value) -> Vec<String> {

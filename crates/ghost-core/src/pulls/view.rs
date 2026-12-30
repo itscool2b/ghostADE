@@ -14,6 +14,7 @@ use super::facts::{Issue, Listed, Pull, State};
 use super::kept::Kept;
 use super::linear;
 use super::places::Place;
+use super::quote::Thread;
 use super::shape::{self, Repository};
 use super::sort::{Standing, sort};
 use super::words::line;
@@ -124,6 +125,15 @@ impl<'a> Names<'a> {
                 .get(repository.key())
                 .is_some_and(|old| folder.iter().any(|known| known.key() == old))
     }
+
+    /// Whether what a chat was started from is this one. A number says so only together with its
+    /// repository, by the name of that day or by the one it has now.
+    fn marks(&self, mark: &IssueRef, repository: &Repository, number: u32) -> bool {
+        mark.source == "github"
+            && shape::github_key(&mark.key).is_some_and(|(place, of)| {
+                of == number && self.holds(std::slice::from_ref(&place), repository)
+            })
+    }
 }
 
 fn chat_on<'c>(
@@ -139,13 +149,10 @@ fn chat_on<'c>(
     chats
         .iter()
         .filter(|chat| {
-            let named = chat.issue.as_ref().is_some_and(|issue| {
-                issue.pull
-                    && issue.source == "github"
-                    && shape::github_key(&issue.key).is_some_and(|(place, number)| {
-                        number == pull.number && place == *repository
-                    })
-            });
+            let named = chat
+                .issue
+                .as_ref()
+                .is_some_and(|mark| mark.pull && names.marks(mark, repository, pull.number));
             named
                 || chat.place.as_ref().is_some_and(|place| {
                     place.on(&pull.branch)
@@ -366,58 +373,61 @@ pub(crate) fn pulls_page(
     }
 }
 
-/// The newest chat started from an issue.
-fn chat_from<'c>(chats: &'c [ChatFacts], source: &str, key: &str) -> Option<&'c ChatFacts> {
+/// The chat started from an issue: of several the one at work, then the newest.
+fn chat_from<'c>(chats: &'c [ChatFacts], names: &Names, issue: &IssueRef) -> Option<&'c ChatFacts> {
+    let place = shape::github_key(&issue.key).filter(|_| issue.source == "github");
     chats
         .iter()
         .filter(|chat| {
-            chat.issue.as_ref().is_some_and(|issue| {
-                !issue.pull && issue.source == source && issue.key.eq_ignore_ascii_case(key)
+            chat.issue.as_ref().is_some_and(|mark| {
+                mark.pull == issue.pull
+                    && match &place {
+                        Some((repository, number)) => names.marks(mark, repository, *number),
+                        None => mark.source == issue.source && mark.key == issue.key,
+                    }
             })
         })
         .max_by_key(|chat| chat.weight())
 }
 
-pub(crate) fn github_issue_row(
-    issue: &Issue,
-    project_ids: Vec<String>,
-    chats: &[ChatFacts],
-) -> Option<IssueRow> {
+fn github_issue_row(issue: &Issue, names: &Names, chats: &[ChatFacts]) -> Option<IssueRow> {
     let repository = Repository::parse(&issue.repository)?;
-    let key = format!("{}#{}", repository.name(), issue.number);
+    let named = IssueRef {
+        source: "github".into(),
+        key: format!("{}#{}", repository.name(), issue.number),
+        title: issue.title.clone(),
+        url: shape::issue_url(&repository, issue.number),
+        pull: false,
+    };
     Some(IssueRow {
-        chat: chat_from(chats, "github", &key).map(ChatFacts::shown),
-        issue: IssueRef {
-            source: "github".into(),
-            title: issue.title.clone(),
-            url: shape::issue_url(&repository, issue.number),
-            key,
-            pull: false,
-        },
+        chat: chat_from(chats, names, &named).map(ChatFacts::shown),
+        issue: named,
         place: repository.name().into(),
         author: issue.author.clone(),
         labels: issue.labels.clone(),
         assigned: issue.assigned,
         opened_at: issue.opened_at,
         updated_at: issue.updated_at,
-        project_ids,
+        project_ids: names.of(Some(&repository)).to_vec(),
     })
 }
 
-pub(crate) fn linear_issue_row(
+fn linear_issue_row(
     issue: &linear::Issue,
     workspace: &str,
+    names: &Names,
     chats: &[ChatFacts],
 ) -> IssueRow {
+    let named = IssueRef {
+        source: "linear".into(),
+        key: issue.key.clone(),
+        title: issue.title.clone(),
+        url: linear::url(workspace, &issue.key),
+        pull: false,
+    };
     IssueRow {
-        chat: chat_from(chats, "linear", &issue.key).map(ChatFacts::shown),
-        issue: IssueRef {
-            source: "linear".into(),
-            key: issue.key.clone(),
-            title: issue.title.clone(),
-            url: linear::url(workspace, &issue.key),
-            pull: false,
-        },
+        chat: chat_from(chats, names, &named).map(ChatFacts::shown),
+        issue: named,
         place: issue.team.clone(),
         author: issue.author.clone(),
         labels: issue.labels.clone(),
@@ -428,13 +438,49 @@ pub(crate) fn linear_issue_row(
     }
 }
 
-/// The projects an issue on GitHub belongs to.
-pub(crate) fn projects_of(projects: &[ProjectPlace], kept: &Kept, repository: &str) -> Vec<String> {
+/// What a search found, as rows: on GitHub, in Linear's workspace, and one that was read whole
+/// because its number or its address was asked for.
+#[derive(Default)]
+pub(crate) struct Found {
+    pub(crate) github: Vec<Issue>,
+    pub(crate) linear: Option<(String, Vec<linear::Issue>)>,
+    pub(crate) thread: Option<Thread>,
+}
+
+pub(crate) fn found_rows(
+    found: &Found,
+    projects: &[ProjectPlace],
+    kept: &Kept,
+    chats: &[ChatFacts],
+) -> Vec<IssueRow> {
     let repositories = repositories(projects);
     let names = Names::new(&repositories, |key| {
         kept.issues.get(key).map(|listed| listed.name.clone())
     });
-    names.of(Repository::parse(repository).as_ref()).to_vec()
+    let thread = found.thread.iter().map(|thread| {
+        let place = shape::github_key(&thread.issue.key).map(|(repository, _)| repository);
+        IssueRow {
+            chat: chat_from(chats, &names, &thread.issue).map(ChatFacts::shown),
+            issue: thread.issue.clone(),
+            project_ids: names.of(place.as_ref()).to_vec(),
+            place: place.map_or("Linear".into(), |place| place.name().into()),
+            author: thread.author.clone(),
+            labels: thread.labels.clone(),
+            assigned: false,
+            opened_at: thread.opened_at,
+            updated_at: thread.opened_at,
+        }
+    });
+    let github = found
+        .github
+        .iter()
+        .filter_map(|issue| github_issue_row(issue, &names, chats));
+    let linear = found.linear.iter().flat_map(|(workspace, issues)| {
+        issues
+            .iter()
+            .map(|issue| linear_issue_row(issue, workspace, &names, chats))
+    });
+    thread.chain(github).chain(linear).collect()
 }
 
 pub(crate) fn issues_page(
@@ -469,10 +515,7 @@ pub(crate) fn issues_page(
                 .filter(|issue| !whole(&issue.repository)),
         )
     {
-        let ids = names
-            .of(Repository::parse(&issue.repository).as_ref())
-            .to_vec();
-        if let Some(row) = github_issue_row(issue, ids, chats)
+        if let Some(row) = github_issue_row(issue, &names, chats)
             && seen.insert(row.issue.key.to_ascii_lowercase())
         {
             issues.push(row);
@@ -483,7 +526,7 @@ pub(crate) fn issues_page(
             known
                 .issues
                 .iter()
-                .map(|issue| linear_issue_row(issue, workspace, chats)),
+                .map(|issue| linear_issue_row(issue, workspace, &names, chats)),
         );
         linear.teams = known.teams.clone();
         linear.more = known.more;
@@ -814,6 +857,89 @@ mod tests {
         assert_eq!(found.pulls[0].repository, "me/new-name");
         assert_eq!(found.pulls[0].project_ids, ["p"]);
         assert!(found.pulls[0].chat.is_some() && !found.pulls[0].fork);
+    }
+
+    /// A copy and the repository it was made from both have a number 1, and a chat is on one of
+    /// them. A repository that was renamed is still the one its chats were started from.
+    #[test]
+    fn a_number_says_nothing_without_its_repository() {
+        let mark = |key: &str, pull: bool| {
+            Some(IssueRef {
+                source: "github".into(),
+                key: key.into(),
+                title: String::new(),
+                url: String::new(),
+                pull,
+            })
+        };
+        let (mut one, mut two) = (pull(1, "a"), pull(1, "b"));
+        (one.id, two.id) = ("PR_a".into(), "PR_b".into());
+        two.home = Some("stranger/tool".into());
+        two.cross = true;
+        let mut kept = Kept::default();
+        kept.pulls
+            .insert("me/tool".into(), listed("me/tool", vec![one]));
+        kept.pulls
+            .insert("them/tool".into(), listed("them/New-Name", vec![two]));
+        let issue = |repository: &str| Issue {
+            number: 5,
+            title: "It breaks".into(),
+            author: "ana".into(),
+            labels: vec![],
+            assigned: false,
+            opened_at: 1,
+            updated_at: 1,
+            repository: repository.into(),
+        };
+        for (key, name) in [("me/tool", "me/tool"), ("them/tool", "them/New-Name")] {
+            kept.issues.insert(
+                key.into(),
+                Listed {
+                    asked_at: Some(NOW),
+                    open: 1,
+                    rows: vec![issue(name)],
+                    ..Listed::nothing(&repository(name))
+                },
+            );
+        }
+        let projects = [project("p", &["me/tool", "them/tool"])];
+        // The keys chats were marked with: before the rename, after it, and in other letters.
+        for (key, wanted) in [
+            ("me/tool", "me/tool"),
+            ("ME/Tool", "me/tool"),
+            ("them/tool", "them/New-Name"),
+            ("them/new-name", "them/New-Name"),
+        ] {
+            let mut review = chat("review", "ghost/review-1", &["me/tool", "them/tool"]);
+            review.issue = mark(&format!("{key}#1"), true);
+            let found = page(&kept, &projects, &[review.clone()]);
+            for row in &found.pulls {
+                assert_eq!(
+                    row.chat.is_some(),
+                    row.repository == wanted,
+                    "{key} and {}",
+                    row.repository
+                );
+            }
+            review.issue = mark(&format!("{key}#5"), false);
+            let found = issues_page(
+                &kept,
+                &projects,
+                &[review],
+                Asked::default(),
+                LinearState::default(),
+                None,
+            );
+            assert_eq!(found.issues.len(), 2);
+            for row in &found.issues {
+                assert_eq!(
+                    row.chat.is_some(),
+                    row.place == wanted,
+                    "{key} and {}",
+                    row.place
+                );
+            }
+        }
     }
 
     #[test]
