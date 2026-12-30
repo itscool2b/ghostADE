@@ -198,6 +198,8 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             crate::checks_commands::set_checks_rule,
             crate::checks_commands::chat_checks,
             crate::checks_commands::checks_output,
+            crate::checks_commands::checks_picture,
+            crate::browser::commands::checks_camera,
             crate::checks_commands::checks_seen,
             crate::checks_commands::stop_checks,
             crate::checks_commands::run_project_checks,

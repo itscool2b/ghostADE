@@ -930,6 +930,11 @@ pub(super) fn focus(_browser: &Arc<Browser>, tab_id: &str) -> Result<(), Browser
         .map_err(|error| BrowserError::Page(error.to_string()))
 }
 
+/// Ask the engine itself before keeping a check picture. Tab state may trail a redirect.
+pub(super) fn current_url(tab_id: &str) -> Option<String> {
+    with_view(tab_id, |view| view.webview.url()).ok()?.ok()
+}
+
 /// The engine's own word on where a page is, after a single-page app moved.
 pub(super) fn refresh_location(browser: &Arc<Browser>, tab_id: &str) {
     let Ok(Ok(url)) = with_view(tab_id, |view| view.webview.url()) else {
