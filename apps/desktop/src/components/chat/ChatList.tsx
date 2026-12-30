@@ -24,6 +24,7 @@ import type {
   ProjectSummary,
   WorkspaceSnapshot,
 } from "../../bindings";
+import { goesOnWords } from "../../lib/chat/goesOn";
 import { folderStateLabel, shortAgo, statusWord } from "../../lib/chat/present";
 import { composing } from "../../lib/composing";
 import { markEdges } from "../../lib/edges";
@@ -34,6 +35,7 @@ import { deletionDate } from "../../lib/workspace";
 import { useDashboardButton } from "../dashboard/useDashboardButton";
 import { MakeRoom } from "../MakeRoom";
 import { RowMenu, type RowMenuHandle } from "../RowMenu";
+import { GoesOnMark } from "./GoesOnMark";
 import { commandKey, Keys } from "./Keys";
 
 export function projectsOf(
@@ -91,8 +93,8 @@ export const RAIL_CHATS = 8;
 
 /**
  * The chats the collapsed rail keeps in view: those that need you, then those at work, then those
- * that failed or lost their folder, each in the list's own order; and the open chat, always, last
- * when it asks for nothing.
+ * that failed, lost their folder or go on after a usage limit, each in the list's own order; and
+ * the open chat, always, last when it asks for nothing.
  */
 export function railChats(
   chats: readonly ChatSummary[],
@@ -104,7 +106,9 @@ export function railChats(
       ? 0
       : working(chat)
         ? 1
-        : chat.status === "failed" || folderStateLabel(chat.folder_state) !== null
+        : chat.status === "failed" ||
+            chat.goes_on_at != null ||
+            folderStateLabel(chat.folder_state) !== null
           ? 2
           : null;
   const open = chats.find((chat) => chat.id === selected && rank(chat) === null);
@@ -813,7 +817,8 @@ export const ChatList = steady(function ChatList({
 /**
  * One chat in the collapsed rail: its agent's mark in the nav's column, wearing on its shoulder what
  * its row shows at its end (a volt dot while it needs you, red when it failed, the loader while it
- * works). Its title is its tip; its name says the title and how it stands.
+ * works, a clock while it waits for a usage limit). Its title is its tip; its name says the title
+ * and how it stands.
  */
 function RailChat({
   chat,
@@ -826,9 +831,12 @@ function RailChat({
 }) {
   const folder = folderStateLabel(chat.folder_state);
   const title = chat.title ?? "New chat";
+  const goesOn = folder === null ? (chat.goes_on_at ?? null) : null;
   const state = chat.needs_attention
     ? "waiting for your answer"
-    : (folder ?? statusWord(chat.status).toLowerCase());
+    : goesOn !== null
+      ? goesOnWords(goesOn).toLowerCase()
+      : (folder ?? statusWord(chat.status).toLowerCase());
   return (
     <button
       type="button"
@@ -844,6 +852,8 @@ function RailChat({
         <AgentMark agent={chat.agent_id} size={16} />
         {chat.needs_attention ? (
           <StatusDot tone="volt" />
+        ) : goesOn !== null ? (
+          <GoesOnMark at={goesOn} />
         ) : chat.status === "failed" || folder !== null ? (
           <StatusDot tone="red" />
         ) : working(chat) ? (
@@ -979,7 +989,8 @@ function ProjectHeading({
 
 /**
  * A folded project says what its chats are doing at the end of its name: a volt square while one
- * needs you, the loader while one works, a red square when one failed. Otherwise it is quiet.
+ * needs you, the loader while one works, a red square when one failed, a clock while one goes on
+ * after a usage limit. Otherwise it is quiet.
  */
 function FoldedState({ chats }: { readonly chats: readonly ChatSummary[] }) {
   if (chats.some((chat) => chat.needs_attention))
@@ -994,10 +1005,17 @@ function FoldedState({ chats }: { readonly chats: readonly ChatSummary[] }) {
         <PixelLoader size={12} tempo="tool" label="A chat is working" />
       </span>
     );
-  if (chats.some((chat) => chat.status === "failed"))
+  if (chats.some((chat) => chat.status === "failed" && chat.goes_on_at == null))
     return (
       <span className="chat-project-state">
         <StatusDot tone="red" label="A chat failed" />
+      </span>
+    );
+  const goesOn = chats.flatMap((chat) => chat.goes_on_at ?? []);
+  if (goesOn.length > 0)
+    return (
+      <span className="chat-project-state">
+        <GoesOnMark at={Math.min(...goesOn)} />
       </span>
     );
   return null;
@@ -1032,9 +1050,12 @@ function ChatRow({
   readonly now: number;
 }) {
   const folder = folderStateLabel(chat.folder_state);
+  const goesOn = folder === null ? (chat.goes_on_at ?? null) : null;
   const label = chat.needs_attention
     ? "Waiting for your answer"
-    : (folder ?? statusWord(chat.status));
+    : goesOn !== null
+      ? goesOnWords(goesOn, now)
+      : (folder ?? statusWord(chat.status));
   const running = chat.status === "running" || chat.status === "starting";
   const age = deletion
     ? deletion.getTime() <= now
@@ -1087,6 +1108,10 @@ function ChatRow({
       {chat.needs_attention ? (
         <span className="chat-row-status">
           <StatusDot tone="volt" label={label} />
+        </span>
+      ) : goesOn !== null ? (
+        <span className="chat-row-status">
+          <GoesOnMark at={goesOn} now={now} />
         </span>
       ) : chat.status === "failed" || folder !== null ? (
         <span className="chat-row-status">

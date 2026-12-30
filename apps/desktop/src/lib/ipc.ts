@@ -379,6 +379,11 @@ export async function chatResumeQueue(chatId: string): Promise<void> {
   await settle(commands.chatResumeQueue(chatId));
 }
 
+/** "Go on at 5:32 PM" after a usage limit, for this chat alone; `on` false calls it off. */
+export async function chatGoOnAfterLimit(chatId: string, on: boolean): Promise<void> {
+  await settle(commands.chatGoOnAfterLimit(chatId, on));
+}
+
 /** "Send now": the queued prompt goes next (interrupting a running turn); answers the queue. */
 export function chatSendNow(chatId: string, promptId: string): Promise<QueuedPrompt[]> {
   return settle(commands.chatSendNow(chatId, promptId));

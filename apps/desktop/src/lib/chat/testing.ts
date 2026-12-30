@@ -834,6 +834,11 @@ export class FakeTransport implements Transport {
     return this.handlers.resumeQueue?.(chatId) ?? Promise.resolve();
   }
 
+  goOnAfterLimit(chatId: string, on: boolean): Promise<void> {
+    this.#record("goOnAfterLimit", [chatId, on]);
+    return this.handlers.goOnAfterLimit?.(chatId, on) ?? Promise.resolve();
+  }
+
   sendNow(chatId: string, promptId: string): Promise<QueuedPrompt[]> {
     this.#record("sendNow", [chatId, promptId]);
     return this.handlers.sendNow?.(chatId, promptId) ?? Promise.resolve([]);

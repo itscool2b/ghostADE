@@ -880,6 +880,11 @@ export const commands = {
 	/**  Releases the held prompts ("Send queued"), starting the agent when it is stopped. */
 	chatResumeQueue: (chatId: string) => typedError<null, AppError>(__TAURI_INVOKE("chat_resume_queue", { chatId })),
 	/**
+	 *  The limit card's "Go on at 14:05": the chat goes on by itself once its usage limit is over,
+	 *  whatever the setting says. With `on` false, its Cancel.
+	 */
+	chatGoOnAfterLimit: (chatId: string, on: boolean) => typedError<null, AppError>(__TAURI_INVOKE("chat_go_on_after_limit", { chatId, on })),
+	/**
 	 *  "Send now": the queued prompt goes next, released if held. A running turn is interrupted
 	 *  first when the agent can interrupt it; a stopped agent starts. Returns the queue after the
 	 *  change.
@@ -1911,6 +1916,8 @@ export type ChatStatusUpdate = {
 	needs_attention: boolean,
 	title: string | null,
 	updated_at: number,
+	/**  As in [`ChatSummary::goes_on_at`]; absent: it waits for no usage limit. */
+	goes_on_at?: number | null,
 };
 
 /**  A chat as the chat list shows it. */
@@ -1927,6 +1934,8 @@ export type ChatSummary = {
 	needs_attention: boolean,
 	created_at: number,
 	updated_at: number,
+	/**  A usage limit stopped the chat, and Ghost goes on with it by itself at this time. */
+	goes_on_at?: number | null,
 };
 
 /**
@@ -3100,6 +3109,13 @@ export type GeneralPreferences = {
 	 */
 	continue_on_another_account: boolean,
 	/**
+	 *  When a usage limit stops a chat, it goes on by itself once the limit is over (Settings >
+	 *  Agents, docs/agent-accounts.md); with the one above, on another account first where one has
+	 *  room. Off: the limit card offers it for that chat alone. Off by default, since it uses the
+	 *  account while nobody looks.
+	 */
+	wait_for_limit_reset: boolean,
+	/**
 	 *  Settings > Software Factory (the coordinated projects experiment): the router's mode, the
 	 *  person's rule for each kind of work, and which agents it may pick. A file from before reads
 	 *  as the defaults, and a rule this build cannot read is dropped ([`fill_defaults`]).
@@ -3210,6 +3226,14 @@ export type GodotStatus = {
 	/**  The computer has been looked over at least once. */
 	looked: boolean,
 	fetch: GodotFetch,
+};
+
+/**  When a chat that a usage limit stopped goes on. */
+export type GoesOn = {
+	/**  A little after the limit ends. It may have passed: then the chat can go on now. */
+	at: number,
+	/**  Ghost goes on by itself then. `false`: the person may ask for it. */
+	planned?: boolean,
 };
 
 /**  The installed harness against its latest known release. */
@@ -5001,6 +5025,11 @@ export type SessionInfo = {
 	 *  while it is stopped, since its next start signs in with it.
 	 */
 	account_switch?: AccountSwitch | null,
+	/**
+	 *  A usage limit holds the chat, and it is known when it can go on. Absent: no limit holds it,
+	 *  or nobody said when the limit ends.
+	 */
+	goes_on?: GoesOn | null,
 };
 
 /**
@@ -5094,8 +5123,11 @@ export type SetupAction = { type: "visit"; step: SetupStep } | { type: "motion";
 { type: "automatic_updates"; enabled: boolean } | 
 /**  Turns the coordinated projects experiment on or off. */
 { type: "coordinated_projects"; enabled: boolean } | 
-/**  Turns on or off continuing on another account when one reaches its usage limit. */
-{ type: "continue_on_another_account"; enabled: boolean } | 
+/**
+ *  What a usage limit that stops a chat does: go on on another account that has room, wait and
+ *  go on once the limit is over, both in that order, or neither (the person is asked).
+ */
+{ type: "after_limit"; another_account: boolean; wait: boolean } | 
 /**  The Software Factory router's mode for projects that have not chosen one. */
 { type: "factory_mode"; mode: FactoryMode } | 
 /**  The person's rule for a kind of work; `None` gives the kind back to the router. */

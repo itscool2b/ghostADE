@@ -140,6 +140,7 @@ export const DEFAULT_GENERAL: GeneralPreferences = {
   automatic_updates: true,
   coordinated_projects: false,
   continue_on_another_account: false,
+  wait_for_limit_reset: false,
   factory: DEFAULT_FACTORY,
   speech_voice: null,
 };

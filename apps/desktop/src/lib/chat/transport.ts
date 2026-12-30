@@ -45,6 +45,7 @@ import {
   chatDetach,
   chatEditQueued,
   chatForceStop,
+  chatGoOnAfterLimit,
   chatHistory,
   chatInterrupt,
   chatLists,
@@ -150,6 +151,8 @@ export interface Transport {
   /** Moves a queued prompt to `index` (0 goes next); answers the queue after the change. */
   moveQueued(chatId: string, promptId: string, index: number): Promise<QueuedPrompt[]>;
   resumeQueue(chatId: string): Promise<void>;
+  /** The limit card's "Go on at 5:32 PM" for this chat, whatever the setting says, or its Cancel. */
+  goOnAfterLimit?(chatId: string, on: boolean): Promise<void>;
   /** "Send now": the queued prompt goes next; answers the queue after the change. */
   sendNow(chatId: string, promptId: string): Promise<QueuedPrompt[]>;
   interrupt(chatId: string): Promise<void>;
@@ -219,6 +222,7 @@ export const tauriTransport: Transport = {
   editQueued: chatEditQueued,
   moveQueued: chatMoveQueued,
   resumeQueue: chatResumeQueue,
+  goOnAfterLimit: chatGoOnAfterLimit,
   sendNow: chatSendNow,
   interrupt: chatInterrupt,
   forceStop: chatForceStop,

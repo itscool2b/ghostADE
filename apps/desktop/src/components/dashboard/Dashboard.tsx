@@ -9,6 +9,7 @@ import {
   type Arrivals,
   boardOf,
   boardSummary,
+  goesOnLater,
   holdsAgent,
   LANE_TITLES,
   LANES,
@@ -249,7 +250,10 @@ export function Dashboard({
             >
               <div className="dashboard-lane-head">
                 <h3 id={`dashboard-lane-${lane}`} className="dashboard-lane-title">
-                  <LaneMark kind={LANE_MARKS[lane]} busy={board[lane].length > 0} />
+                  <LaneMark
+                    kind={LANE_MARKS[lane]}
+                    busy={board[lane].some((chat) => lane !== "working" || !goesOnLater(chat))}
+                  />
                   {LANE_TITLES[lane]}{" "}
                   <span className="dashboard-lane-count">{board[lane].length}</span>
                 </h3>

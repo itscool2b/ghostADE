@@ -171,8 +171,9 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   { page: "agents", title: "Agents", words: "install update claude code codex pi cursor harness" },
   {
     page: "agents",
-    title: "Continue on another account",
-    words: "usage limit rate limit accounts switch automatically auto continue out of usage",
+    title: "When a usage limit stops a chat",
+    words:
+      "usage limit rate limit reset wait go on resume later accounts another account switch automatically auto continue out of usage",
   },
   {
     page: "factory",
