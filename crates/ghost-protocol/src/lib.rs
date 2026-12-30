@@ -36,6 +36,7 @@ pub mod search;
 pub mod session;
 pub mod setup_actions;
 pub mod tasks;
+pub mod until_green;
 pub mod workspace;
 pub mod workspace_removal;
 
@@ -939,6 +940,11 @@ pub struct SessionInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     pub goes_on: Option<Box<GoesOn>>,
+    /// The pull request the chat keeps working on until it is green, or worked on last. Absent: it
+    /// was never asked to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub until_green: Option<Box<until_green::UntilGreen>>,
 }
 
 /// When a chat that a usage limit stopped goes on.
@@ -2097,6 +2103,11 @@ mod tests {
             PromptOrigin::as_str,
         );
         check_lenient(LimitKind::ALL, LimitKind::Other, LimitKind::as_str);
+        check_lenient(
+            until_green::UntilGreenState::ALL,
+            until_green::UntilGreenState::Stopped,
+            until_green::UntilGreenState::as_str,
+        );
         check_lenient(
             LimitSeverity::ALL,
             LimitSeverity::Normal,

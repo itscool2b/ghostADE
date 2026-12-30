@@ -285,7 +285,7 @@ impl GitWorkspaces {
     }
 }
 
-async fn fetch(git: &Git, source: &Inspection, remote: &str, branch: &str) -> Fetch {
+pub(super) async fn fetch(git: &Git, source: &Inspection, remote: &str, branch: &str) -> Fetch {
     let root = &source.root;
     // Before Git reaches the remote, which runs any program the settings name.
     match repository_programs(git, root, REMOTE_PROGRAMS).await {
@@ -362,7 +362,7 @@ async fn fetch(git: &Git, source: &Inspection, remote: &str, branch: &str) -> Fe
 }
 
 /// The repository's remotes, by name.
-async fn remotes(git: &Git, root: &std::path::Path) -> Result<Vec<String>> {
+pub(super) async fn remotes(git: &Git, root: &std::path::Path) -> Result<Vec<String>> {
     let output = git.output(root, args(&["remote"]), 64 * 1024).await?;
     if exit(&output) != Some(0) {
         return Err(invalid("Git could not list this repository's remotes."));

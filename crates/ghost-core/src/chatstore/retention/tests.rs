@@ -237,6 +237,7 @@ fn a_deleted_chat_takes_what_was_marked_on_it_along_and_nobody_elses() {
             "INSERT INTO chat_issues (chat_id,source,key,title,url,created_at) VALUES (?1,'github','o/r#1','t','u',1)",
             "INSERT INTO side_chats (chat_id,about_chat_id,created_at) VALUES (?1,?1,1)",
             "INSERT INTO chat_goes_on (chat_id,at,set_at,set_by,tries) VALUES (?1,1,1,'person',0)",
+            "INSERT INTO chat_until_green (chat_id,repository,number,head_repository,branch,local_branch,base,head,state,tries,answered,handed,handed_at,clean,finished,set_at,updated_at) VALUES (?1,'o/r',1,'o/r','b','b','main','h','watching',0,'[]','[]',0,1,0,1,1)",
         ] {
             conn.execute(insert, [id]).unwrap();
         }
@@ -247,6 +248,16 @@ fn a_deleted_chat_takes_what_was_marked_on_it_along_and_nobody_elses() {
     assert!(super::super::marks::read(conn, &chat).unwrap().none());
     assert!(super::super::goes_on::read(conn, &chat).unwrap().is_none());
     assert!(super::super::goes_on::read(conn, &kept).unwrap().is_some());
+    assert!(
+        super::super::until_green::read(conn, &chat)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        super::super::until_green::read(conn, &kept)
+            .unwrap()
+            .is_some()
+    );
     let marks = super::super::marks::read(conn, &kept).unwrap();
     assert!(
         marks.snoozed.is_some()

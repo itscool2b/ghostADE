@@ -227,6 +227,7 @@ pub(crate) fn load_chat(
     Ok(Some(ChatLoad {
         marks: super::marks::read(conn, chat_id)?,
         goes_on: super::goes_on::read(conn, chat_id)?,
+        until_green: super::until_green::read(conn, chat_id)?,
         terminal_session,
         chat_account,
         worktree_setup: super::setup_attempt::read(conn, device_id, chat_id)?,

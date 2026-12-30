@@ -15,6 +15,7 @@ mod activity;
 mod actor;
 mod after_limit;
 pub use actor::TerminalOpened;
+pub(crate) use composer::restricted;
 pub use composer::{Photo, prepare_photo};
 mod agent_accounts;
 mod agent_installations;
@@ -53,6 +54,7 @@ mod stopping;
 mod terminal_import;
 #[cfg(test)]
 mod tests;
+mod until_green;
 mod workspace;
 mod workspace_folders;
 mod workspace_removal;
@@ -385,6 +387,8 @@ pub(crate) struct Shared {
     pub(crate) coordination: coordinator::Coordination,
     /// Chats that go on by themselves once their usage limit is over.
     pub(crate) after_limit: after_limit::AfterLimit,
+    /// Chats that keep working on their pull request until it is green.
+    pub(crate) until_green: until_green::Engine,
     /// Tests: how far the time of day is ahead of the computer's ([`Shared::now`]).
     ahead: std::sync::atomic::AtomicI64,
     /// The model catalog each agent connection last reported, kept across restarts, so a chat
@@ -592,6 +596,7 @@ impl SessionManager {
                     manager: std::sync::OnceLock::new(),
                     coordination: coordinator::Coordination::default(),
                     after_limit: after_limit::AfterLimit::default(),
+                    until_green: until_green::Engine::default(),
                     ahead: std::sync::atomic::AtomicI64::new(0),
                     catalogs,
                     #[cfg(test)]

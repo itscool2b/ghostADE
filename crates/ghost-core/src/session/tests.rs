@@ -21,6 +21,7 @@ mod rewind;
 mod steering;
 mod stop_many;
 mod terminal_chats;
+mod until_green;
 mod workspace;
 mod workspace_removal;
 mod worktree_chat;

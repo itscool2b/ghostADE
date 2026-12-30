@@ -22,6 +22,7 @@ use std::time::Duration;
 mod controls;
 mod limits;
 mod options;
+mod pull_request;
 mod rewind;
 mod steering;
 pub(crate) use steering::{WorkerDelivery, WorkerMode};
@@ -351,6 +352,13 @@ pub(crate) enum ChatMsg {
         ask: super::after_limit::Ask,
         reply: oneshot::Sender<Result<bool, SessionError>>,
     },
+    /// Working on its pull request until it is green (session/until_green.rs). With `revision`,
+    /// only while nothing changed since the asker read it.
+    UntilGreen {
+        ask: super::until_green::Ask,
+        revision: Option<u64>,
+        reply: oneshot::Sender<Result<super::until_green::Reading, SessionError>>,
+    },
     /// Tests: the actor task panics.
     #[cfg(test)]
     Panic,
@@ -408,6 +416,7 @@ impl ChatMsg {
             }
             ChatMsg::OpenTerminal { reply } => drop(reply.send(Err(error))),
             ChatMsg::GoesOn { reply, .. } => drop(reply.send(Err(error))),
+            ChatMsg::UntilGreen { reply, .. } => drop(reply.send(Err(error))),
             ChatMsg::StopIfIdle { reply, .. } => drop(reply.send(Err(error))),
             ChatMsg::ClaudeAccount { reply } => drop(reply.send(Err(error))),
             ChatMsg::Detach { .. }
@@ -996,6 +1005,8 @@ pub(crate) struct ChatActor {
     continued_from: Option<QueuedRow>,
     /// Going on by itself once the usage limit is over (actor/limits.rs).
     going_on: limits::GoingOn,
+    /// The pull request it keeps working on until it is green (actor/pull_request.rs).
+    greening: pull_request::Greening,
     /// What was last saved of the chat's account and limit, so only a change is written.
     saved_account: crate::chatstore::ChatAccountRecord,
     /// The running agent's own status line (`DriverEvent::AgentStatus`), shown beside the chat's
@@ -1105,6 +1116,7 @@ impl ChatActor {
             terminal_session,
             chat_account,
             goes_on,
+            until_green,
             marks,
         } = load;
         let chat_account = chat_account.unwrap_or_default();
@@ -1153,6 +1165,7 @@ impl ChatActor {
                 .as_ref()
                 .is_some_and(|value| value.force_fresh || value.native_start.fork)
         });
+        let greening = pull_request::Greening::loaded(until_green, &queue);
         ChatActor {
             remote_history,
             continuation,
@@ -1246,6 +1259,7 @@ impl ChatActor {
             limit_held,
             continued_from: None,
             going_on: limits::GoingOn::loaded(goes_on),
+            greening,
             saved_account: chat_account,
             agent_status: None,
             folder_state: FolderState::Ok,
@@ -1380,6 +1394,7 @@ impl ChatActor {
                 self.workspace_turn = self.store.begin_workspace_turn(&self.chat_id);
             }
             self.settle_go_on();
+            self.settle_until_green();
             self.update_idle();
             self.refresh_queue_wait();
             self.finish_shutdown();
@@ -1700,6 +1715,7 @@ impl ChatActor {
                 let ack = self.send(text, parts, origin);
                 if origin == PromptOrigin::Person && ack.is_ok() {
                     self.person_took_over();
+                    self.person_ends_watch("You wrote in this chat");
                 }
                 drop(reply.send(ack));
             }
@@ -1711,7 +1727,13 @@ impl ChatActor {
                 text,
                 parts,
                 reply,
-            } => self.steer(expected_turn_id, text, parts, PromptOrigin::Person, reply),
+            } => {
+                let before = self.steering_pending;
+                self.steer(expected_turn_id, text, parts, PromptOrigin::Person, reply);
+                if !before && self.steering_pending {
+                    self.person_ends_watch("You wrote in this chat");
+                }
+            }
             ChatMsg::RewindFiles {
                 turn_id,
                 dry_run,
@@ -1719,6 +1741,9 @@ impl ChatActor {
             } => self.rewind_files(turn_id, dry_run, reply),
             ChatMsg::CancelQueued { prompt_id, reply } => {
                 let result = self.cancel_queued(&prompt_id);
+                if result.is_ok() && self.is_fix(&prompt_id) {
+                    self.person_ends_watch("You removed Ghost's message");
+                }
                 drop(reply.send(result));
             }
             ChatMsg::QueuedText { prompt_id, reply } => {
@@ -1751,6 +1776,9 @@ impl ChatActor {
                 let result = self.send_now(&prompt_id);
                 if result.is_ok() {
                     self.person_took_over();
+                    if !self.is_fix(&prompt_id) {
+                        self.person_ends_watch("You wrote in this chat");
+                    }
                 }
                 drop(reply.send(result));
             }
@@ -1761,17 +1789,27 @@ impl ChatActor {
                     SessionStatus::Running | SessionStatus::Cancelling | SessionStatus::Starting
                 ) {
                     self.call_off_go_on();
+                    self.person_ends_watch("You stopped the agent");
                 }
                 self.interrupt();
                 drop(reply.send(Ok(())));
             }
             ChatMsg::ForceStop { reply } => {
                 self.call_off_go_on();
+                self.person_ends_watch("You stopped the agent");
                 self.force_stop();
                 drop(reply.send(Ok(())));
             }
             ChatMsg::GoesOn { ask, reply } => {
                 let result = self.on_goes_on(ask);
+                drop(reply.send(result));
+            }
+            ChatMsg::UntilGreen {
+                ask,
+                revision,
+                reply,
+            } => {
+                let result = self.on_until_green(ask, revision);
                 drop(reply.send(result));
             }
             ChatMsg::Start {
@@ -1822,6 +1860,7 @@ impl ChatActor {
                 // Ghost stops every chat as it closes; that is not the person's word on this one.
                 if !self.shared.live.closing_now() {
                     self.call_off_go_on();
+                    self.person_ends_watch("You stopped the agent");
                 }
                 // A start asked for while the agent stops (Start fresh, say) gives way to the Stop.
                 self.pending_start = None;
@@ -6696,6 +6735,9 @@ The person continues this conversation here, in your terminal. Reply only that y
             self.info_dirty = true;
             self.save_chat_account();
         }
+        if error.is_none() {
+            self.fix_ended(&turn.prompt_id, stop_reason);
+        }
         self.push_normalized(
             GhostEvent::PromptLifecycle {
                 prompt_id: turn.prompt_id.clone(),
@@ -8374,6 +8416,7 @@ The person continues this conversation here, in your terminal. Reply only that y
             usage_limit: self.usage_limit.clone().map(Box::new),
             account_switch: self.account_switch().map(Box::new),
             goes_on: self.goes_on().map(Box::new),
+            until_green: self.until_green().map(Box::new),
         }
     }
 

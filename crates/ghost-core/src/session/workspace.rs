@@ -152,6 +152,7 @@ impl SessionManager {
             .await?;
         if archived {
             self.archived_chat_waits_no_more(chat_id).await;
+            self.archived_chat_keeps_nothing(chat_id).await;
         }
         // An archived chat's commands in the agent terminal end with it.
         if archived && let Some(terminals) = self.shared().agent_terminals() {

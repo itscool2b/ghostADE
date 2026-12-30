@@ -499,7 +499,8 @@ impl Pending {
             }
             Op::SaveTerminalSession { chat_id, .. }
             | Op::SaveChatAccount { chat_id, .. }
-            | Op::SaveGoOn { chat_id, .. } => Attribution::Chat(chat_id.clone()),
+            | Op::SaveGoOn { chat_id, .. }
+            | Op::SaveUntilGreen { chat_id, .. } => Attribution::Chat(chat_id.clone()),
             Op::UpdateAgentSession { id, .. } | Op::SaveNativeIdentity { id, .. } => {
                 known(&self.sessions, id)
             }
@@ -660,6 +661,7 @@ pub(crate) fn op_bytes(op: &Op) -> usize {
         | Op::QueueHoldAll { .. }
         | Op::QueueReleaseAll { .. }
         | Op::SaveGoOn { .. }
+        | Op::SaveUntilGreen { .. }
         | Op::ReadPage { .. }
         | Op::SaveNativeIdentity { .. }
         | Op::Barrier(_) => SMALL,
@@ -995,6 +997,7 @@ pub(crate) fn op_name(op: &Op) -> &'static str {
         Op::SaveTerminalSession { .. } => "save_terminal_session",
         Op::SaveChatAccount { .. } => "save_chat_account",
         Op::SaveGoOn { .. } => "save_go_on",
+        Op::SaveUntilGreen { .. } => "save_until_green",
         Op::UpdateAgentSession { .. } => "update_agent_session",
         Op::SaveNativeIdentity { .. } => "save_native_identity",
         Op::BeginTurn { .. } => "begin_turn",
@@ -2387,6 +2390,9 @@ fn apply(
             record.as_ref(),
         )),
         Op::SaveGoOn { chat_id, plan } => sql(super::goes_on::save(conn, chat_id, plan.as_ref())),
+        Op::SaveUntilGreen { chat_id, watch } => {
+            sql(super::until_green::save(conn, chat_id, watch.as_deref()))
+        }
         Op::UpdateAgentSession { id, patch } => {
             sql(rows::update_agent_session(conn, device_id, id, patch))
         }
@@ -2460,6 +2466,10 @@ enum DeadOp<'a> {
     SaveGoOn {
         chat_id: &'a str,
         plan: Option<&'a super::goes_on::GoOn>,
+    },
+    SaveUntilGreen {
+        chat_id: &'a str,
+        watch: Option<&'a super::until_green::Watch>,
     },
     UpdateAgentSession {
         id: &'a str,
@@ -2541,6 +2551,10 @@ fn dead_letter<'a>(item: &'a Item, error: &'a str, at: i64) -> Option<DeadLetter
             Op::SaveGoOn { chat_id, plan } => DeadOp::SaveGoOn {
                 chat_id,
                 plan: plan.as_ref(),
+            },
+            Op::SaveUntilGreen { chat_id, watch } => DeadOp::SaveUntilGreen {
+                chat_id,
+                watch: watch.as_deref(),
             },
             Op::UpdateAgentSession { id, patch } => DeadOp::UpdateAgentSession { id, patch },
             Op::BeginTurn { turn, rows } => DeadOp::BeginTurn { turn, rows },

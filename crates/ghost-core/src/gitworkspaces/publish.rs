@@ -38,10 +38,11 @@ fn invalid(message: &str) -> GitError {
     GitError::Message(message.into())
 }
 
-struct GithubCli {
+/// GitHub CLI on this computer, asked about GitHub.com whatever the environment says.
+pub(super) struct GithubCli {
     program: PathBuf,
     env: Arc<ResolvedEnv>,
-    registry: Arc<ghost_process::LeftoverRegistry>,
+    pub(super) registry: Arc<ghost_process::LeftoverRegistry>,
 }
 
 pub(super) trait Publisher: Send + Sync {
@@ -102,7 +103,7 @@ impl Publisher for GithubCli {
 }
 
 impl GithubCli {
-    async fn new(service: &GitWorkspaces) -> Result<Self> {
+    pub(super) async fn new(service: &GitWorkspaces) -> Result<Self> {
         let mut env = (*service.env.get().await).clone();
         env.vars.retain(|key, _| {
             !key.as_os_str()
@@ -128,13 +129,15 @@ impl GithubCli {
         })
     }
 
-    async fn run(
+    /// One `gh` command in `folder`, which asks the person nothing.
+    pub(super) fn spec(
         &self,
         folder: &Path,
         args: Vec<OsString>,
-        input: Option<Vec<u8>>,
-    ) -> Result<Vec<u8>> {
-        let spec = HelperSpec {
+        timeout: Duration,
+        max_stdout: usize,
+    ) -> HelperSpec {
+        HelperSpec {
             program: self.program.clone(),
             args,
             cwd: folder.into(),
@@ -145,9 +148,18 @@ impl GithubCli {
                 ("NO_COLOR".into(), "1".into()),
             ],
             new_session: true,
-            timeout: Duration::from_secs(45),
-            max_stdout: 128 * 1024,
-        };
+            timeout,
+            max_stdout,
+        }
+    }
+
+    async fn run(
+        &self,
+        folder: &Path,
+        args: Vec<OsString>,
+        input: Option<Vec<u8>>,
+    ) -> Result<Vec<u8>> {
+        let spec = self.spec(folder, args, Duration::from_secs(45), 128 * 1024);
         let output = match input {
             Some(input) => run_helper_input(&self.registry, spec, input).await,
             None => run_helper(&self.registry, spec).await,
@@ -526,7 +538,7 @@ async fn remote(git: &Git, folder: &Path) -> Result<(String, String)> {
     Ok((remote, repository))
 }
 
-fn repository_from_remote(remote: &str) -> Result<String> {
+pub(super) fn repository_from_remote(remote: &str) -> Result<String> {
     let path = remote.strip_prefix("https://github.com/").or_else(||remote.strip_prefix("git@github.com:")).or_else(||remote.strip_prefix("ssh://git@github.com/"))
         .ok_or_else(||invalid("This build publishes only an origin remote on GitHub.com using HTTPS or Git SSH. Configure that remote explicitly first."))?;
     let path = path.strip_suffix(".git").unwrap_or(path);

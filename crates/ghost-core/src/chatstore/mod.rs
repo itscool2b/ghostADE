@@ -58,6 +58,7 @@ pub(crate) mod setup_attempt;
 pub(crate) mod steering;
 #[cfg(test)]
 pub(crate) mod test_support;
+pub(crate) mod until_green;
 pub(crate) mod upkeep;
 pub(crate) mod workspace_activity;
 pub(crate) mod workspace_removal;
@@ -170,7 +171,8 @@ impl ChatStore {
         .await
     }
 
-    /// What goes on without the person: the chats that wait for a usage limit to pass.
+    /// What goes on without the person: the chats that wait for a usage limit to pass, and those that
+    /// keep working on their pull request.
     pub(crate) async fn goes_on(
         &self,
         command: goes_on::Command,
@@ -980,6 +982,11 @@ pub enum Op {
         chat_id: String,
         plan: Option<goes_on::GoOn>,
     },
+    /// Keeps the pull request the chat works on until it is green, or with `None`, that it has none.
+    SaveUntilGreen {
+        chat_id: String,
+        watch: Option<Box<until_green::Watch>>,
+    },
     UpdateAgentSession {
         id: String,
         patch: AgentSessionPatch,
@@ -1121,6 +1128,8 @@ pub struct ChatLoad {
     pub chat_account: Option<ChatAccountRecord>,
     /// When the chat goes on by itself after its usage limit.
     pub goes_on: Option<goes_on::GoOn>,
+    /// The pull request the chat keeps working on until it is green, or worked on last.
+    pub until_green: Option<until_green::Watch>,
     /// What else this chat is: without a folder, a side chat, one of several.
     pub marks: ghost_protocol::workspace::ChatMarks,
 }

@@ -122,6 +122,7 @@ impl SessionManager {
     async fn waiting_chats(&self) -> Vec<crate::chatstore::goes_on::Waiting> {
         match self.deps().store.goes_on(Command::Waiting).await {
             Ok(Reply::Waiting(waiting)) => waiting,
+            Ok(_) => Vec::new(),
             Err(error) => {
                 tracing::warn!(%error, "could not read which chats wait for a usage limit");
                 Vec::new()

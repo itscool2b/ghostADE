@@ -1,6 +1,7 @@
 //! What goes on without the person, as the database keeps it (migration 0027): the chats a usage limit
-//! stopped that go on by themselves (`session/after_limit.rs`). The actor writes a chat's own row, in
-//! line with its queue; the engine reads all of them.
+//! stopped that go on by themselves (`session/after_limit.rs`), and those that keep working on their
+//! pull request (`until_green.rs` beside this). The actor writes a chat's own row, in line with its
+//! queue; the engines read all of them.
 
 use ghost_protocol::Millis;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -58,16 +59,22 @@ pub(crate) struct Waiting {
 pub(crate) enum Command {
     /// Every chat that waits to go on, the soonest first.
     Waiting,
+    /// Every chat with a pull request it keeps working on, or worked on last.
+    PullRequests,
+    /// Whether this chat is in the archive.
+    Archived(String),
 }
 
 pub(crate) enum Reply {
     Waiting(Vec<Waiting>),
+    PullRequests(Vec<super::until_green::Watched>),
+    Archived(bool),
 }
 
 impl Command {
     pub(crate) fn read_only(&self) -> bool {
         match self {
-            Command::Waiting => true,
+            Command::Waiting | Command::PullRequests | Command::Archived(_) => true,
         }
     }
 
@@ -79,6 +86,13 @@ impl Command {
 pub(crate) fn execute(conn: &Connection, command: Command) -> rusqlite::Result<Reply> {
     match command {
         Command::Waiting => Ok(Reply::Waiting(waiting(conn)?)),
+        Command::PullRequests => Ok(Reply::PullRequests(super::until_green::all(conn)?)),
+        Command::Archived(chat_id) => Ok(Reply::Archived(
+            conn.prepare_cached("SELECT archived FROM chats WHERE id = ?1")?
+                .query_row([chat_id], |row| row.get(0))
+                .optional()?
+                .unwrap_or(false),
+        )),
     }
 }
 
