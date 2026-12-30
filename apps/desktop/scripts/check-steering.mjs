@@ -99,6 +99,15 @@ async function queueActions(page, { url, open, outcome, asked, looks, nothing, d
   assert.deepEqual(await asked(), { ...nothing, sendNow: ["waiting-1"], interrupts: 1 });
   assert.equal(await page.getByTestId("queue-does").count(), 0, "the turn is stopping already");
 
+  // Work that goes on after a turn reads as working too, but there is no turn to say anything of.
+  await open("unknown-turn&queued=2&held=stop");
+  await reason.getByText("Held after you stopped Claude Code").waitFor();
+  assert.deepEqual(await says("queue-send-held"), {
+    words: "Send it now",
+    tip: "Send the held message now; the messages after it follow",
+    line: null,
+  });
+
   // What a button does is read before it is pressed: whole, at the smallest window and with the
   // most buttons beside it.
   const { width, height } = page.viewportSize();
