@@ -1144,3 +1144,206 @@ fn a_linked_agent_folder_pointing_outside_is_never_followed() {
     );
     std::fs::remove_dir(fixture.project.join(".claude")).unwrap();
 }
+
+fn added(rules: &[&str]) -> Change {
+    Change::AddRules {
+        rules: rules
+            .iter()
+            .enumerate()
+            .map(|(at, text)| AddedRule {
+                id: format!("rule-{at}"),
+                text: (*text).into(),
+            })
+            .collect(),
+    }
+}
+
+const PNPM: &str = "\n\n## Rules from chats\n\n- Use pnpm, never npm.\n";
+
+#[test]
+fn rules_go_into_the_one_file_and_its_copies_follow() {
+    let fixture = setup();
+    let context = fixture.global(&["claude", "codex", "opencode", "cursor"]);
+    let shared = fixture.home_file(".codex/AGENTS.md");
+    std::fs::create_dir_all(shared.parent().unwrap()).unwrap();
+    std::fs::write(&shared, "Be short.\n").unwrap();
+    run(&context, &universal("codex:AGENTS.md", Content::Source));
+    let prepared = prepare(&context, &added(&["Use pnpm, never npm."])).unwrap();
+    let review = prepared.review().clone();
+    assert_eq!(review.title, "Add 1 rule");
+    assert!(
+        review.notes[0].contains("Cursor reads none of these files here, so it does not get it."),
+        "{:?}",
+        review.notes
+    );
+    let result = apply(prepared).unwrap();
+    let after = format!("Be short.{PNPM}");
+    let read = |path: &str| std::fs::read_to_string(fixture.home_file(path)).unwrap();
+    assert_eq!(read(".codex/AGENTS.md"), after);
+    assert_eq!(read(".config/opencode/AGENTS.md"), after);
+    assert_eq!(read(".claude/CLAUDE.md"), "@~/.codex/AGENTS.md\n");
+    // What stood there is in the backup, as after every change of this page.
+    let kept = std::fs::read_dir(result.backup.unwrap())
+        .unwrap()
+        .filter_map(|entry| std::fs::read(entry.unwrap().path()).ok())
+        .any(|bytes| bytes == b"Be short.\n");
+    assert!(kept);
+    let now = snapshot(&context).unwrap();
+    assert_eq!(now.mode, Mode::Universal);
+    assert_eq!(agent(&now, "opencode").status, AgentStatus::Copy);
+    // Once is enough, and the next one joins the list.
+    let again = prepare(&context, &added(&["Use pnpm, never npm."])).unwrap_err();
+    assert!(again.to_string().contains("already"), "{again}");
+    run(&context, &added(&["Use pnpm, never npm.", "No emojis."]));
+    assert_eq!(read(".codex/AGENTS.md"), format!("{after}- No emojis.\n"));
+}
+
+#[test]
+fn agents_with_different_files_get_the_rules_in_as_few_as_reach_them() {
+    let fixture = setup();
+    fixture.write("AGENTS.md", b"Shared.\n");
+    fixture.write("CLAUDE.md", b"\xEF\xBB\xBFClaude.\r\n");
+    fixture.write("GEMINI.md", b"Gemini.\n");
+    let context = fixture.project(ALL);
+    assert_eq!(snapshot(&context).unwrap().mode, Mode::PerAgent);
+    let prepared = prepare(&context, &added(&["Use pnpm, never npm."])).unwrap();
+    let files: Vec<&str> = prepared
+        .review()
+        .files
+        .iter()
+        .map(|file| file.path.as_str())
+        .collect();
+    // Antigravity reads AGENTS.md beside GEMINI.md, so that one stays as it is.
+    assert_eq!(files, ["AGENTS.md", "CLAUDE.md"]);
+    assert_eq!(
+        prepared.review().summary,
+        "Agents read different files here, so AGENTS.md and CLAUDE.md get it."
+    );
+    assert!(prepared.review().files.iter().all(|file| file.backup));
+    apply(prepared).unwrap();
+    assert_eq!(
+        String::from_utf8(fixture.read("AGENTS.md")).unwrap(),
+        format!("Shared.{PNPM}")
+    );
+    // The byte order mark and the line endings are the file's own.
+    assert_eq!(
+        String::from_utf8(fixture.read("CLAUDE.md")).unwrap(),
+        format!("\u{feff}Claude.{}", PNPM.replace('\n', "\r\n"))
+    );
+    assert_eq!(fixture.read("GEMINI.md"), b"Gemini.\n");
+
+    // CLAUDE.md with words of its own that also imports AGENTS.md: one place reaches everybody.
+    let imports = setup();
+    imports.write("AGENTS.md", b"Shared.\n");
+    imports.write("CLAUDE.md", b"@AGENTS.md\nClaude.\n");
+    run(
+        &imports.project(&["claude", "codex"]),
+        &added(&["Use pnpm, never npm."]),
+    );
+    assert_eq!(imports.read("CLAUDE.md"), b"@AGENTS.md\nClaude.\n");
+    assert_eq!(
+        String::from_utf8(imports.read("AGENTS.md")).unwrap(),
+        format!("Shared.{PNPM}")
+    );
+
+    // The person's private file is the last to get them, and an agent nothing reaches is named.
+    let private = setup();
+    private.write("CLAUDE.md", b"Claude.\n");
+    private.write("CLAUDE.local.md", b"Mine.\n");
+    let context = private.project(&["claude", "codex"]);
+    let prepared = prepare(&context, &added(&["No emojis.", "Use pnpm, never npm."])).unwrap();
+    assert_eq!(prepared.review().title, "Add 2 rules");
+    assert!(
+        prepared.review().notes[0]
+            .contains("Codex reads none of these files here, so it does not get them."),
+        "{:?}",
+        prepared.review().notes
+    );
+    apply(prepared).unwrap();
+    assert_eq!(private.read("CLAUDE.local.md"), b"Mine.\n");
+    assert!(
+        String::from_utf8(private.read("CLAUDE.md"))
+            .unwrap()
+            .contains("- No emojis.\n- Use pnpm, never npm.\n")
+    );
+}
+
+#[test]
+fn the_first_rule_makes_the_first_file_for_every_agent() {
+    let fixture = setup();
+    let context = fixture.project(&["claude", "codex"]);
+    let prepared = prepare(&context, &added(&["Use @ghost/ui for buttons."])).unwrap();
+    assert_eq!(prepared.review().files.len(), 1);
+    assert_eq!(prepared.review().files[0].action, Action::Create);
+    apply(prepared).unwrap();
+    // A package's name is no import.
+    assert_eq!(
+        fixture.read("AGENTS.md"),
+        b"## Rules from chats\n\n- Use `@ghost/ui` for buttons.\n"
+    );
+    assert_eq!(snapshot(&context).unwrap().mode, Mode::Universal);
+
+    let context = fixture.global(&["claude", "codex"]);
+    run(&context, &added(&["No emojis."]));
+    let read = |path: &str| std::fs::read_to_string(fixture.home_file(path)).unwrap();
+    assert_eq!(
+        read(".codex/AGENTS.md"),
+        "## Rules from chats\n\n- No emojis.\n"
+    );
+    assert_eq!(read(".claude/CLAUDE.md"), "@~/.codex/AGENTS.md\n");
+}
+
+#[test]
+fn rules_never_go_where_the_page_would_not_write() {
+    let fixture = setup();
+    fixture.write("AGENTS.md", b"Shared.\n");
+    let path = fixture.project.join("AGENTS.md");
+    let mut permissions = std::fs::metadata(&path).unwrap().permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&path, permissions.clone()).unwrap();
+    let context = fixture.project(&["codex"]);
+    let error = prepare(&context, &added(&["No emojis."])).unwrap_err();
+    assert!(error.to_string().contains("read-only"), "{error}");
+    // With text of its own for another agent, only that one gets them, and the review says so.
+    fixture.write("CLAUDE.md", b"Claude.\n");
+    let context = fixture.project(&["claude", "codex"]);
+    let prepared = prepare(&context, &added(&["No emojis."])).unwrap();
+    let files: Vec<&str> = prepared
+        .review()
+        .files
+        .iter()
+        .map(|file| file.path.as_str())
+        .collect();
+    assert_eq!(files, ["CLAUDE.md"]);
+    assert!(
+        prepared.review().notes[0].starts_with("Codex reads none"),
+        "{:?}",
+        prepared.review().notes
+    );
+    #[allow(clippy::permissions_set_readonly_false)]
+    permissions.set_readonly(false);
+    std::fs::set_permissions(&path, permissions).unwrap();
+    for empty in [&[][..], &["  ", "\n"][..]] {
+        let error = prepare(&context, &added(empty)).unwrap_err();
+        assert!(error.to_string().contains("no rule"), "{error}");
+    }
+}
+
+#[test]
+fn rules_reach_the_file_a_link_leads_to() {
+    let fixture = setup();
+    fixture.write("AGENTS.md", b"Shared.\n");
+    if symlink("AGENTS.md", &fixture.project.join("CLAUDE.md")) {
+        run(&fixture.project(ALL), &added(&["Use pnpm, never npm."]));
+        assert_eq!(
+            String::from_utf8(fixture.read("AGENTS.md")).unwrap(),
+            format!("Shared.{PNPM}")
+        );
+        assert!(
+            std::fs::symlink_metadata(fixture.project.join("CLAUDE.md"))
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+    }
+}

@@ -64,6 +64,23 @@ pub(crate) fn find(text: &str) -> Vec<String> {
     found
 }
 
+/// One line with every import in it marked as code, so that it stays the words it was.
+pub(crate) fn as_words(line: &str) -> String {
+    let mut in_code = false;
+    let words = line.split(' ').map(|word| {
+        let import = !in_code && word.starts_with('@') && !find(word).is_empty();
+        if word.matches('`').count() % 2 == 1 {
+            in_code = !in_code;
+        }
+        if import {
+            format!("`{word}`")
+        } else {
+            word.to_owned()
+        }
+    });
+    words.collect::<Vec<_>>().join(" ")
+}
+
 /// `@AGENTS.md`, `@../AGENTS.md`, `@~/.codex/AGENTS.md`; not `@someone` or an email.
 fn looks_like_path(path: &str) -> bool {
     !path.is_empty()
@@ -134,6 +151,24 @@ mod tests {
         assert!(!only_imports("@AGENTS.md\nUse tabs.\n"));
         assert!(!only_imports(""));
         assert!(!only_imports("Read AGENTS.md first.\n"));
+    }
+
+    #[test]
+    fn a_rule_that_names_a_package_imports_nothing() {
+        for (line, words) in [
+            ("Use @ghost/ui for buttons", "Use `@ghost/ui` for buttons"),
+            ("@docs/rules.md says it", "`@docs/rules.md` says it"),
+            (
+                "Run `pnpm add @ghost/ui` once",
+                "Run `pnpm add @ghost/ui` once",
+            ),
+            ("Use `tabs`, see @a/b", "Use `tabs`, see `@a/b`"),
+            ("Ask @someone first", "Ask @someone first"),
+            ("Use pnpm, never npm.", "Use pnpm, never npm."),
+        ] {
+            assert_eq!(as_words(line), words);
+            assert!(find(&as_words(line)).is_empty(), "{line}");
+        }
     }
 
     #[test]

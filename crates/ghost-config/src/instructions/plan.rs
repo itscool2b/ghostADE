@@ -21,15 +21,15 @@ enum Write {
     Rename,
 }
 
-struct Builder<'m, 'c> {
+pub(super) struct Builder<'m, 'c> {
     model: &'m Model<'c>,
     writes: Vec<(usize, Write, Option<String>, Vec<String>)>,
-    notes: Vec<String>,
+    pub notes: Vec<String>,
     optional: Vec<String>,
 }
 
 impl<'m, 'c> Builder<'m, 'c> {
-    fn new(model: &'m Model<'c>) -> Self {
+    pub fn new(model: &'m Model<'c>) -> Self {
         Self {
             model,
             writes: Vec::new(),
@@ -45,7 +45,7 @@ impl<'m, 'c> Builder<'m, 'c> {
             .map(|(_, write, ..)| write)
     }
 
-    fn write(&mut self, index: usize, bytes: Vec<u8>, how: Option<String>, notes: Vec<String>) {
+    pub fn write(&mut self, index: usize, bytes: Vec<u8>, how: Option<String>, notes: Vec<String>) {
         if let Some(entry) = self.writes.iter_mut().find(|(at, ..)| *at == index) {
             entry.1 = Write::Bytes(bytes);
             entry.2 = how.or(entry.2.take());
@@ -65,7 +65,7 @@ impl<'m, 'c> Builder<'m, 'c> {
         }
     }
 
-    fn finish(
+    pub fn finish(
         self,
         title: String,
         summary: String,
@@ -284,6 +284,7 @@ pub(crate) fn prepare(model: &Model, change: &Change) -> Result<Prepared> {
         Change::Restore { file } => restore(model, file),
         Change::Adopt { file } => adopt(model, file),
         Change::Rename { file } => rename(model, file),
+        Change::AddRules { rules } => super::rules::add(model, rules),
     }
 }
 
@@ -293,7 +294,7 @@ fn known(model: &Model, key: &str) -> Result<usize> {
         .ok_or_else(|| Error::Unsupported("That file isn't one Ghost manages here.".into()))
 }
 
-fn names(_model: &Model, ids: &[&str]) -> String {
+pub(super) fn names(_model: &Model, ids: &[&str]) -> String {
     let names = ids
         .iter()
         .filter_map(|id| super::agents::rule(id))
@@ -307,7 +308,7 @@ fn names(_model: &Model, ids: &[&str]) -> String {
 }
 
 /// Size guidance for new text, from the agents that read this file.
-fn limit_notes(model: &Model, index: usize, value: &str, bytes: usize) -> Vec<String> {
+pub(super) fn limit_notes(model: &Model, index: usize, value: &str, bytes: usize) -> Vec<String> {
     let mut notes = Vec::new();
     let lines = text::lines(value);
     let chars = value.chars().count();
@@ -367,7 +368,7 @@ fn limit_notes(model: &Model, index: usize, value: &str, bytes: usize) -> Vec<St
     notes
 }
 
-fn save(model: &Model, key: &str, value: &str) -> Result<Prepared> {
+pub(super) fn save(model: &Model, key: &str, value: &str) -> Result<Prepared> {
     let mut index = known(model, key)?;
     let mut builder = Builder::new(model);
     if model.files[index].kind == FileKind::Link
@@ -396,19 +397,7 @@ fn save(model: &Model, key: &str, value: &str) -> Result<Prepared> {
         notes.push("Agents skip an empty file.".into());
     }
     builder.write(index, bytes.clone(), None, notes);
-    for (twin, file) in model.files.iter().enumerate() {
-        if twin != index
-            && file.kind == FileKind::HardLink
-            && (file.link_to == Some(index) || model.files[index].link_to == Some(twin))
-        {
-            builder.write(
-                twin,
-                bytes.clone(),
-                Some(format!("Same text as {}", model.files[index].display)),
-                Vec::new(),
-            );
-        }
-    }
+    twins(&mut builder, model, index, &bytes);
     let mut manifest = None;
     if mode == super::Mode::Universal && source == Some(index) {
         // Copies that still hold the old shared text follow it; a copy edited by hand stays.
@@ -463,7 +452,24 @@ fn save(model: &Model, key: &str, value: &str) -> Result<Prepared> {
     builder.finish(title, summary, manifest)
 }
 
-fn describe_readers(model: &Model, index: usize) -> String {
+/// Files that are the same one on disk get the same text: replacing one would part them.
+pub(super) fn twins(builder: &mut Builder, model: &Model, index: usize, bytes: &[u8]) {
+    for (twin, file) in model.files.iter().enumerate() {
+        if twin != index
+            && file.kind == FileKind::HardLink
+            && (file.link_to == Some(index) || model.files[index].link_to == Some(twin))
+        {
+            builder.write(
+                twin,
+                bytes.to_vec(),
+                Some(format!("Same text as {}", model.files[index].display)),
+                Vec::new(),
+            );
+        }
+    }
+}
+
+pub(super) fn describe_readers(model: &Model, index: usize) -> String {
     let readers = AGENTS
         .iter()
         .filter(|agent| {
@@ -581,11 +587,21 @@ fn universal(
             "Every agent here reads AGENTS.md, so it holds the shared text.".into(),
         ));
     }
+    let (value, note) = resolve_content(model, source, content)?;
+    share(model, source, value, note, remove, agents)
+}
+
+/// Puts `value` into `source` and has every agent read it there.
+pub(super) fn share(
+    model: &Model,
+    source: usize,
+    value: String,
+    note: Option<String>,
+    remove: &[String],
+    agents: Option<&[String]>,
+) -> Result<Prepared> {
     let mut builder = Builder::new(model);
-    let (value, content_note) = resolve_content(model, source, content)?;
-    if let Some(note) = content_note {
-        builder.notes.push(note);
-    }
+    builder.notes.extend(note);
     let encoding = model.files[source].encoding.unwrap_or_default();
     let source_bytes = if model.has_text(source)
         && model.content(source).map(normalize) == Some(normalize(&value))
