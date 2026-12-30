@@ -25,14 +25,26 @@ const SIGNS_IN: Readonly<Record<string, RemoteBotAsk["client"]>> = {
   claude: { name: "Claude", site: "claude.ai", proven: false },
 };
 
-/** What the computer is asked for about a question, as the checks hold it back or let it fail. */
-type Answer = "yes" | "no" | "close" | "remove";
+/** The person's answer to a question, as the checks hold it back or let it fail. */
+type Answer = "yes" | "no";
+
+/** A question as the computer remembers it: the code it came by, and the link a yes made for it. */
+interface Question {
+  readonly code: string;
+  state: "open" | "approved" | "refused";
+  bot: string | null;
+}
+
+/** What the computer says to a yes for a question that is not open any more. */
+const OVER = "That question is over. Ask your bot to sign in again.";
 
 /**
  * The card that links a bot, for development previews: what the computer and the relay would do
- * with it. `play` is the other side, on `window.remoteFixture`: the address that takes its time, the
- * program that asks, its first call, an address whose time runs out, an answer that takes its time
- * or does not get through.
+ * with it. The computer remembers every question and decides alone what becomes of it: a yes counts
+ * only for the open question it names, and a no ends the question it names, its address and the link
+ * a yes made for it, as often as it is said. `play` is the other side, on `window.remoteFixture`: the
+ * address that takes its time, the program that asks, its first call, an address whose time runs
+ * out, an answer that takes its time or does not get through.
  */
 export function botCardFixture({
   status,
@@ -53,8 +65,6 @@ export function botCardFixture({
     | "openBot"
     | "botsHere"
   >;
-  /** Waits while `answer` is held back, and throws where it is to fail. */
-  readonly pass: (answer: Answer) => Promise<void>;
   readonly play: Readonly<Record<string, unknown>>;
 } {
   let drawn = 0;
@@ -66,9 +76,11 @@ export function botCardFixture({
   /** The bots that are found on this computer, and whether one can be opened. */
   let here: readonly string[] = [];
   let opens = true;
-  /** The answers that do not come back yet, and the ones that fail, with why. */
+  const questions = new Map<string, Question>();
+  /** The answers that are still on their way, and the ones that fail, with why. */
   const kept = new Map<Answer, { readonly until: Promise<void>; readonly go: () => void }>();
   const broken = new Map<Answer, string>();
+  /** Waits while `answer` is held back, and throws where it is to fail. */
   const pass = async (answer: Answer) => {
     await kept.get(answer)?.until;
     const why = broken.get(answer);
@@ -151,9 +163,28 @@ export function botCardFixture({
   const yes = (ask: string | null, rights: RemoteBotRights, replaces: string | null) => {
     const card = status().card;
     if (card?.state.state !== "asked" || (ask !== null && card.state.ask.id !== ask))
-      throw new Error("That question is over. Ask your bot to sign in again.");
-    link(card.kind, rights, replaces, card.state.ask.client, card);
+      throw new Error(OVER);
+    const { id, client } = card.state.ask;
+    const question = questions.get(id);
+    if (question?.state !== "open") throw new Error(OVER);
+    question.state = "approved";
+    question.bot = link(card.kind, rights, replaces, client, card).id;
     return structuredClone(status());
+  };
+
+  /** And with no: nothing of it is left, whatever became of it before. */
+  const no = (ask: string) => {
+    const question = questions.get(ask);
+    if (!question) return structuredClone(status());
+    const { bot, code } = question;
+    question.state = "refused";
+    question.bot = null;
+    const { bots, card } = status();
+    return publish({
+      ...status(),
+      bots: bots.filter((one) => one.id !== bot),
+      card: card?.code === code ? { ...card, state: { state: "refused" } } : card,
+    });
   };
 
   return {
@@ -173,7 +204,6 @@ export function botCardFixture({
       },
       closeBotCard: async () => {
         calls.push("close-card");
-        await pass("close");
         return publish({ ...status(), card: null });
       },
       answerBotAsk: async (ask, approve, rights, replaces) => {
@@ -183,11 +213,7 @@ export function botCardFixture({
             : `refuse:${ask}`,
         );
         await pass(approve ? "yes" : "no");
-        if (approve) return yes(ask, rights, replaces);
-        const state = status().card?.state;
-        if (state?.state !== "asked" || state.ask.id !== ask)
-          throw new Error("That question is over. Ask your bot to sign in again.");
-        return move({ state: "refused" });
+        return approve ? yes(ask, rights, replaces) : no(ask);
       },
       linkBotHere: async (kind, rights, replaces) => {
         calls.push(
@@ -223,7 +249,6 @@ export function botCardFixture({
       },
       botsHere: async () => here,
     },
-    pass,
     play: {
       /** Which bots are found on this computer, by kind. */
       findsHere: (...kinds: string[]) => {
@@ -244,7 +269,8 @@ export function botCardFixture({
       },
       /**
        * A program asks to be linked. Without a card it is one that was asked for at Ghost's own
-       * address, or by a card somebody closed. What is not said of it is the bot's own.
+       * address, or by a card somebody closed. What is not said of it is the bot's own. An address
+       * whose question was refused takes no other.
        */
       asks: (
         more: {
@@ -254,6 +280,7 @@ export function botCardFixture({
           readonly by_code?: boolean;
         } = {},
       ) => {
+        if (status().card?.state.state === "refused") return structuredClone(status());
         asked += 1;
         const card = status().card ?? newCard(more.kind ?? "grok", { state: "waiting" });
         const known = SIGNS_IN[card.kind] ?? { name: "Research bot", site: "", proven: false };
@@ -264,9 +291,10 @@ export function botCardFixture({
           by_code: more.by_code ?? false,
           asked_at: Date.now(),
         };
+        questions.set(ask.id, { code: card.code, state: "open", bot: null });
         return publish({ ...status(), card: { ...card, state: { state: "asked", ask } } });
       },
-      /** What is answered does not come back, until it is let go with `false`. */
+      /** What is answered is still on its way, until it is let go with `false`. */
       holdsAnswer: (answer: Answer, on: boolean) => {
         const before = kept.get(answer);
         if (!on) kept.delete(answer);

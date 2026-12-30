@@ -225,14 +225,16 @@ const approve = async (page) => {
 
 /** Why an answer does not get through, as the computer says it. */
 const AWAY = "The relay did not answer. Check this computer's connection.";
-/** The number is another one while a yes is still on its way. */
+/** The number is another one while a yes is still on its way, and that is what comes first. */
 const tooLate = (...between) => [
   plays("asks"),
   plays("holdsAnswer", "yes", true),
+  plays("holdsAnswer", "no", true),
   approve,
   onCard("different"),
-  ...between,
   plays("holdsAnswer", "yes", false),
+  ...between,
+  plays("holdsAnswer", "no", false),
 ];
 
 /** Every state of that card for a computer nothing reaches yet: its name, the bot, how it comes. */
@@ -274,7 +276,7 @@ const LINK_A_BOT = [
     "ending",
     "grok",
     plays("asks"),
-    plays("holdsAnswer", "close", true),
+    plays("holdsAnswer", "no", true),
     onCard("different"),
     (page) => page.waitForTimeout(400),
   ],
@@ -282,7 +284,7 @@ const LINK_A_BOT = [
     "not-ended",
     "grok",
     plays("asks"),
-    plays("failsAnswer", "close", AWAY),
+    plays("failsAnswer", "no", AWAY),
     onCard("different"),
     (page) => page.getByTestId("bot-not-so").waitFor(),
   ],
@@ -297,7 +299,7 @@ const LINK_A_BOT = [
   [
     "still-linked",
     "grok",
-    ...tooLate(plays("failsAnswer", "remove", AWAY)),
+    ...tooLate(plays("failsAnswer", "no", AWAY)),
     (page) => page.getByTestId("bot-not-so").waitFor(),
   ],
   ["undone", "grok", ...tooLate(), (page) => page.getByTestId("bot-so").waitFor()],

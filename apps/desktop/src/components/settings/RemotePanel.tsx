@@ -21,6 +21,7 @@ import type {
   RemoteStatus,
 } from "../../bindings";
 import { type AccountApi, accountApi, FREE_FOR_NOW, freeForNow, NOBODY } from "../../lib/account";
+import { atStart, calledLink } from "../../lib/botCard";
 import {
   ago,
   levelName,
@@ -663,7 +664,7 @@ export function RemotePanel({
                   <OpenRow
                     key={bot.id}
                     id={`bot:${bot.id}`}
-                    name={bot.name}
+                    name={atStart(calledLink(bot))}
                     open={opened.has(bot.id)}
                     onToggle={() => toggle(bot.id)}
                     mark={<LinkMark link={bot} />}
@@ -713,7 +714,7 @@ export function RemotePanel({
                         className="g-button g-button-outline g-button-28"
                         type="button"
                         data-testid="remote-bot-callback"
-                        aria-label={`${bot.callback ? "Call back: on" : "Call back"}, ${bot.name}`}
+                        aria-label={`${bot.callback ? "Call back: on" : "Call back"}, ${calledLink(bot)}`}
                         onClick={() => setTelling(bot.id)}
                       >
                         {bot.callback ? "Call back: on" : "Call back"}
@@ -721,7 +722,7 @@ export function RemotePanel({
                       <button
                         className="g-button g-button-outline g-button-28"
                         type="button"
-                        aria-label={`Renew, ${bot.name}`}
+                        aria-label={`Renew, ${calledLink(bot)}`}
                         onClick={() =>
                           void api
                             .renewBot(bot.id)
@@ -733,7 +734,7 @@ export function RemotePanel({
                       <button
                         className="g-button g-button-ghost g-button-28 remote-remove"
                         type="button"
-                        aria-label={`Remove ${bot.name}`}
+                        aria-label={`Remove ${calledLink(bot)}`}
                         onClick={() => void run(() => api.removeBot(bot.id))}
                       >
                         Remove

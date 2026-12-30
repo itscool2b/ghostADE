@@ -16,7 +16,7 @@ export function ChoiceMark({ bot, size }: { readonly bot: BotChoice; readonly si
 }
 
 /** The mark of a link in a list: its bot's, or the plain glyph other rows wear. */
-export function LinkMark({ link }: { readonly link: Pick<RemoteBot, "name" | "kind"> }) {
+export function LinkMark({ link }: { readonly link: Pick<RemoteBot, "name" | "kind" | "client"> }) {
   const bot = botOf(link);
   return bot === "other" ? <Bot size={18} /> : <BotMark bot={bot} size={36} />;
 }

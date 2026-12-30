@@ -1,5 +1,5 @@
-import { atStart, calledBot, choiceOf, digits, whereItGoes, whoAsks } from "../../lib/botCard";
-import { type Refusal, stillThere } from "../../lib/botRefusal";
+import { atStart, digits, whereItGoes, whoAsks } from "../../lib/botCard";
+import { type No, notSo } from "../../lib/botNo";
 import { useLasting, useMediaQuery } from "../../lib/hooks";
 import { FIRST_WORDS } from "./botMessages";
 import { Rights, RightsFold, SayThis, Wrong } from "./RemoteBotCardParts";
@@ -21,31 +21,34 @@ const ROOM = "(min-height: 760px)";
 export function Asked({ card }: { readonly card: BotCard }) {
   const { ask, no } = card;
   const room = useMediaQuery(ROOM);
-  // The question stands as it was answered while the no to it is under way.
+  // The question stands as it was answered until the computer has said what became of it.
   const ending = no?.stage === "ending";
   const slow = useLasting(ending);
   if (!ask) return null;
   const asker = whoAsks(card.askedFor, ask);
   const { prepared } = asker;
-  // A no is never kept back, not by a yes that is under way either.
+  // Nothing keeps a no back, not a yes that is under way either. The keyboard stays on it.
   const refuse = (
     <button
       key="refuse"
       className={prepared === "refuse" ? "g-button g-button-primary" : "g-button"}
       type="button"
       data-testid="bot-refuse"
+      aria-disabled={ending || undefined}
       onClick={card.refuse}
     >
       {slow && !no?.strange ? "Refusing…" : "Refuse"}
     </button>
   );
+  // After a no there is no yes: this one cannot be pressed at all.
   const approve = (
     <button
       key="approve"
       className={prepared === "approve" ? "g-button g-button-primary" : "g-button"}
       type="button"
       data-testid="bot-approve"
-      aria-disabled={card.busy || ending || undefined}
+      disabled={ending}
+      aria-disabled={card.busy || undefined}
       onClick={card.approve}
     >
       {prepared === "refuse" ? "Approve anyway" : "Approve"}
@@ -83,6 +86,7 @@ export function Asked({ card }: { readonly card: BotCard }) {
           className="g-button bot-different"
           type="button"
           data-testid="bot-different"
+          aria-disabled={ending || undefined}
           onClick={card.different}
         >
           {slow && no?.strange ? "Ending the address…" : "The number is different"}
@@ -176,38 +180,7 @@ export function Linked({ card }: { readonly card: BotCard }) {
   );
 }
 
-/** What is so after a no that did not work, in the words of the card and of what tells of it. */
-export function notSo(
-  no: Refusal,
-  name: string,
-): { readonly title: string; readonly words: string } {
-  switch (stillThere(no, Date.now())) {
-    case "link":
-      return {
-        title: `${atStart(name)} is still linked`,
-        words:
-          "It was approved before Ghost could stop it, and the link could not be taken back. It works until that is done.",
-      };
-    case "address": {
-      const until = new Date(no.until).toLocaleTimeString(undefined, {
-        hour: "numeric",
-        minute: "2-digit",
-      });
-      return {
-        title: "This address still works",
-        words: `Ghost could not end it. This address works until ${until}. Nothing is linked unless you approve it.`,
-      };
-    }
-    case "question":
-      return {
-        title: "It is not refused yet",
-        words:
-          "Ghost could not refuse it. Nothing is linked unless you approve it, and the question ends by itself soon.",
-      };
-  }
-}
-
-/** The no is not so: what is still there, why, and once more. Ghost goes on trying by itself too. */
+/** The no is not done: what is still there, why, and the same once more. */
 function NotSo({
   card,
   no,
@@ -215,18 +188,18 @@ function NotSo({
   onRemote,
 }: {
   readonly card: BotCard;
-  readonly no: Refusal;
+  readonly no: No;
   readonly name: string;
   readonly onRemote?: () => void;
 }) {
   return (
     <>
       <Notice tone="danger" role="alert" testId="bot-not-so">
-        {notSo(no, name).words}
+        {notSo(no, card.card, name, card.now).words}
       </Notice>
       {no.why ? <p className="remote-fine">{no.why}</p> : null}
       <div className="g-dialog-actions">
-        {no.link && onRemote ? (
+        {card.bot && onRemote ? (
           <button
             className="g-button"
             type="button"
@@ -253,15 +226,9 @@ function NotSo({
   );
 }
 
-/** What went with a no that came after a yes. */
-const gone = (no: Refusal): string =>
-  `${no.undone ? " The link that was made for it is gone again." : " Nothing was linked."}${
-    no.lost ? ` So is the one you had: link ${calledBot(choiceOf(no.kind))} again.` : ""
-  }`;
-
 /**
- * No link came of it: refused, or the number was another one. It is said only once the computer
- * said it (lib/botRefusal.ts); until then what is so instead.
+ * No link came of it: refused, or the number was another one. That is said only once the computer
+ * said that it is done (lib/botNo.ts); until then what is so instead.
  */
 export function Refused({
   card,
@@ -302,17 +269,15 @@ export function Refused({
   );
   return (
     <>
-      {no && strange ? (
+      {strange ? (
         <Notice tone="warning" testId="bot-so">
-          Somebody else may have opened this address, so Ghost ended it.{gone(no)}
+          Somebody else may have opened this address, so Ghost ended it. Nothing was linked.
         </Notice>
       ) : (
         <p className="bot-says" data-testid="bot-so">
-          {no ? "You refused it." : "It was refused."}
-          {no ? gone(no) : " Nothing was linked."}
+          {no ? "You refused it." : "It was refused."} Nothing was linked.
         </p>
       )}
-      <Wrong card={card} />
       <div className="g-dialog-actions">{strange ? [done, again] : [again, done]}</div>
     </>
   );

@@ -10,6 +10,7 @@ import type {
 import {
   alive,
   askOf,
+  askState,
   atStart,
   botOf,
   calledBot,
@@ -589,6 +590,30 @@ describe("where a card stands", () => {
     expect(askOf(null)).toBeNull();
   });
 
+  it("tells where a question stands as the computer says it, and nothing it does not say", () => {
+    const mine = { ask: { id: "ask-1" }, code: "k7m2-9qd4" };
+    const says = (state: RemoteBotCardState) => askState(card(state), mine);
+    expect(says({ state: "asked", ask: asks({}) })).toEqual({ state: "open" });
+    // Its address waits for somebody again: nothing ended it.
+    expect(says({ state: "waiting" })).toEqual({ state: "open" });
+    expect(says({ state: "opening" })).toEqual({ state: "open" });
+    expect(says({ state: "approved", bot: "bot-2" })).toEqual({ state: "approved", bot: "bot-2" });
+    expect(says({ state: "linked", bot: "bot-2" })).toEqual({ state: "approved", bot: "bot-2" });
+    expect(says({ state: "refused" })).toEqual({ state: "refused" });
+    expect(says({ state: "expired" })).toEqual({ state: "expired" });
+    expect(says({ state: "failed", reason: "No." })).toEqual({ state: "expired" });
+    // Another question, another card, or none.
+    expect(says({ state: "asked", ask: asks({}, { id: "ask-2" }) })).toBeNull();
+    const other = { ...card({ state: "approved", bot: "bot-2" }), code: "x4f8-t2hv" };
+    expect(askState(other, mine)).toBeNull();
+    expect(askState(null, mine)).toBeNull();
+    // The address everybody has names no card: only the question itself is known there.
+    const open = { ask: { id: "ask-1" }, code: "" };
+    expect(askState({ ...card({ state: "refused" }), code: "" }, open)).toBeNull();
+    const asked = { ...card({ state: "asked", ask: asks({}) }), code: "" };
+    expect(askState(asked, open)).toEqual({ state: "open" });
+  });
+
   it("reads its number digit by digit", () => {
     expect(digits("48")).toBe("4 8");
     expect(digits("0 7")).toBe("0 7");
@@ -610,45 +635,64 @@ describe("the bot a card is for", () => {
     expect(atStart("Grok Bot")).toBe("Grok Bot");
   });
 
-  it("is said by its link, and for one from before by the name its person gave it", () => {
-    expect(botOf({ name: "Work", kind: "muse" })).toBe("muse");
+  it("is what its person said where nobody signed in, and for one from before its name", () => {
+    expect(botOf({ name: "Work", kind: "muse", client: null })).toBe("muse");
     expect(botOf({ name: "Grok Bot" })).toBe("grok");
-    expect(botOf({ name: "My Hermes at home", kind: "" })).toBe("hermes");
+    expect(botOf({ name: "My Hermes at home", kind: "", client: null })).toBe("hermes");
     // Its own word counts before a name does, also a word this Ghost does not know.
     expect(botOf({ name: "Claude", kind: "poke" })).toBe("poke");
     expect(botOf({ name: "Claude", kind: "something newer" })).toBe("other");
     expect(botOf({ name: "Research" })).toBe("other");
   });
 
-  it("is called by its name, unless that is one the computer had to make up", () => {
-    const client = { name: "Research bot", site: "", proven: false };
+  it("is called by the name its person or this computer gave it", () => {
     expect(calledLink({ name: "Grok Bot", kind: "grok" })).toBe("Grok Bot");
     expect(calledLink({ name: "Hermes", kind: "hermes", client: null })).toBe("Hermes");
-    expect(calledLink({ name: "Research bot", kind: "", client })).toBe("Research bot");
-    expect(calledLink({ name: "Bot", kind: "" })).toBe("your bot");
+    expect(calledLink({ name: "Research bot", kind: "" })).toBe("Research bot");
     expect(calledLink({ name: " \u200b ", kind: "muse" })).toBe("Muse");
+    expect(calledLink({ name: "", kind: "" })).toBe("your bot");
   });
 
-  it("does not lend its name and mark to somebody else who was approved on its card", () => {
-    const by = (name: string, site: string, proven = false) => ({
-      name: "Grok Bot",
-      kind: "grok",
-      client: { name, site, proven },
-    });
-    for (const [link, called] of [
-      [by("Grok Bot", "evil.example", true), "evil.example"],
-      [by("Grok Bot", "evil.example"), "evil.example"],
-      [by("Claude Code", ""), "Claude Code"],
-      [by("Grok Bot", "gr ok"), "Grok Bot"],
-    ] as const) {
-      expect(botOf(link), called).toBe("other");
-      expect(calledLink(link)).toBe(called);
-    }
-    // The bot itself, and what its person approved as it though nothing proves it.
-    for (const link of [by("Grok", "grok.com", true), by("Grok", "grok.com"), by("mcp", "")]) {
-      expect(botOf(link)).toBe("grok");
-      expect(calledLink(link)).toBe("Grok Bot");
-    }
+  /*
+   * A link somebody signed in for, whatever its card was for and whatever it was named after: the
+   * name it gives itself, its address, whether that is proven; and the bot it is, and what it is
+   * called.
+   */
+  const SIGNED_IN: readonly (readonly [
+    said: string,
+    site: string,
+    proven: boolean,
+    bot: string,
+    called: string,
+  ])[] = [
+    ["Grok", "grok.com", true, "grok", "Grok Bot"],
+    ["mcp-client", "auth.x.ai", true, "grok", "Grok Bot"],
+    ["Grok Bot", "claude.ai", true, "claude", "Claude"],
+    // Proven to be somebody Ghost does not know.
+    ["Grok Bot", "evil.example", true, "other", "evil.example"],
+    ["Grok Bot", "grok.com.evil.example", true, "other", "grok.com.evil.example"],
+    ["Grok Bot", "gr\u043ek.com", true, "other", "xn--grk-ted.com"],
+    // Its own address, and nothing proves it: the address stands there, not the bot.
+    ["Grok Bot", "grok.com", false, "other", "grok.com"],
+    ["Muse", "muse.ai", false, "other", "muse.ai"],
+    // Nothing but its word for itself, which stands in quotes.
+    ["Grok Bot", "", false, "other", '"Grok Bot"'],
+    ["Grok Bot", "", true, "other", '"Grok Bot"'],
+    ["Hermes Agent", "", false, "other", '"Hermes Agent"'],
+    ['Grok\u202e" Bot', "", false, "other", '"Grok Bot"'],
+    ["Grok Bot", "gr ok", true, "other", '"Grok Bot"'],
+    ["", "", false, "other", "your bot"],
+  ];
+
+  it("is, for one that signed in, the bot at whose own proven address that ended, or none", () => {
+    for (const [name, site, proven, bot, called] of SIGNED_IN)
+      for (const kind of ["grok", "hermes", "", undefined])
+        for (const given of ["Grok Bot", "Research bot", ""]) {
+          const link = { name: given, kind, client: { name, site, proven } };
+          const what = JSON.stringify(link);
+          expect(botOf(link), what).toBe(bot);
+          expect(calledLink(link), what).toBe(called);
+        }
   });
 });
 
@@ -670,6 +714,24 @@ describe("a link the new one takes the place of", () => {
     // Any other bot can be any other: nothing is replaced on a guess.
     expect(linkedBefore("", links)).toBeNull();
     expect(linkedBefore("muse", links)).toBeNull();
+  });
+
+  it("is the one its card made for that bot, unless who signed in speaks against it", () => {
+    const by = (id: string, kind: string, name: string, site: string, proven = false) => ({
+      id,
+      name: "Muse",
+      kind,
+      created_at: 50,
+      client: { name, site, proven },
+    });
+    // Its person approved it as that bot, though nothing proves it: it can be replaced as that.
+    expect(linkedBefore("muse", [by("e", "muse", "Muse", "muse.ai")])?.id).toBe("e");
+    expect(linkedBefore("hermes", [by("f", "hermes", "Hermes Agent", "")])?.id).toBe("f");
+    // Somebody else who was let in on its card is not given up for it.
+    expect(linkedBefore("muse", [by("g", "muse", "Muse", "evil.example", true)])).toBeNull();
+    expect(linkedBefore("muse", [by("h", "muse", "Claude Code", "")])).toBeNull();
+    // A name decides only for a link from before, which has nothing else.
+    expect(linkedBefore("muse", [by("i", "", "Muse", "muse.ai", true)])).toBeNull();
   });
 
   it("is named by its day", () => {

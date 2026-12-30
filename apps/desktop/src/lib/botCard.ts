@@ -25,15 +25,18 @@ export const kindOf = (choice: BotChoice): string => (choice === "other" ? "" : 
 export const choiceOf = (kind: string | null | undefined): BotChoice =>
   botKind(kind)?.id ?? "other";
 
+/** What a link says of the bot it is of. */
+type LinkRecord = Pick<RemoteBot, "kind" | "name" | "client">;
+
 /**
- * The bot a link is of. One from before the card records none, and is known by the name its person
- * gave it. One that somebody else signed in for, and was approved all the same, is no link of the
- * bot its card was for.
+ * The bot a link is of, for its name and its mark. One that signed in is the bot at whose own proven
+ * address that ended, and no other: neither what it calls itself nor the card it was approved on
+ * makes it one. One that nobody signed in for was made here, and its person said what it is for; or
+ * it is from before the card, and has only the name they gave it.
  */
-export function botOf(bot: Pick<RemoteBot, "kind" | "name" | "client">): BotChoice {
-  if (!bot.kind) return botNamed(bot.name) ?? "other";
-  const kind = botKind(bot.kind);
-  return kind && bot.client && against(kind, bot.client) ? "other" : choiceOf(bot.kind);
+export function botOf({ kind, name, client }: LinkRecord): BotChoice {
+  if (client) return (client.proven && botAt(host(client.site))) || "other";
+  return kind ? choiceOf(kind) : (botNamed(name) ?? "other");
 }
 
 /** What the words call a bot: its name, or whose it is. */
@@ -41,16 +44,17 @@ export const calledBot = (choice: BotChoice): string =>
   choice === "other" ? "your bot" : (botKind(choice)?.name ?? "your bot");
 
 /**
- * What the words call the bot of a link. One that nobody signed in for and that is of no bot Ghost
- * names has only the name the computer gave it, which says nothing: it is "your bot" still. One that
- * does not fit the bot its card was for goes by what it is itself, and never by that bot's name.
+ * What the words call the bot of a link. One that signed in goes by the bot it is proven to be, else
+ * by its address, or in quotes by what it calls itself: never by a name nothing proves. One that
+ * nobody signed in for has the name its person or Ghost gave it.
  */
-export function calledLink(bot: Pick<RemoteBot, "kind" | "name" | "client">): string {
-  const choice = botOf(bot);
-  if (choice === "other" && botKind(bot.kind) && bot.client)
-    return shownSite(host(bot.client.site)) || saidName(bot.client.name) || calledBot(choice);
-  const bare = choice === "other" && !bot.client?.name;
-  return (bare ? "" : saidName(bot.name)) || calledBot(choice);
+export function calledLink(link: LinkRecord): string {
+  const bot = calledBot(botOf(link));
+  const { client } = link;
+  if (!client) return saidName(link.name) || bot;
+  if (botOf(link) !== "other") return bot;
+  const said = saidName(client.name);
+  return shownSite(host(client.site)) || (said ? `"${said}"` : bot);
 }
 
 /** A name as a sentence begins with it: "Your bot". */
@@ -292,15 +296,70 @@ export function askOf(card: RemoteBotCard | null | undefined): RemoteBotAsk | nu
   return card?.state.state === "asked" ? card.state.ask : null;
 }
 
-/** The link a new one of the same bot can take the place of: the one made last. */
-export function linkedBefore(
+/** Where a question stands: nobody ended it yet, or what became of it. */
+export type AskState =
+  | { readonly state: "open" }
+  /** A yes made this link for it. */
+  | { readonly state: "approved"; readonly bot: string }
+  | { readonly state: "refused" }
+  /** Its time was over before anybody answered. */
+  | { readonly state: "expired" };
+
+/** A question as it stood on the screen: which one, and the code of the card it came on. */
+export interface AskedOn {
+  readonly ask: Pick<RemoteBotAsk, "id">;
+  /** Empty where it came by the address everybody has. */
+  readonly code: string;
+}
+
+/**
+ * Where a question stands, in the computer's own words, and nothing where they say nothing of it.
+ *
+ * The computer alone decides that and remembers it: which link was made for a question, and whether
+ * anything of it is left. The window reads it here and nowhere else, and never works it out.
+ */
+export function askState(
+  card: RemoteBotCard | null | undefined,
+  { ask, code }: AskedOn,
+): AskState | null {
+  if (!card) return null;
+  const { state } = card;
+  if (state.state === "asked") return state.ask.id === ask.id ? { state: "open" } : null;
+  // A card has one question at a time, so what it says now is said of the one it had.
+  if (code === "" || card.code !== code) return null;
+  switch (state.state) {
+    case "approved":
+    case "linked":
+      return { state: "approved", bot: state.bot };
+    case "refused":
+      return { state: "refused" };
+    case "expired":
+    case "failed":
+      return { state: "expired" };
+    // Its address waits for somebody again, so it was not ended.
+    default:
+      return { state: "open" };
+  }
+}
+
+/**
+ * The link a new one for the bot `kind` can take the place of: the one made last. This is an offer
+ * its person takes or leaves, so the card a link came from is enough for it, or the name of one from
+ * before there were cards; unless whoever signed in for it speaks against that.
+ */
+export function linkedBefore<Link extends LinkRecord & Pick<RemoteBot, "created_at">>(
   kind: string,
-  bots: readonly Pick<RemoteBot, "id" | "name" | "kind" | "created_at">[],
-): Pick<RemoteBot, "id" | "name" | "created_at"> | null {
-  if (!botKind(kind)) return null;
-  const same = bots.filter((bot) => botOf(bot) === kind);
-  return same.reduce<(typeof same)[number] | null>(
-    (last, bot) => (last === null || bot.created_at > last.created_at ? bot : last),
+  links: readonly Link[],
+): Link | null {
+  const bot = botKind(kind);
+  if (!bot) return null;
+  const same = links.filter((link) => {
+    const { client } = link;
+    const made = link.kind || (client ? null : botNamed(link.name));
+    return made === kind && !(client && against(bot, client));
+  });
+  return same.reduce<Link | null>(
+    (last, link) => (last === null || link.created_at > last.created_at ? link : last),
     null,
   );
 }

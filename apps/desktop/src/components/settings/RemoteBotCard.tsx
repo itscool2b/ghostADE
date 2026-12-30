@@ -10,10 +10,11 @@ import {
   letIn,
   whoAsks,
 } from "../../lib/botCard";
+import { notSo } from "../../lib/botNo";
 import { type RemoteApi, remoteApi } from "../../lib/remote";
 import { Modal } from "../chat/Modal";
 import { SignInForm } from "./RemoteAccount";
-import { Approved, Asked, Linked, notSo, Refused } from "./RemoteBotAnswer";
+import { Approved, Asked, Linked, Refused } from "./RemoteBotAnswer";
 import { Pair, WhereSwitch, Wrong } from "./RemoteBotCardParts";
 import { RemoteBotPicks } from "./RemoteBotPicks";
 import { HelperInstead, KeyInstead, Send } from "./RemoteBotSend";
@@ -50,11 +51,12 @@ export function LinkBot({
   const [picked, setPicked] = useState<BotChoice | "up" | null>(start === "choose" ? null : start);
   const card = useBotCard({ api, account, start: picked, onClose });
   const { view, bot } = card;
-  // A link that was made says itself what it is; until then it is the bot the card is about.
+  // A link that was made says itself what it is; until then it is the bot the card is about. One that
+  // was made here for a bot Ghost does not name has a name that says nothing.
   const about = bot ? botOf(bot) : card.about;
-  const name = bot ? calledLink(bot) : calledBot(about);
-  /** A no that is not so yet: nothing but that is to be looked at. */
-  const notYet = view === "refused" && card.no !== null && card.no.stage !== "ended";
+  const name = bot && (bot.client || bot.kind) ? calledLink(bot) : calledBot(about);
+  /** A no that is not done yet: nothing but that is to be looked at. */
+  const notYet = view === "refused" && card.no?.stage === "failed";
   const asker = view === "asked" && card.ask ? whoAsks(card.askedFor, card.ask) : null;
   const title = asker?.title ?? titleOf(card, name);
   const block = useRef<HTMLDivElement>(null);
@@ -112,7 +114,7 @@ const PAIRED: ReadonlySet<Shown> = new Set<Shown>([
 /** Where it is still asked where the bot runs. */
 const WHERE: ReadonlySet<Shown> = new Set<Shown>(["send", "ended", "failed", "account"]);
 
-function titleOf({ view, no, older }: BotCard, name: string): string {
+function titleOf({ view, no, older, card, now }: BotCard, name: string): string {
   switch (view) {
     case "choose":
       return "Link a bot";
@@ -121,9 +123,11 @@ function titleOf({ view, no, older }: BotCard, name: string): string {
     case "linked":
       return `${atStart(name)} is linked`;
     case "refused":
-      if (no && no.stage !== "ended") return notSo(no, name).title;
+      if (no?.stage === "failed") return notSo(no, card, name, now).title;
       // The link it had before is as good as it was.
-      return older ? `${atStart(name)} is linked as before` : `${atStart(name)} is not linked`;
+      return older
+        ? `${atStart(calledLink(older))} is linked as before`
+        : `${atStart(name)} is not linked`;
     case "key":
       return `Link ${name} with a key`;
     default:
