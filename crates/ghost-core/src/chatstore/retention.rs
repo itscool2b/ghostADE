@@ -170,6 +170,7 @@ pub(crate) fn apply(
         "chat_groups",
         "chat_issues",
         "chat_snoozes",
+        "chat_goes_on",
         "side_chats",
         "chat_continuations",
     ] {

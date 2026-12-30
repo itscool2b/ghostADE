@@ -585,6 +585,7 @@ mod tests {
             needs_attention: false,
             title: None,
             updated_at: 1,
+            goes_on_at: None,
         });
         assert_eq!(waiting.await.expect("join"), Some(SessionStatus::Ready));
         let none = watch

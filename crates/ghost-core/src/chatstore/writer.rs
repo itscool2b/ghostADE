@@ -263,6 +263,10 @@ pub(crate) enum Request {
         command: super::project_env::Command,
         reply: oneshot::Sender<Result<super::project_env::Reply, StoreError>>,
     },
+    GoesOn {
+        command: super::goes_on::Command,
+        reply: oneshot::Sender<Result<super::goes_on::Reply, StoreError>>,
+    },
     ReadSetupAttempt {
         chat_id: String,
         reply: oneshot::Sender<
@@ -493,9 +497,9 @@ impl Pending {
                 self.sessions.insert(row.id.clone(), row.chat_id.clone());
                 Attribution::Chat(row.chat_id.clone())
             }
-            Op::SaveTerminalSession { chat_id, .. } | Op::SaveChatAccount { chat_id, .. } => {
-                Attribution::Chat(chat_id.clone())
-            }
+            Op::SaveTerminalSession { chat_id, .. }
+            | Op::SaveChatAccount { chat_id, .. }
+            | Op::SaveGoOn { chat_id, .. } => Attribution::Chat(chat_id.clone()),
             Op::UpdateAgentSession { id, .. } | Op::SaveNativeIdentity { id, .. } => {
                 known(&self.sessions, id)
             }
@@ -655,6 +659,7 @@ pub(crate) fn op_bytes(op: &Op) -> usize {
         | Op::QueueRemove { .. }
         | Op::QueueHoldAll { .. }
         | Op::QueueReleaseAll { .. }
+        | Op::SaveGoOn { .. }
         | Op::ReadPage { .. }
         | Op::SaveNativeIdentity { .. }
         | Op::Barrier(_) => SMALL,
@@ -676,6 +681,7 @@ fn work_bytes(work: &Work) -> usize {
         Work::Request(Request::Memory { command, .. }) => command.bytes(),
         Work::Request(Request::Coordinator { command, .. }) => command.bytes(),
         Work::Request(Request::ProjectEnv { command, .. }) => command.bytes(),
+        Work::Request(Request::GoesOn { command, .. }) => command.bytes(),
         Work::Request(Request::Search { query, .. }) => 256 + query.len(),
         Work::Request(Request::Merge { step, .. }) => step.bytes(),
         Work::Request(Request::Upkeep { step, .. }) => step.bytes(),
@@ -964,6 +970,7 @@ fn work_name(work: &Work) -> &'static str {
         Work::Request(Request::Memory { .. }) => "memory",
         Work::Request(Request::Coordinator { .. }) => "coordinator",
         Work::Request(Request::ProjectEnv { .. }) => "project_env",
+        Work::Request(Request::GoesOn { .. }) => "goes_on",
         Work::Request(Request::CheckpointContext { .. }) => "checkpoint_context",
 
         Work::Request(Request::Conversation { .. }) => "conversation",
@@ -987,6 +994,7 @@ pub(crate) fn op_name(op: &Op) -> &'static str {
         Op::InsertAgentSession(_) => "insert_agent_session",
         Op::SaveTerminalSession { .. } => "save_terminal_session",
         Op::SaveChatAccount { .. } => "save_chat_account",
+        Op::SaveGoOn { .. } => "save_go_on",
         Op::UpdateAgentSession { .. } => "update_agent_session",
         Op::SaveNativeIdentity { .. } => "save_native_identity",
         Op::BeginTurn { .. } => "begin_turn",
@@ -1824,6 +1832,16 @@ impl Writer {
                 };
                 let _ = reply.send(result);
             }
+            Request::GoesOn { command, reply } => {
+                let result = if command.read_only() {
+                    self.read(|conn| super::goes_on::execute(conn, command))
+                } else if matches!(self.mode, Mode::Damaged) {
+                    Err(StoreError::Damaged(DAMAGED.into()))
+                } else {
+                    self.write_tx(|conn| super::goes_on::execute(conn, command))
+                };
+                let _ = reply.send(result);
+            }
             Request::Coordinator { command, reply } => {
                 let now = now_millis();
                 let result = if command.read_only() {
@@ -2368,6 +2386,7 @@ fn apply(
             chat_id,
             record.as_ref(),
         )),
+        Op::SaveGoOn { chat_id, plan } => sql(super::goes_on::save(conn, chat_id, plan.as_ref())),
         Op::UpdateAgentSession { id, patch } => {
             sql(rows::update_agent_session(conn, device_id, id, patch))
         }
@@ -2437,6 +2456,10 @@ enum DeadOp<'a> {
     SaveChatAccount {
         chat_id: &'a str,
         record: Option<&'a super::ChatAccountRecord>,
+    },
+    SaveGoOn {
+        chat_id: &'a str,
+        plan: Option<&'a super::goes_on::GoOn>,
     },
     UpdateAgentSession {
         id: &'a str,
@@ -2514,6 +2537,10 @@ fn dead_letter<'a>(item: &'a Item, error: &'a str, at: i64) -> Option<DeadLetter
             Op::SaveChatAccount { chat_id, record } => DeadOp::SaveChatAccount {
                 chat_id,
                 record: record.as_ref(),
+            },
+            Op::SaveGoOn { chat_id, plan } => DeadOp::SaveGoOn {
+                chat_id,
+                plan: plan.as_ref(),
             },
             Op::UpdateAgentSession { id, patch } => DeadOp::UpdateAgentSession { id, patch },
             Op::BeginTurn { turn, rows } => DeadOp::BeginTurn { turn, rows },

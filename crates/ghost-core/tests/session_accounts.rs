@@ -5,55 +5,22 @@
 
 mod support;
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use ghost_core::agent_accounts::{AgentAccountsStore, TokenVault};
-use ghost_drivers::driver::{
-    DriverError, DriverEvent, DriverExit, LoggedCommand, ReadyInfo, ResumeOutcome,
-};
+use ghost_drivers::driver::{DriverError, DriverEvent, DriverExit, LoggedCommand};
 use ghost_drivers::testing::{CommandMatch, ScriptedDriver, Step};
 use ghost_process::EnvKey;
 use ghost_protocol::{
     AccountSwitch, ErrorKind, GhostEvent, HoldCause, LimitKind, LimitWindow, PromptOrigin,
-    QueueWait, SessionStatus, StopReason, UsageLimit,
+    QueueWait, SessionStatus, StopReason,
 };
+use support::accounts::*;
 use support::*;
 
 const TOKEN: &str =
     "sk-ant-oat01-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-AA";
 const API_KEY: &str = "sk-ant-api03-the-person-s-own-key-for-other-tools";
-
-#[derive(Default)]
-struct Vault(Mutex<HashMap<String, String>>);
-
-impl Vault {
-    fn tokens(&self) -> std::sync::MutexGuard<'_, HashMap<String, String>> {
-        self.0
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-}
-
-impl TokenVault for Vault {
-    fn load(&self, account: &str) -> Result<Option<String>, String> {
-        Ok(self.tokens().get(account).cloned())
-    }
-    fn save(&self, account: &str, token: &str) -> Result<(), String> {
-        self.tokens().insert(account.into(), token.into());
-        Ok(())
-    }
-    fn remove(&self, account: &str) -> Result<(), String> {
-        self.tokens().remove(account);
-        Ok(())
-    }
-}
-
-#[cfg(test)]
-fn claude() -> ghost_agents::FixedAgent {
-    let spec = ghost_agents::get("claude").expect("Claude Code").clone();
-    ghost_agents::FixedAgent::new(spec, ready(), Some(launch()))
-}
 
 fn variable(setup: &ghost_drivers::driver::SessionSetup, name: &str) -> Option<String> {
     let key = EnvKey::from(name);
@@ -73,73 +40,6 @@ fn variable(setup: &ghost_drivers::driver::SessionSetup, name: &str) -> Option<S
         })
 }
 
-/// A reset far ahead, so a limit read back after a restart still applies.
-const RESETS: i64 = 4_102_444_800_000;
-
-fn limit() -> UsageLimit {
-    UsageLimit {
-        message: "You've hit your 5-hour limit · resets 5:30pm (America/New_York)".into(),
-        resets_at: Some(RESETS),
-        kind: None,
-        model: None,
-    }
-}
-
-/// A ready agent that resumed the session it was asked to: it holds the stopped prompt.
-fn resumed(native: &str) -> DriverEvent {
-    DriverEvent::Ready(ReadyInfo {
-        resumed: ResumeOutcome::Resumed,
-        ..ready_info(native)
-    })
-}
-
-fn resumed_step(native: &str) -> Step {
-    Step::Emit(resumed(native))
-}
-
-/// The limit turn: the prompt, the account's windows full, the agent's limit report, the turn
-/// ended by the limit. The process stays.
-fn limit_turn() -> Vec<Step> {
-    vec![
-        Step::Expect(CommandMatch::Prompt),
-        Step::Emit(limits(100.0)),
-        Step::Emit(DriverEvent::UsageLimit(limit())),
-        limit_end(),
-    ]
-}
-
-fn limit_end() -> Step {
-    Step::EndTurn {
-        stop_reason: StopReason::Error,
-        usage: None,
-        error: Some(DriverError {
-            kind: ErrorKind::UsageLimit,
-            message: limit().message,
-            detail: None,
-        }),
-    }
-}
-
-/// A finished turn on the next account, which reports room.
-fn done_turn() -> Vec<Step> {
-    vec![
-        Step::Expect(CommandMatch::Prompt),
-        Step::Emit(limits(3.0)),
-        Step::EndTurn {
-            stop_reason: StopReason::EndTurn,
-            usage: None,
-            error: None,
-        },
-    ]
-}
-
-/// A driver's script: it starts, comes up with `ready`, then plays `turn`.
-fn script(ready: Step, turn: Vec<Step>) -> Vec<Step> {
-    let mut steps = vec![Step::Spawn(launch()), ready];
-    steps.extend(turn);
-    steps
-}
-
 fn options() -> Options {
     let mut options = Options {
         agents: vec![claude()],
@@ -150,49 +50,6 @@ fn options() -> Options {
         .insert(EnvKey::from("ANTHROPIC_API_KEY"), API_KEY.into());
     options
 }
-
-/// Gives the harness an accounts store on `vault` and adds Work; returns Work's id.
-#[cfg(test)]
-async fn with_work(h: &Harness, vault: &Arc<Vault>) -> String {
-    let shared: Arc<dyn TokenVault> = vault.clone();
-    h.manager
-        .set_agent_accounts(Some(Arc::new(AgentAccountsStore::open(
-            &h.profile.dir,
-            Ok(shared),
-        ))));
-    h.manager
-        .add_agent_account("claude", "Work".into(), TOKEN.into())
-        .await
-        .expect("add")
-        .accounts[0]
-        .id
-        .clone()
-}
-
-/// The snapshot once the usage limit holds the prompt.
-#[cfg(test)]
-async fn held(h: &Harness, chat: &str) -> ghost_protocol::session::ChatSnapshot {
-    loop {
-        let attach = h
-            .manager
-            .attach(chat, Sink::new("held"))
-            .await
-            .expect("attach");
-        if attach.snapshot.queue.iter().any(|row| row.held) {
-            return attach.snapshot;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    }
-}
-
-fn prompt_text(command: &LoggedCommand) -> String {
-    match command {
-        LoggedCommand::Prompt { parts, .. } => format!("{parts:?}"),
-        other => panic!("not a prompt: {other:?}"),
-    }
-}
-
-const CONTINUATION: &str = "Your usage limit stopped the last turn";
 
 #[tokio::test(start_paused = true)]
 async fn a_device_changes_only_one_chat_and_checks_its_account_before_stopping() {
@@ -814,27 +671,6 @@ async fn a_limit_of_the_models_own_week_names_the_model() {
     let limit = snapshot.session.usage_limit.expect("the limit");
     assert_eq!(limit.kind, Some(LimitKind::Model));
     assert_eq!(limit.model.as_deref(), Some("Fable"));
-}
-
-fn limits(used: f64) -> DriverEvent {
-    DriverEvent::Event {
-        turn: None,
-        event: ghost_protocol::GhostEvent::LimitsUpdated {
-            windows: vec![LimitWindow {
-                label: "5 hours".into(),
-                used_percent: used,
-                resets_at: Some(RESETS),
-                kind: LimitKind::Session,
-                model: None,
-                active: used >= 100.0,
-                severity: if used >= 100.0 {
-                    ghost_protocol::LimitSeverity::Critical
-                } else {
-                    ghost_protocol::LimitSeverity::Normal
-                },
-            }],
-        },
-    }
 }
 
 /// A refused token on an added account names the account and offers no vendor sign-in, which

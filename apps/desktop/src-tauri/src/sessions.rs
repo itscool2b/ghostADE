@@ -729,6 +729,7 @@ mod tests {
             needs_attention: false,
             title: None,
             updated_at: 1,
+            goes_on_at: None,
         };
         assert_eq!(status.send(&update), Err(SinkGone));
         fail.store(false, Ordering::Release);
@@ -788,6 +789,7 @@ mod tests {
             needs_attention: false,
             title: None,
             updated_at: 0,
+            goes_on_at: None,
         };
         let old_view = view("main");
         let old_status =

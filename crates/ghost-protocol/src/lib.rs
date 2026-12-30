@@ -934,6 +934,21 @@ pub struct SessionInfo {
     /// while it is stopped, since its next start signs in with it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account_switch: Option<Box<AccountSwitch>>,
+    /// A usage limit holds the chat, and it is known when it can go on. Absent: no limit holds it,
+    /// or nobody said when the limit ends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub goes_on: Option<Box<GoesOn>>,
+}
+
+/// When a chat that a usage limit stopped goes on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct GoesOn {
+    /// A little after the limit ends. It may have passed: then the chat can go on now.
+    pub at: Millis,
+    /// Ghost goes on by itself then. `false`: the person may ask for it.
+    #[serde(default)]
+    pub planned: bool,
 }
 
 /// A continue on another account still to finish: the chat's next start signs in with it.

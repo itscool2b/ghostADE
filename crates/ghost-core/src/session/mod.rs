@@ -13,6 +13,7 @@
 
 mod activity;
 mod actor;
+mod after_limit;
 pub use actor::TerminalOpened;
 pub use composer::{Photo, prepare_photo};
 mod agent_accounts;
@@ -304,6 +305,8 @@ pub(crate) struct ChatState {
     pub(crate) updated_at: Millis,
     /// What the last start found.
     pub(crate) folder_state: FolderState,
+    /// When the chat goes on by itself after its usage limit.
+    pub(crate) goes_on_at: Option<Millis>,
 }
 
 /// What the actors and the manager share. Actors hold it, never the manager itself, so dropping
@@ -380,6 +383,10 @@ pub(crate) struct Shared {
     manager: std::sync::OnceLock<std::sync::Weak<Inner>>,
     /// Coordinated projects (an experiment): its switch, and what its engine keeps.
     pub(crate) coordination: coordinator::Coordination,
+    /// Chats that go on by themselves once their usage limit is over.
+    pub(crate) after_limit: after_limit::AfterLimit,
+    /// Tests: how far the time of day is ahead of the computer's ([`Shared::now`]).
+    ahead: std::sync::atomic::AtomicI64,
     /// The model catalog each agent connection last reported, kept across restarts, so a chat
     /// whose agent is not running still offers models and thinking levels (and Settings too).
     pub(crate) catalogs: Arc<catalogs::Catalogs>,
@@ -428,6 +435,12 @@ impl Shared {
         self.shutting_down.load(Ordering::Acquire)
     }
 
+    /// The time of day, for what waits for a time that somebody else named. Tests move it on
+    /// ([`SessionManager::pretend_later`]): the paused time of a test does not move the computer's.
+    pub(crate) fn now(&self) -> Millis {
+        now_millis().saturating_add(self.ahead.load(Ordering::Acquire))
+    }
+
     /// Records a chat's state and sends it to every status channel (a failed send removes it).
     pub(crate) fn publish(&self, chat_id: &str, state: ChatState) {
         let update = ChatStatusUpdate {
@@ -436,6 +449,7 @@ impl Shared {
             needs_attention: state.needs_attention,
             title: state.title.clone(),
             updated_at: state.updated_at,
+            goes_on_at: state.goes_on_at,
         };
         lock(&self.chat_states).insert(chat_id.to_owned(), state);
         lock(&self.status_sinks).retain(|(_, sink)| sink.send(&update).is_ok());
@@ -577,6 +591,8 @@ impl SessionManager {
                     agent_terminals: Mutex::new(None),
                     manager: std::sync::OnceLock::new(),
                     coordination: coordinator::Coordination::default(),
+                    after_limit: after_limit::AfterLimit::default(),
+                    ahead: std::sync::atomic::AtomicI64::new(0),
                     catalogs,
                     #[cfg(test)]
                     slow_folder: Mutex::new(None),
@@ -974,6 +990,8 @@ impl SessionManager {
             updated_at: state.as_ref().map_or(record.updated_at, |state| {
                 state.updated_at.max(record.updated_at)
             }),
+            // Only a chat whose actor runs has one: Ghost loads every chat that waits as it opens.
+            goes_on_at: state.as_ref().and_then(|state| state.goes_on_at),
         }
     }
 
@@ -1522,6 +1540,12 @@ impl SessionManager {
             .store(enabled, Ordering::Release);
     }
 
+    /// Tests: the time of day is this much later than the computer's.
+    #[doc(hidden)]
+    pub fn pretend_later(&self, by: Millis) {
+        self.shared().ahead.store(by, Ordering::Release);
+    }
+
     pub fn continue_on_another_account(&self) -> bool {
         self.shared()
             .continue_on_another_account
@@ -1838,6 +1862,7 @@ async fn supervise(
                 agent_name: String::new(),
                 updated_at: now_millis(),
                 folder_state: FolderState::Ok,
+                goes_on_at: None,
             },
             |state| ChatState {
                 status: SessionStatus::Stopped,

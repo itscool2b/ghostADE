@@ -38,6 +38,7 @@ pub(crate) mod coordinator;
 mod export;
 pub(crate) mod files;
 pub(crate) mod folder_resolution;
+pub(crate) mod goes_on;
 pub(crate) mod history;
 pub(crate) mod image_refs;
 pub(crate) mod line_edits;
@@ -167,6 +168,17 @@ impl ChatStore {
             answer,
         )
         .await
+    }
+
+    /// What goes on without the person: the chats that wait for a usage limit to pass.
+    pub(crate) async fn goes_on(
+        &self,
+        command: goes_on::Command,
+    ) -> Result<goes_on::Reply, StoreError> {
+        let (writes, bytes) = (!command.read_only(), command.bytes());
+        let (reply, answer) = oneshot::channel();
+        self.call(writes, bytes, Request::GoesOn { command, reply }, answer)
+            .await
     }
 
     /// Every committed change to a project's coordination, from the project page or an agent.
@@ -962,6 +974,12 @@ pub enum Op {
         chat_id: String,
         record: Option<ChatAccountRecord>,
     },
+    /// Keeps when the chat goes on by itself after its usage limit, or with `None`, that it does
+    /// not.
+    SaveGoOn {
+        chat_id: String,
+        plan: Option<goes_on::GoOn>,
+    },
     UpdateAgentSession {
         id: String,
         patch: AgentSessionPatch,
@@ -1101,6 +1119,8 @@ pub struct ChatLoad {
     pub terminal_session: Option<TerminalSessionRecord>,
     /// The account this chat chose and the usage limit that stopped it: this device's own.
     pub chat_account: Option<ChatAccountRecord>,
+    /// When the chat goes on by itself after its usage limit.
+    pub goes_on: Option<goes_on::GoOn>,
     /// What else this chat is: without a folder, a side chat, one of several.
     pub marks: ghost_protocol::workspace::ChatMarks,
 }

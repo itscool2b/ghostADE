@@ -203,6 +203,7 @@ impl Demo {
                 needs_attention,
                 title: Some(chat.title.clone()),
                 updated_at: chat.updated_at,
+                goes_on_at: None,
             }
         };
         self.statuses
