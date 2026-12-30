@@ -11,8 +11,11 @@ import type {
   InstructionsReview,
   InstructionsReviewFile,
   InstructionsSnapshot,
+  InstructionsTarget,
 } from "../bindings";
+import { counted } from "../lib/chatRules";
 import { type InstructionsApi, targetKey } from "../lib/instructions";
+import { createRulesFixture } from "./rulesFixture";
 
 export type InstructionsScenario =
   | "universal"
@@ -393,9 +396,25 @@ function reviewFile(
 const SESSIONS =
   "Agents read instructions when a session starts. Running chats keep what they started with; new sessions read the new files.";
 
-export function createInstructionsFixture(scenario: InstructionsScenario) {
+/** `text` with `rules` under their heading, as ghost-config writes them. */
+function withRules(text: string, rules: readonly string[]): string {
+  const list = `${rules.map((rule) => `- ${rule}`).join("\n")}\n`;
+  return text.includes("## Rules from chats\n")
+    ? text + list
+    : `${text.trimEnd()}\n\n## Rules from chats\n\n${list}`;
+}
+
+export function createInstructionsFixture(
+  scenario: InstructionsScenario,
+  rules = createRulesFixture(),
+) {
   const calls: string[] = [];
-  const reviews = new Map<string, { change: InstructionsChange; next: Partial<State> }>();
+  const reviews = new Map<
+    string,
+    { change: InstructionsChange; next: Partial<State>; elsewhere: [string, string] | null }
+  >();
+  /** The files of the other places rules go to, by their target. */
+  const others = new Map<string, string>();
   let counter = 0;
   const large = `${SHARED}\n${"Keep functions small and name things plainly. Prefer the narrowest change that solves it.\n".repeat(460)}`;
   const state: State = {
@@ -407,13 +426,16 @@ export function createInstructionsFixture(scenario: InstructionsScenario) {
     drift: scenario === "drift",
     large: scenario === "large",
   };
-  const review = (change: InstructionsChange): InstructionsReview => {
+  /** The one place this folder in memory stands for. */
+  const here = state.scope === "global" ? "global" : "folder:app";
+  const review = (target: InstructionsTarget, change: InstructionsChange): InstructionsReview => {
     const id = `review-${++counter}`;
     const snapshot = snapshotOf(state);
     const path = (key: string) => snapshot.files.find((item) => item.key === key)?.path ?? key;
     const text = (key: string) => snapshot.files.find((item) => item.key === key)?.text ?? null;
     let result: InstructionsReview;
     let next: Partial<State> = {};
+    let elsewhere: [string, string] | null = null;
     switch (change.type) {
       case "save": {
         result = {
@@ -583,10 +605,42 @@ export function createInstructionsFixture(scenario: InstructionsScenario) {
             : { drift: false, agents: edited ?? state.agents };
         break;
       }
+      case "add_rules": {
+        const key = targetKey(target);
+        const own = target.type === "global";
+        const name = own ? "~/.codex/AGENTS.md" : "AGENTS.md";
+        const before = key === here ? state.agents : (others.get(key) ?? "Write plainly.\n");
+        const after = withRules(
+          before,
+          change.rules.map((rule) => rule.text),
+        );
+        result = {
+          id,
+          title: `Add ${counted(change.rules.length, "rule")}`,
+          summary: own
+            ? "Codex reads ~/.codex/AGENTS.md. Claude Code, Pi and OpenCode follow it."
+            : "Claude Code, Codex, Pi, OpenCode and Cursor read AGENTS.md.",
+          files: [
+            reviewFile(
+              own ? "codex:AGENTS.md" : "project:AGENTS.md",
+              name,
+              "replace",
+              before,
+              after,
+              null,
+            ),
+          ],
+          notes: [SESSIONS],
+          optional_removals: [],
+        };
+        if (key === here) next = { agents: after };
+        else elsewhere = [key, after];
+        break;
+      }
       case "rename":
         throw new Error("This fixture has no file with another spelling.");
     }
-    reviews.set(id, { change, next });
+    reviews.set(id, { change, next, elsewhere });
     return result;
   };
   const api: InstructionsApi = {
@@ -606,7 +660,7 @@ export function createInstructionsFixture(scenario: InstructionsScenario) {
       calls.push(
         `review:${change.type}${change.type === "universal" ? `:${change.content.type}` : ""}`,
       );
-      return review(change);
+      return review(target, change);
     },
     cancel: async (id) => {
       calls.push("cancel");
@@ -632,6 +686,9 @@ export function createInstructionsFixture(scenario: InstructionsScenario) {
         };
       }
       Object.assign(state, pending.next);
+      if (pending.elsewhere) others.set(...pending.elsewhere);
+      if (pending.change.type === "add_rules")
+        rules.added(pending.change.rules.map(({ id }) => id));
       return {
         id,
         changed: [],
@@ -648,6 +705,7 @@ export function createInstructionsFixture(scenario: InstructionsScenario) {
       calls.push("commit");
       return "4f2a91c";
     },
+    rules: rules.api,
   };
   return { api, calls: () => [...calls] };
 }
