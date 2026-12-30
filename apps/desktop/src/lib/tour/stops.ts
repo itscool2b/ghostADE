@@ -58,8 +58,8 @@ export interface TourStop {
   readonly experiment?: "software-factory";
 }
 
-/** What the tour writes in New chat to show how a first prompt goes. */
-export const FIRST_PROMPT = "Where does this project start?";
+/** What the tour writes in New chat to show how a first prompt goes, with a project or without. */
+export const FIRST_PROMPT = "What can you do here?";
 
 export const TOUR_STOPS: readonly TourStop[] = [
   {
@@ -76,7 +76,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     place: "window",
     side: "right",
     title: "Start a chat",
-    body: "New chat opens a blank message. Choose a project there or pick a folder on this computer.",
+    body: "New chat opens a blank message you can send right away. To work on files you have, choose their project or folder under it.",
     try: { ask: "Press New chat." },
   },
   {
@@ -274,6 +274,14 @@ export const TOUR_STOPS: readonly TourStop[] = [
     body: "Choose, paste or drop up to eight files into a message. Zoom in on images or preview text from PDFs and Word documents before sending.",
   },
   {
+    id: "no-folder",
+    topic: "organize",
+    place: "new-chat",
+    side: "below",
+    title: "Chats without a folder",
+    body: "Choose No folder and Ghost makes an empty one for the chat, which stands under Chats. Its menu moves it to a project once it turns into real work.",
+  },
+  {
     id: "project-page",
     topic: "organize",
     place: "window",
@@ -348,6 +356,8 @@ export const NOT_TOURED: Readonly<Record<string, string>> = {
   "project-fold": "The Projects stop names the folder that folds a project.",
   "project-new-chat": "The Projects stop names the plus that starts a chat in a project.",
   "project-menu": "The project page stop names the arrow beside the project name.",
+  "loose-fold":
+    "The stop on chats without a folder says what stands under it; it folds as Projects does.",
   "Collapse sidebar": "Its name and shortcut say all there is to it.",
   "Expand sidebar": "Its name and shortcut say all there is to it.",
   "app-update-start": "Shown only while a newer Ghost is on offer, and it says what it does.",

@@ -6,7 +6,7 @@ import {
   SlidersHorizontal,
   Trash2,
 } from "lucide-react";
-import type { Autonomy, GeneralPreferences } from "../bindings";
+import type { Autonomy, GeneralPreferences, ProjectSummary } from "../bindings";
 import type { RowMenuItem } from "../components/RowMenu";
 import type { InterfaceStorage } from "./chatInterface";
 
@@ -20,8 +20,9 @@ const PLACE = "ghost.new-chat-place.";
 
 /**
  * Where the last chat New chat made on this device works, per profile: a project folder's id, or
- * `LOOSE`. New chat opens there again, and the very first time without a folder. A storage that
- * fails keeps nothing, which is the first time again.
+ * `LOOSE`. New chat opens there again, and the very first time without a folder. A project that was
+ * just added counts as well: whoever adds one means to work in it. A storage that fails keeps
+ * nothing, which is the first time again.
  */
 export class LastPlace {
   readonly #storage: InterfaceStorage | null;
@@ -45,6 +46,12 @@ export class LastPlace {
     } catch {
       /* Full or blocked: New chat opens without a folder. */
     }
+  }
+
+  /** This project was just added, or chosen as the first one in setup. */
+  added(profile: string, project: Pick<ProjectSummary, "folders">): void {
+    const folder = project.folders[0];
+    if (folder) this.set(profile, folder.id);
   }
 }
 

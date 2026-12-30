@@ -108,6 +108,7 @@ export function Onboarding({
   transport,
   workspace,
   restart = false,
+  onProject,
   onDone,
   onDemo,
   api = setupApi,
@@ -118,6 +119,8 @@ export function Onboarding({
   readonly transport: Transport;
   readonly workspace?: WorkspaceStore;
   readonly restart?: boolean;
+  /** The first project was added, or chosen among those there are. */
+  readonly onProject?: (project: ProjectSummary) => void;
   readonly onDone: () => void;
   readonly onDemo: () => void;
   readonly api?: SetupApi;
@@ -502,6 +505,7 @@ export function Onboarding({
         }));
       setProject(selected);
       await apply({ type: "project", project_id: selected.id });
+      onProject?.(selected);
       await workspace.refresh();
     });
   const saveProject = () => addProject(folder, name, project);
@@ -917,6 +921,7 @@ export function Onboarding({
                               if (selected) {
                                 void run(async () => {
                                   await apply({ type: "project", project_id: selected.id });
+                                  onProject?.(selected);
                                   setProject(selected);
                                   setFolder("");
                                 });

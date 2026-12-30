@@ -19,6 +19,7 @@ import { errorMessage } from "./lib/errors";
 import { installFocusReturn, restoreFocusSoon } from "./lib/focusReturn";
 import { useStream } from "./lib/hooks";
 import { getAppInfo, inTauri, sendSmokeReport, windowReady } from "./lib/ipc";
+import { lastPlace } from "./lib/looseChats";
 import { subscribeNativeNavigation } from "./lib/nativeNavigation";
 import { LATE_NOTICE_CHECKS_MS, withLateNotices } from "./lib/notices";
 import { paintsOnCpu } from "./lib/paint";
@@ -372,6 +373,7 @@ export function App({
         transport={transport}
         workspace={workspace}
         restart={restartSetup}
+        onProject={(project) => lastPlace.added(info.profile?.id ?? "local", project)}
         onDone={() => {
           setRestartSetup(false);
           setTourOccasion({ fromSetup: true });

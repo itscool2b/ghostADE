@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { WorkspaceSnapshot } from "../bindings";
+import type { ProjectFolder, WorkspaceSnapshot } from "../bindings";
 import { LastPlace, LOOSE, looseActs, looseChatItems, startingAccess } from "./looseChats";
 import { isLoose, listedProjects } from "./workspace";
 
@@ -29,6 +29,15 @@ describe("where New chat opens", () => {
     place.set("local", LOOSE);
     expect(place.of("local")).toBe(LOOSE);
     expect(storage.kept.size).toBe(0);
+  });
+
+  it("is in a project that was just added", () => {
+    const place = new LastPlace(memory());
+    place.added("local", { folders: [{ id: "a" }, { id: "b" }] as ProjectFolder[] });
+    expect(place.of("local")).toBe("a");
+    // One without a folder, all of its own removed, says nothing about where to work.
+    place.added("local", { folders: [] });
+    expect(place.of("local")).toBe("a");
   });
 
   it("is without a folder where nothing can be kept", () => {

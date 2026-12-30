@@ -12,11 +12,14 @@ import { MoveBusyWarning } from "./ChatActionsDialog";
 import { folderChoices } from "./folderChoices";
 import { Modal } from "./Modal";
 
-/** Why the chat cannot leave its folder this moment, as the core would refuse it, or nothing. */
-export function staysFor(chat: Pick<ChatSummary, "status" | "needs_attention">): string | null {
-  if (chat.needs_attention) return "It waits for your answer. Answer it, then move it.";
+/** Why this cannot be done to the chat at the moment, as the core would refuse it, or nothing. */
+export function staysFor(
+  chat: Pick<ChatSummary, "status" | "needs_attention">,
+  then: "move" | "delete",
+): string | null {
+  if (chat.needs_attention) return `It waits for your answer. Answer it, then ${then} it.`;
   return ["starting", "running", "cancelling", "stopping"].includes(chat.status)
-    ? "It is working. Wait until it is done, or stop it, then move it."
+    ? `It is working. Wait until it is done, or stop it, then ${then} it.`
     : null;
 }
 
@@ -48,7 +51,6 @@ function Question({
   return (
     <Modal title={title} onClose={onClose} closeDisabled={doing}>
       <form
-        className="loose-question"
         onSubmit={(event) => {
           event.preventDefault();
           if (asked.current || !ready) return;
@@ -155,7 +157,7 @@ function MoveIt({
       current = false;
     };
   }, [folderId, store, chat.id, look]);
-  const stays = staysFor(chat);
+  const stays = staysFor(chat, "move");
   const projectId = places.find((project) =>
     project.folders.some((folder) => folder.id === folderId),
   )?.id;
@@ -233,6 +235,8 @@ function MakeProject({ chat, store, onClose }: Asked) {
         });
         if (!outcome.ok) return outcome.error;
         onClose();
+        // Its row stands under the new project now, and the one whose menu asked is gone.
+        restoreFocusSoon();
         return null;
       }}
     >
@@ -347,6 +351,7 @@ export function useLooseChats({
       ),
     };
   const shells = terminals?.panel(chat.id).tabs ?? [];
+  const stays = staysFor(chat, "delete");
   return {
     act,
     dialog: (
@@ -356,6 +361,7 @@ export function useLooseChats({
         answer="Delete chat"
         answering="Deleting…"
         danger
+        ready={stays === null}
         onClose={close}
         onAnswer={async () => {
           const inThePane = selected === chat.id;
@@ -374,6 +380,7 @@ export function useLooseChats({
           {chat.title || "This chat"} and everything said in it are removed from this profile
           {shells.length > 0 ? ", and its terminals close" : ""}. You cannot undo this.
         </p>
+        {stays ? <p role="status">{stays}</p> : null}
         <Files said="Its files stay where they are." at={chat.folder} />
       </Question>
     ),

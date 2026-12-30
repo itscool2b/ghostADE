@@ -2105,7 +2105,7 @@ function Preview() {
             {
               id: "new",
               title: "New chat",
-              detail: "Choose an agent and project",
+              detail: "Choose an agent, and a project if you like",
               run: () => {
                 setLaunching(false);
                 setSelected(null);

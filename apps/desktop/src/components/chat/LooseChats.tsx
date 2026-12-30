@@ -27,6 +27,7 @@ export function LooseChats({
         <button
           type="button"
           className="chat-section-toggle"
+          data-testid="loose-fold"
           aria-expanded={open}
           onClick={onToggle}
         >

@@ -261,6 +261,7 @@ export function NewChat({
   // all (`LOOSE`), or "" for the folder picked now.
   const [folderId, setFolderId] = useState<string | null>(null);
   const [usedLast] = useState(() => draft.place ?? lastPlace.of(profile));
+  const [madeBefore] = useState(organization.createdProjectId);
   const canBeLoose = workspace?.api.createLoose !== undefined;
   const [agentQuery, setAgentQuery] = useState("");
   const [retained, setRetained] = useState<ManagedWorktree[]>([]);
@@ -370,12 +371,17 @@ export function NewChat({
   const folders = projects.flatMap((project) => project.folders);
   const picked = state.folder ? folders.find((folder) => folder.path === state.folder) : undefined;
   const loaded = organization.data !== null;
-  // Where New chat opens: in the project it was started from, else where the last one works. That
-  // folder may be gone by now, which only the workspace says, and then it is no folder again.
+  // Where New chat opens: in the project it was started from, else where the last one works, or in
+  // a project added while it is open. That folder may be gone by now, which only the workspace says,
+  // and then it is no folder again.
+  const made = organization.createdProjectId;
+  const opensOn =
+    (made !== madeBefore && projects.find((project) => project.id === made)?.folders[0]?.id) ||
+    usedLast;
   const stillThere = folders.some(
-    (folder) => folder.id === usedLast && folder.folder_state === "ok",
+    (folder) => folder.id === opensOn && folder.folder_state === "ok",
   );
-  const last = stillThere ? usedLast : canBeLoose && (loaded || usedLast === LOOSE) ? LOOSE : null;
+  const last = stillThere ? opensOn : canBeLoose && (loaded || opensOn === LOOSE) ? LOOSE : null;
   const automatic = draft.context
     ? projectSourceFolder(draft.context, organization.data, retained)
     : last;

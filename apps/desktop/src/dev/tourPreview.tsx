@@ -564,7 +564,13 @@ export function TourWindow() {
         : {}),
       preview: async (id) => {
         const found = projects.flatMap((entry) => entry.folders).find((entry) => entry.id === id);
-        return found ? { folder: found, busy_chats: [] } : unavailable();
+        // Whoever works in a folder is in the way of a chat that moves there (`&loose&working`).
+        const busy = snapshot.chats
+          .filter((entry) => entry.folder_id === id && entry.chat.status === "running")
+          .map((entry) => entry.chat);
+        return found
+          ? { folder: found, busy_chats: params.has("loose") ? busy : [] }
+          : unavailable();
       },
       folderMatches: fixtureFolderMatches(() => snapshot),
       createChat: async ({ folder_id, agent_id }) => {

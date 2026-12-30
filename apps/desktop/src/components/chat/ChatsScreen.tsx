@@ -1018,7 +1018,7 @@ export function ChatsScreen({
             {
               id: "new",
               title: "New chat",
-              detail: "Choose an agent and project",
+              detail: "Choose an agent, and a project if you like",
               run: () => openNewChat(null),
             },
             ...(workspace?.api.createLoose
@@ -1187,6 +1187,7 @@ export function ChatsScreen({
           store={workspace}
           transport={transport}
           agents={snapshot.agents}
+          onCreated={(project) => lastPlace.added(profileId, project)}
           onClose={() => setNewProject(false)}
         />
       ) : null}
