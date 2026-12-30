@@ -18,6 +18,11 @@ import { Card, Fold, Notice, Row, Section, Switch } from "../settings/SettingsRo
 import type { ExtensionState } from "./useExtensions";
 import "./extensions.css";
 
+function command(words: string[]) {
+  return words
+    .map((word) => (/^[a-zA-Z0-9_.:/-]+$/.test(word) ? word : JSON.stringify(word)))
+    .join(" ");
+}
 const primary = "g-button g-button-primary";
 const outline = "g-button g-button-outline g-button-28";
 const access: readonly [keyof ExtensionRights, string][] = [
@@ -327,7 +332,7 @@ export function ExtensionsPage({
                         <Row
                           key={cmd.id}
                           title={cmd.title}
-                          detail={`${cmd.places.join(", ")} · ${JSON.stringify(cmd.run)}`}
+                          detail={`${cmd.places.join(", ")} · ${command(cmd.run)}`}
                         />
                       ))}
                       {panel.file.events.map((event) => (
@@ -337,7 +342,7 @@ export function ExtensionsPage({
                             event.on.replaceAll("_", " ") +
                             (event.every_minutes ? ` every ${event.every_minutes} minutes` : "")
                           }
-                          detail={JSON.stringify(event.run)}
+                          detail={command(event.run)}
                         />
                       ))}
                     </Card>
@@ -464,7 +469,7 @@ export function ExtensionsPage({
                   </Card>
                 ) : null}
                 {step !== "review" ? (
-                  <div className="modal-actions">
+                  <div className="g-dialog-actions">
                     <button
                       className={outline}
                       disabled={busy}
