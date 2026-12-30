@@ -18,6 +18,7 @@ import {
   type PullsChanged,
   type PullsPage,
   type PullsTab,
+  type StartChoices,
   type WorktreeChatInput,
   type WorktreeChatPreview,
   type WorktreeChatResult,
@@ -49,7 +50,7 @@ export interface PullsApi {
   /** Reviews a new chat's folder for an issue or a pull request, as New chat does for any other. */
   preview(input: WorktreeChatInput, pick: IssuePick): Promise<WorktreeChatPreview>;
   /** Makes the chat of a review that was made for this one; Rust refuses any other. */
-  apply(token: string, pick: IssuePick): Promise<WorktreeChatResult>;
+  apply(token: string, pick: IssuePick, start?: StartChoices | null): Promise<WorktreeChatResult>;
   linearConnect(key: string): Promise<void>;
   linearDisconnect(): Promise<void>;
   /** Whose issues are listed: a team's, or with `null` those assigned to the person. */
@@ -71,7 +72,7 @@ export const pullsApi: PullsApi = {
   read: (pick) => settle(commands.issueRead(pick)),
   start: (pick, projectId) => settle(commands.issueChatStart(pick, projectId)),
   preview: (input, pick) => settle(commands.issueChatPreview(input, pick)),
-  apply: (token, pick) => settle(commands.issueChatApply(token, pick)),
+  apply: (token, pick, start = null) => settle(commands.issueChatApply(token, pick, start)),
   linearConnect: (key) => nothing(settle(commands.linearConnect(key))),
   linearDisconnect: () => nothing(settle(commands.linearDisconnect())),
   linearTeam: (team) => nothing(settle(commands.linearTeam(team))),

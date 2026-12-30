@@ -963,7 +963,7 @@ export const commands = {
 	/**  Reviews a new chat's worktree for an issue or a pull request; `issue_chat_apply` makes it. */
 	issueChatPreview: (input: WorktreeChatInput, pick: IssuePick) => typedError<WorktreeChatPreview, AppError>(__TAURI_INVOKE("issue_chat_preview", { input, pick })),
 	/**  Makes the chat of a review that was made for this issue or pull request, and for no other. */
-	issueChatApply: (token: string, pick: IssuePick) => typedError<WorktreeChatResult, AppError>(__TAURI_INVOKE("issue_chat_apply", { token, pick })),
+	issueChatApply: (token: string, pick: IssuePick, start: StartChoices | null) => typedError<WorktreeChatResult, AppError>(__TAURI_INVOKE("issue_chat_apply", { token, pick, start })),
 	/**
 	 *  Tries the person's key for Linear and keeps it in secure storage when Linear takes it. The key
 	 *  is never given back, and no error carries it.

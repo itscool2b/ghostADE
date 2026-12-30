@@ -211,6 +211,8 @@ export function useComposerContext(
     },
     dragging: dragging && available,
     fileText: api?.text ? (id: string) => api.text?.(destination, id) : undefined,
+    issues: saved.issues,
+    setIssues: (issues: readonly import("../../bindings").IssuePick[]) => draft.update({ issues }),
     annotations: saved.annotations,
     editAnnotation: (index: number, note: string) =>
       draft.update({

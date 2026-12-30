@@ -357,7 +357,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     place: "window",
     side: "right",
     title: "Dashboard",
-    body: "See which chats need your reply, which are working and which have finished. The number counts active agents.",
+    body: "See which chats need your reply, which are working and which have finished. Open Pull requests below to review GitHub checks and start a chat from a GitHub or Linear issue.",
   },
   {
     id: "schedules",

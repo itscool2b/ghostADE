@@ -277,7 +277,7 @@ export class WorktreeChoice {
     const pick = this.#pick;
     try {
       const result = await (pick
-        ? this.#issues.apply(plan.token, pick)
+        ? this.#issues.apply(plan.token, pick, start)
         : this.#api.apply(plan.token, start));
       this.#cache.clear();
       return result;

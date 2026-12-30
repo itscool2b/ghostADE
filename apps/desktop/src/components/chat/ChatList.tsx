@@ -10,6 +10,7 @@ import {
   Folder,
   FolderOpen,
   FolderPlus,
+  GitPullRequest,
   LayoutDashboard,
   Pin,
   Plus,
@@ -236,6 +237,8 @@ export const ChatList = steady(function ChatList({
   onCustomize,
   dashboardOpen = false,
   onDashboard,
+  onPulls,
+  pullsOpen = false,
   onAutomations,
   automationsOpen = false,
   automationsStopped = 0,
@@ -296,6 +299,8 @@ export const ChatList = steady(function ChatList({
    * Opens the Dashboard; the row counts the chats whose agent works now, after a volt dot while
    * one needs you.
    */
+  readonly onPulls?: () => void;
+  readonly pullsOpen?: boolean;
   readonly onDashboard?: () => void;
   /** The Dashboard is open over the window (its button says so to assistive technology). */
   readonly dashboardOpen?: boolean;
@@ -704,6 +709,24 @@ export const ChatList = steady(function ChatList({
                 {factoryBusy}
               </span>
             ) : null}
+          </button>
+        ) : null}
+        {onPulls ? (
+          <button
+            type="button"
+            className="chat-nav-action"
+            onClick={(event) => {
+              event.currentTarget.focus();
+              onPulls();
+            }}
+            data-testid="pulls-button"
+            aria-haspopup="dialog"
+            aria-expanded={pullsOpen}
+            aria-label="Pull requests"
+            data-tip="Pull requests and issues"
+          >
+            <GitPullRequest size={16} />
+            <span>Pull requests</span>
           </button>
         ) : null}
         {onAutomations ? (

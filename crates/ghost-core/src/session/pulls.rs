@@ -423,7 +423,18 @@ impl SessionManager {
         token: &str,
         pick: &IssuePick,
     ) -> Result<WorktreeChatResult, SessionError> {
-        self.apply_worktree_chat_owned(token, Some(which(pick)), true, Default::default())
+        self.issue_chat_apply_with(token, pick, Default::default())
+            .await
+    }
+
+    pub async fn issue_chat_apply_with(
+        &self,
+        token: &str,
+        pick: &IssuePick,
+        choices: ghost_protocol::start::StartChoices,
+    ) -> Result<WorktreeChatResult, SessionError> {
+        super::actor::check_choices(&choices)?;
+        self.apply_worktree_chat_owned(token, Some(which(pick)), true, choices)
             .await
     }
 

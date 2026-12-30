@@ -142,8 +142,12 @@ pub async fn issue_chat_apply(
     state: State<'_, AppState>,
     token: String,
     pick: IssuePick,
+    start: Option<ghost_protocol::start::StartChoices>,
 ) -> Result<WorktreeChatResult, AppError> {
-    Ok(state.sessions()?.issue_chat_apply(&token, &pick).await?)
+    Ok(state
+        .sessions()?
+        .issue_chat_apply_with(&token, &pick, start.unwrap_or_default())
+        .await?)
 }
 
 /// Tries the person's key for Linear and keeps it in secure storage when Linear takes it. The key
