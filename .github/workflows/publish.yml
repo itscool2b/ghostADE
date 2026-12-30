@@ -1,7 +1,8 @@
 # Publish: when a piece of work is finished, main becomes a version people can install, and the
 # one every installed copy offers as an update. It builds each target with its updater signature,
 # checks every byte and signature with ghost-release, publishes them as a GitHub release, and points
-# the download page at it. docs/releases.md has the whole design and the one-time setup.
+# the download page, Homebrew, Scoop and winget's files at it. docs/releases.md has the whole design
+# and the one-time setup.
 #
 # Who can run it: a manual run (only people who can write to the repository), on main only.
 # A pull request never runs it, so a fork never sees the signing key. The key signs updater
@@ -431,13 +432,22 @@ jobs:
           git fetch --depth 1 "$remote" main
           git checkout -B release-catalog FETCH_HEAD
           cp "$RUNNER_TEMP/stage/downloads.json" apps/web/app/release-catalog.json
-          if git diff --quiet -- apps/web/app/release-catalog.json; then
+          git add apps/web/app/release-catalog.json
+          # What Homebrew, Scoop and winget read is made from the same list and goes into the same
+          # commit. The release is out by now, so files that cannot be made are a warning and never
+          # a failure: the ones of the version before stay, and that version is still online.
+          if timeout 60 node .github/scripts/package-manifests.mjs --sums "$RUNNER_TEMP/stage/SHA256SUMS" &&
+            git add Casks bucket packaging/winget; then
+            echo "Homebrew, Scoop and winget's files offer $VERSION."
+          else
+            echo "::warning::Homebrew, Scoop and winget's files still offer the version before $VERSION. On main, run node .github/scripts/package-manifests.mjs and commit what it writes."
+          fi
+          if git diff --cached --quiet; then
             echo "The download page already lists $VERSION."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add apps/web/app/release-catalog.json
           git commit -m "Download page: version $VERSION"
           # The site deploys from main, so this push publishes the new download page. A push made
           # with this token starts no workflow, so it cannot publish again.
