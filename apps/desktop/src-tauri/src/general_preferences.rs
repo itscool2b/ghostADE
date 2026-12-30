@@ -20,6 +20,7 @@ pub fn apply(app: &AppHandle, general: &GeneralPreferences) {
         chats.manager.run_schedules();
     }
     crate::native_shell::apply_preferences(app, general);
+    crate::quick::restore(app, general.quick_shortcut.as_deref());
     crate::browser::apply_preferences(app, general);
     crate::mobile::apply_preferences(app, general);
     crate::game::apply_preferences(app, general);
