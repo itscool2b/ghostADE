@@ -359,12 +359,53 @@ impl SessionManager {
             .spec(&choice.agent_id)
             .filter(|spec| ghost_drivers::asker::can_ask(spec.kind))
             .ok_or_else(|| refuse("This agent can't run read-only."))?;
-        let record = self
+        let mut record = self
             .deps()
             .store
             .side_record(ask.about.clone())
             .await
             .map_err(|e| storage_error(&e))?;
+        // The log redactor alone ignores shorter values. Project masking covers them and
+        // shared folders, and refuses unreadable values before a reader receives anything.
+        let masker = self
+            .chat_masker(&ask.about)
+            .await
+            .ok()
+            .filter(|masker| !masker.is_blind())
+            .ok_or_else(|| {
+                refuse("Ghost couldn't hide this project's saved secrets. Nothing was sent.")
+            })?;
+        let clean = |text: &str| {
+            let masked = masker.mask_for_reader(text);
+            self.deps()
+                .redactor
+                .redact_text(masked.as_deref().unwrap_or(text))
+                .into_owned()
+        };
+        // Hide secrets before shortening a message or a diff. A partial value is no longer
+        // recognizable after clipping at the context budget.
+        if !masker.is_empty() {
+            for item in record.turns.iter_mut().flat_map(|turn| &mut turn.items) {
+                match &mut item.what {
+                    Told::Asked { text, .. }
+                    | Told::Said(text)
+                    | Told::Thought(text)
+                    | Told::Waits(text)
+                    | Told::Wrong(text) => *text = clean(text),
+                    Told::Did { line, detail, .. } => {
+                        *line = clean(line);
+                        if let Some(detail) = detail {
+                            *detail = clean(detail);
+                        }
+                    }
+                    Told::Steps(steps) => {
+                        for (_, step) in steps {
+                            *step = clean(step);
+                        }
+                    }
+                }
+            }
+        }
         let token = new_id();
         let name = |id: &str| self.agent_name(id);
         let mut text = if keep {
@@ -394,10 +435,10 @@ impl SessionManager {
             let mut prior = Vec::new();
             let mut bytes = 0;
             for item in history.iter().rev() {
-                let line = format!(
+                let line = clean(&format!(
                     "Question: {}\nAnswer: {}\n",
                     item.question, item.answer.text
-                );
+                ));
                 if bytes + line.len() > side_chat::BEFORE_BYTES {
                     prior.push(clip(&line, side_chat::BEFORE_BYTES - bytes));
                     break;
@@ -419,22 +460,17 @@ impl SessionManager {
                 })
                 .ok_or_else(|| refuse("Wait for a turn to finish before checking its work."))?;
             text.push('\n');
-            text.push_str(&self.side_facts(&ask.about, turn).await.text(&token));
+            text.push_str(
+                &self
+                    .side_facts(&ask.about, turn, &masker)
+                    .await
+                    .text(&token),
+            );
         }
         let deps = self.deps();
-        // Only the redactor receives the project's saved secrets. They are never passed to the
-        // reader as environment variables. If they can't be loaded we cannot safely send the record.
-        let env =
-            super::project_env::chat_env(&deps.store, self.shared().project_env(), &ask.about)
-                .await
-                .map_err(|_| {
-                    refuse("Ghost couldn't hide this project's saved secrets. Nothing was sent.")
-                })?;
-        deps.redactor
-            .set_secrets(super::project_env::LogSecrets::of(&env).plain());
-        let mut prompt = deps.redactor.redact_text(&text).into_owned();
+        let mut prompt = clean(&text);
         prompt.push_str("\n\nThe question:\n");
-        let question = deps.redactor.redact_text(&ask.question).into_owned();
+        let question = clean(&ask.question);
         prompt.push_str(&question);
         let empty = if keep {
             None
@@ -462,7 +498,7 @@ impl SessionManager {
         };
         let result = run::ask(self.shared(), reader, prompt)
             .await
-            .map_err(SessionError::AgentUnavailable)?;
+            .map_err(|message| SessionError::AgentUnavailable(clean(&message)))?;
         if result.trim().is_empty() {
             return Err(refuse("The agent sent no answer. Try again."));
         }
@@ -470,7 +506,7 @@ impl SessionManager {
             side_chat_id: ask.side_chat_id.clone().unwrap_or_else(new_id),
             prompt_id: new_id(),
             agent_id: choice.agent_id.clone(),
-            text: deps.redactor.redact_text(&result).into_owned(),
+            text: clean(&result),
         };
         if keep {
             deps.store
@@ -489,7 +525,17 @@ impl SessionManager {
         Ok(answer)
     }
 
-    async fn side_facts(&self, about: &str, turn: &ToldTurn) -> Facts {
+    async fn side_facts(
+        &self,
+        about: &str,
+        turn: &ToldTurn,
+        masker: &crate::project_env::Masker,
+    ) -> Facts {
+        let safe = |text: Option<String>| {
+            let text = text.unwrap_or_default();
+            let masked = masker.mask_for_reader(&text);
+            clip(masked.as_deref().unwrap_or(&text), 4096)
+        };
         let mut facts = Facts {
             agent: self.agent_name(&turn.agent_id),
             said: turn.answer().unwrap_or_default().into(),
@@ -548,8 +594,8 @@ impl SessionManager {
                     facts.diff.push_str(&format!(
                         "{}\nBefore:\n{}\nAfter:\n{}\n",
                         file.path,
-                        clip(&diff.before.unwrap_or_default(), 4096),
-                        clip(&diff.after.unwrap_or_default(), 4096)
+                        safe(diff.before),
+                        safe(diff.after)
                     ));
                 }
             }

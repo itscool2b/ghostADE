@@ -135,6 +135,16 @@ fn replace<'a>(text: Cow<'a, str>, pattern: &Option<Regex>, with: &str) -> Cow<'
     }
 }
 
+/// Match whole project secrets before applying the general token and key rules.
+pub(super) fn for_reader(
+    redactor: &Redactor,
+    masker: &crate::project_env::Masker,
+    text: &str,
+) -> String {
+    let masked = masker.mask_for_reader(text);
+    clean(redactor, masked.as_deref().unwrap_or(text))
+}
+
 /// `text` without what looks like a key, a password, an account or the person's own name.
 pub(super) fn clean(redactor: &Redactor, text: &str) -> String {
     let text = replace(Cow::Borrowed(text), &PRIVATE_KEY, KEY);

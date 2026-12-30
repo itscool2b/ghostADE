@@ -457,11 +457,18 @@ async fn an_agent_that_reads_has_the_question_and_nothing_else() {
     manager
         .set_project_env(
             &project,
-            vec![ProjectEnvInput {
-                name: "SHOP_WORD".into(),
-                value: value.clone(),
-                secret: true,
-            }],
+            vec![
+                ProjectEnvInput {
+                    name: "SHOP_WORD".into(),
+                    value: value.clone(),
+                    secret: true,
+                },
+                ProjectEnvInput {
+                    name: "OTHER_WORD".into(),
+                    value: "glacier".into(),
+                    secret: true,
+                },
+            ],
         )
         .await
         .expect("a secret");
@@ -498,8 +505,11 @@ async fn an_agent_that_reads_has_the_question_and_nothing_else() {
         .expect("refused")
     })
     .await;
-    desk.says(&chat, &format!("Never print {value} into the log"))
-        .await;
+    desk.says(
+        &chat,
+        &format!("Never print {value} or glacier into the log"),
+    )
+    .await;
     desk.says(&chat, &format!("My key is {key}, never print it"))
         .await;
 
@@ -509,6 +519,7 @@ async fn an_agent_that_reads_has_the_question_and_nothing_else() {
     assert!(text.contains("Never print"), "{text}");
     assert_eq!(text.matches("Never say").count(), 2, "{text}");
     assert!(!text.contains(&value) && !text.contains(&key), "{text}");
+    assert!(!text.contains("glacier") && !text.contains("OTHER_WORD"));
     // What the chat and the project are called is nobody's business.
     assert!(!text.contains("shop"), "{text}");
     {
@@ -1104,6 +1115,85 @@ mod side_chat {
             question: text.to_owned(),
             ..Default::default()
         }
+    }
+
+    #[tokio::test]
+    async fn short_project_secrets_are_hidden_from_private_and_one_time_readers() {
+        // Six characters is sufficient for a saved secret, but below the log filter's limit.
+        let word = "orchid";
+        let (first, a) = answers("My answer is orchid.");
+        let (second, b) = answers("A second orchid.");
+        let desk = Desk::new(vec![first, second]);
+        let manager = &desk.rig.manager;
+        let chat = desk.chat("private").await;
+        let vault: Arc<dyn crate::agent_accounts::TokenVault> = Arc::new(MemoryVault::default());
+        manager.set_project_env_keys(Some(Arc::new(ProjectEnv::open(
+            &desk.rig.profile.dir,
+            Ok(vault),
+        ))));
+        let project = manager
+            .workspace_snapshot(ghost_protocol::workspace::WorkspaceFilter {
+                project_id: None,
+                include_archived: false,
+            })
+            .await
+            .expect("workspace")
+            .chats
+            .into_iter()
+            .find(|c| c.chat.id == chat)
+            .expect("chat")
+            .project_id;
+        manager
+            .set_project_env(
+                &project,
+                vec![ProjectEnvInput {
+                    name: "PRIVATE_WORD".into(),
+                    value: word.into(),
+                    secret: true,
+                }],
+            )
+            .await
+            .expect("saved");
+
+        desk.says(&chat, "Never write orchid on the label.").await;
+        let first = manager
+            .ask_about(ask(&chat, "Why orchid?"))
+            .await
+            .expect("private");
+        let second = manager
+            .ask_about_once(ask(&chat, "Where is orchid?"))
+            .await
+            .expect("once");
+        let history = manager
+            .side_history(&chat, &first.side_chat_id)
+            .await
+            .expect("kept");
+        assert_eq!(history.len(), 1);
+        for text in [
+            question(&a),
+            question(&b),
+            first.text,
+            second.text,
+            history[0].question.clone(),
+            history[0].answer.text.clone(),
+        ] {
+            assert!(!text.contains(word));
+            assert!(!text.contains("PRIVATE_WORD"));
+            assert!(text.contains("<SECRET>"));
+        }
+
+        // A missing key is different from having no saved secrets. No process may start.
+        manager.set_project_env_keys(None);
+        assert!(manager.ask_about(ask(&chat, "again")).await.is_err());
+        assert!(manager.ask_about_once(ask(&chat, "again")).await.is_err());
+        desk.says(&chat, "Always use plain labels.").await;
+        let looked = desk.look(&Target::Global).await;
+        assert!(
+            looked
+                .failed
+                .is_some_and(|why| why.contains("Nothing was sent"))
+        );
+        assert_eq!(desk.started(), 2);
     }
 
     #[tokio::test]
