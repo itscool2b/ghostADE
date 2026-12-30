@@ -24,6 +24,7 @@ import {
   linkDay,
   linkedBefore,
   missingFirst,
+  nothingCame,
   saidName,
   soonOver,
   whereItGoes,
@@ -594,14 +595,18 @@ describe("where a card stands", () => {
     const mine = { ask: { id: "ask-1" }, code: "k7m2-9qd4" };
     const says = (state: RemoteBotCardState) => askState(card(state), mine);
     expect(says({ state: "asked", ask: asks({}) })).toEqual({ state: "open" });
-    // Its address waits for somebody again: nothing ended it.
-    expect(says({ state: "waiting" })).toEqual({ state: "open" });
-    expect(says({ state: "opening" })).toEqual({ state: "open" });
     expect(says({ state: "approved", bot: "bot-2" })).toEqual({ state: "approved", bot: "bot-2" });
     expect(says({ state: "linked", bot: "bot-2" })).toEqual({ state: "approved", bot: "bot-2" });
     expect(says({ state: "refused" })).toEqual({ state: "refused" });
     expect(says({ state: "expired" })).toEqual({ state: "expired" });
-    expect(says({ state: "failed", reason: "No." })).toEqual({ state: "expired" });
+    // Any other word is none that it is over, also one from a newer Ghost.
+    for (const state of [
+      { state: "waiting" },
+      { state: "opening" },
+      { state: "failed", reason: "No." },
+      { state: "something newer" } as unknown as RemoteBotCardState,
+    ] as const)
+      expect(says(state), state.state).toEqual({ state: "open" });
     // Another question, another card, or none.
     expect(says({ state: "asked", ask: asks({}, { id: "ask-2" }) })).toBeNull();
     const other = { ...card({ state: "approved", bot: "bot-2" }), code: "x4f8-t2hv" };
@@ -612,6 +617,13 @@ describe("where a card stands", () => {
     expect(askState({ ...card({ state: "refused" }), code: "" }, open)).toBeNull();
     const asked = { ...card({ state: "asked", ask: asks({}) }), code: "" };
     expect(askState(asked, open)).toEqual({ state: "open" });
+  });
+
+  it("has nothing left of a question only where the computer says that of it", () => {
+    expect(nothingCame({ state: "refused" })).toBe(true);
+    expect(nothingCame({ state: "expired" })).toBe(true);
+    for (const state of [{ state: "open" }, { state: "approved", bot: "bot-2" }, null] as const)
+      expect(nothingCame(state)).toBe(false);
   });
 
   it("reads its number digit by digit", () => {
@@ -632,7 +644,9 @@ describe("the bot a card is for", () => {
       expect(choiceOf(kind)).toBe("other");
     expect(calledBot("other")).toBe("your bot");
     expect(atStart(calledBot("other"))).toBe("Your bot");
-    expect(atStart("Grok Bot")).toBe("Grok Bot");
+    // A name somebody gave, and an address, are nothing to be written another way.
+    for (const name of ["Grok Bot", "research helper", "muse.ai", '"claw"'])
+      expect(atStart(name)).toBe(name);
   });
 
   it("is what its person said where nobody signed in, and for one from before its name", () => {

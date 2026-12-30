@@ -39,9 +39,12 @@ export function botOf({ kind, name, client }: LinkRecord): BotChoice {
   return kind ? choiceOf(kind) : (botNamed(name) ?? "other");
 }
 
+/** What the words call a bot that has no name of its own here. */
+const NAMELESS = "your bot";
+
 /** What the words call a bot: its name, or whose it is. */
 export const calledBot = (choice: BotChoice): string =>
-  choice === "other" ? "your bot" : (botKind(choice)?.name ?? "your bot");
+  choice === "other" ? NAMELESS : (botKind(choice)?.name ?? NAMELESS);
 
 /**
  * What the words call the bot of a link. One that signed in goes by the bot it is proven to be, else
@@ -57,8 +60,13 @@ export function calledLink(link: LinkRecord): string {
   return shownSite(host(client.site)) || (said ? `"${said}"` : bot);
 }
 
-/** A name as a sentence begins with it: "Your bot". */
-export const atStart = (name: string): string => `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+const capital = (words: string): string => `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
+
+/**
+ * What `calledBot` or `calledLink` says, where a sentence begins with it: "Your bot". Only Ghost's own
+ * words change for that. A name its person gave, and an address, stay as they are.
+ */
+export const atStart = (name: string): string => (name === NAMELESS ? capital(name) : name);
 
 /** The longest name of its own a program is shown with. */
 const NAME = 48;
@@ -211,7 +219,7 @@ export function whoAsks(kind: string, ask: Pick<RemoteBotAsk, "client" | "by_cod
   const is = proven ? botKind(botAt(site)) : null;
   const said = saidName(client.name);
   const itself = said ? `something that calls itself "${said}"` : "something that gives no name";
-  const title = `${is?.name ?? (proven ? place : atStart(itself))} wants to link`;
+  const title = `${is?.name ?? (proven ? place : capital(itself))} wants to link`;
 
   const wrong = bot && against(bot, client, proven);
   const sure = proven && (bot === null || is?.id === bot.id);
@@ -296,8 +304,9 @@ export function askOf(card: RemoteBotCard | null | undefined): RemoteBotAsk | nu
   return card?.state.state === "asked" ? card.state.ask : null;
 }
 
-/** Where a question stands: nobody ended it yet, or what became of it. */
+/** Where a question stands. */
 export type AskState =
+  /** It is up, or the computer does not say that it is over. */
   | { readonly state: "open" }
   /** A yes made this link for it. */
   | { readonly state: "approved"; readonly bot: string }
@@ -316,7 +325,8 @@ export interface AskedOn {
  * Where a question stands, in the computer's own words, and nothing where they say nothing of it.
  *
  * The computer alone decides that and remembers it: which link was made for a question, and whether
- * anything of it is left. The window reads it here and nowhere else, and never works it out.
+ * anything of it is left. The window reads it here and nowhere else, and never works it out. A word
+ * it does not know, from a newer Ghost, says nothing of the question's being over.
  */
 export function askState(
   card: RemoteBotCard | null | undefined,
@@ -334,13 +344,18 @@ export function askState(
     case "refused":
       return { state: "refused" };
     case "expired":
-    case "failed":
       return { state: "expired" };
-    // Its address waits for somebody again, so it was not ended.
     default:
       return { state: "open" };
   }
 }
+
+/**
+ * Whether the computer says that a question is over and nothing came of it. Only its own word for
+ * that counts: a question it says nothing of may still have a link.
+ */
+export const nothingCame = (state: AskState | null): boolean =>
+  state?.state === "refused" || state?.state === "expired";
 
 /**
  * The link a new one for the bot `kind` can take the place of: the one made last. This is an offer

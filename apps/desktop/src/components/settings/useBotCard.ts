@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AccountStatus, RemoteBotKey, RemoteBotRights, RemoteStatus } from "../../bindings";
 import { type AccountApi, NOBODY } from "../../lib/account";
 import {
@@ -371,7 +371,8 @@ export function useBotCard({
   const question = useRef<string | null>(null);
   /** The question that was answered here, from the press on. */
   const answered = useRef<string | null>(null);
-  useEffect(() => {
+  // Before it can be seen: a press that was on its way comes right with it.
+  useLayoutEffect(() => {
     const read = question.current;
     question.current = asking;
     if (asking === read) return;

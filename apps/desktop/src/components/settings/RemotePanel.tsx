@@ -9,7 +9,15 @@ import {
   Smartphone,
   Webhook,
 } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type {
   AccountStatus,
   LoginStart,
@@ -338,6 +346,20 @@ export function RemotePanel({
   const devices = status?.devices ?? [];
   const bots = status?.bots ?? [];
   const automations = status?.automations ?? [];
+  // The tiles a card opens from go with the first link, and the keyboard would go with them: the tab
+  // they stood under has it then.
+  const tabs = useRef<HTMLDivElement>(null);
+  const picked = useRef(false);
+  const noBot = bots.length === 0;
+  useEffect(() => {
+    if (linking) picked.current = true;
+    if (linking || noBot || !picked.current) return;
+    picked.current = false;
+    if (document.activeElement !== document.body) return;
+    tabs.current
+      ?.querySelector<HTMLElement>('[aria-selected="true"]')
+      ?.focus({ preventScroll: true });
+  }, [linking, noBot]);
   const projectName = (id: string) =>
     projects?.find((project) => project.id === id)?.name ?? "a project that is gone";
   const paired = pairing
@@ -472,7 +494,7 @@ export function RemotePanel({
       {/* What reaches this computer, a tab a kind, each with its count and its one action. */}
       <section className="settings-section remote-lists" aria-label="What reaches this computer">
         <div className="remote-tabs">
-          <div className="g-tabs" role="tablist" aria-label="What reaches this computer">
+          <div ref={tabs} className="g-tabs" role="tablist" aria-label="What reaches this computer">
             {TABS.map((entry) => (
               <button
                 key={entry.id}

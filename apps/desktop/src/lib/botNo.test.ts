@@ -34,15 +34,25 @@ function computer() {
     readonly give: (status: RemoteStatus) => void;
     readonly fail: (why: unknown) => void;
   }[] = [];
+  const answers = (what: string) =>
+    new Promise<RemoteStatus>((give, fail) => {
+      asked.push({ what, give, fail });
+    });
   const api: NoApi = {
-    answerBotAsk: (ask, approve) =>
-      new Promise((give, fail) => {
-        asked.push({ what: `${approve ? "yes" : "no"} to ${ask}`, give, fail });
-      }),
+    answerBotAsk: (ask, approve) => answers(`${approve ? "yes" : "no"} to ${ask}`),
+    closeBotCard: () => answers("close"),
   };
-  /** The call number `at`, whose answer is given. */
-  const call = (at: number) => asked[at] as (typeof asked)[number];
-  return { api, call, calls: () => asked.map((one) => one.what) };
+  /** The call number `at`, once it was made, whose answer is given. */
+  const call = async (at: number) => {
+    await expect.poll(() => asked.length).toBeGreaterThan(at);
+    return asked[at] as (typeof asked)[number];
+  };
+  /** The computer does all of it: from the call number `at` on. */
+  const does = async (at: number) => {
+    (await call(at)).give(REFUSED);
+    (await call(at + 1)).give(has(null));
+  };
+  return { api, call, does, calls: () => asked.map((one) => one.what) };
 }
 
 const only = (noes: Noes): No => {
@@ -77,50 +87,79 @@ describe("a no to a question", () => {
     expect(only(noes)).toMatchObject({ stage: "ending", strange: true, why: null });
   });
 
-  it("is done only once the computer says so", async () => {
-    const { api, call } = computer();
+  it("is done only once the computer says so, and its address is ended", async () => {
+    const { api, call, calls } = computer();
     const noes = new Noes();
     const stages: string[] = [];
     noes.subscribe(() => stages.push(only(noes).stage));
     const heard: RemoteStatus[] = [];
     const done = noes.say(api, drawn(), true, (status) => heard.push(status));
     expect(only(noes).stage).toBe("ending");
-    call(0).give(REFUSED);
+    (await call(0)).give(REFUSED);
+    const close = await call(1);
+    // Refused, and its address still works: nothing is said to be over yet.
+    expect(stages).toEqual(["ending"]);
+    close.give(has(null));
     expect(await done).toBe(true);
     expect(stages).toEqual(["ending", "ended"]);
-    expect(heard).toEqual([REFUSED]);
+    expect(heard).toEqual([REFUSED, has(null)]);
+    expect(calls()).toEqual(["no to ask-1", "close"]);
   });
 
-  it("is not done where the answer itself still has the question, its address or a link", async () => {
+  it("is done by no other word than that it was refused, or that its time was over", async () => {
     const link = { bot: "bot-2" };
+    const newer = { state: "something newer" } as unknown as RemoteBotCardState;
     for (const [up, done] of [
-      [card({ state: "asked", ask: asks() }), false],
-      [card({ state: "approved", ...link }), false],
-      [card({ state: "linked", ...link }), false],
-      [card({ state: "waiting" }), false],
-      [card({ state: "opening" }), false],
       [card({ state: "refused" }), true],
       [card({ state: "expired" }), true],
-      [card({ state: "failed", reason: "No." }), true],
-      [null, true],
-      // What stands there by now is another card's: a new address, or somebody else's question.
-      [card({ state: "waiting" }, "x4f8-t2hv"), true],
-      [card({ state: "asked", ask: asks("ask-2") }, "x4f8-t2hv"), true],
+      // It has the question still, its address or a link.
+      [card({ state: "asked", ask: asks() }), false],
+      [card({ state: "waiting" }), false],
+      [card({ state: "opening" }), false],
+      [card({ state: "approved", ...link }), false],
+      [card({ state: "linked", ...link }), false],
+      // It says something else, or nothing of this question: that is no word of its being over.
+      [card({ state: "failed", reason: "No." }), false],
+      [card(newer), false],
+      [null, false],
+      [card({ state: "refused" }, "x4f8-t2hv"), false],
+      [card({ state: "asked", ask: asks("ask-2") }), false],
     ] as const) {
-      const { api, call } = computer();
+      const { api, call, calls } = computer();
       const noes = new Noes();
       const said = noes.say(api, drawn(), false, nobody);
-      call(0).give(has(up));
-      expect(await said, up?.state.state ?? "no card").toBe(done);
-      expect(only(noes).stage).toBe(done ? "ended" : "failed");
+      (await call(0)).give(has(up));
+      if (done) (await call(1)).give(has(null));
+      const what = up ? `${up.state.state} on ${up.code}` : "no card";
+      expect(await said, what).toBe(done);
+      expect(only(noes), what).toMatchObject({ stage: done ? "ended" : "failed", address: false });
+      expect(calls(), what).toHaveLength(done ? 2 : 1);
     }
   });
 
+  it("is not done while its address could not be ended, whatever the card says of the question", async () => {
+    const { api, call, does, calls } = computer();
+    const noes = new Noes();
+    const said = noes.say(api, drawn(), false, nobody);
+    (await call(0)).give(REFUSED);
+    (await call(1)).fail(new Error(AWAY));
+    expect(await said).toBe(false);
+    expect(only(noes)).toMatchObject({ stage: "failed", why: AWAY, address: true });
+    expect(noStage(only(noes), REFUSED.card)).toBe("failed");
+    expect(notSo(only(noes), REFUSED.card, "Grok Bot", NOW).title).toBe("This address still works");
+    // Once more it is all of it, from the no on.
+    noes.again(api, "ask-1", nobody);
+    await does(2);
+    await expect.poll(() => only(noes).stage).toBe("ended");
+    expect(only(noes).address).toBe(false);
+    expect(calls()).toEqual(["no to ask-1", "close", "no to ask-1", "close"]);
+  });
+
   it("says why it is not done, and is the same call when it is said again", async () => {
-    const { api, call, calls } = computer();
+    const { api, call, does, calls } = computer();
     const noes = new Noes();
     const first = noes.say(api, drawn(), true, nobody);
-    call(0).fail(new Error(AWAY));
+    (await call(0)).fail(new Error(AWAY));
     expect(await first).toBe(false);
     expect(only(noes)).toMatchObject({ stage: "failed", why: AWAY, again: false });
 
@@ -129,28 +168,28 @@ describe("a no to a question", () => {
     expect(only(noes)).toMatchObject({ stage: "failed", why: AWAY, again: true });
     noes.again(api, "ask-1", nobody);
     expect(calls()).toEqual(["no to ask-1", "no to ask-1"]);
-    call(1).fail("not even an error");
+    (await call(1)).fail("not even an error");
     await expect.poll(() => only(noes).again).toBe(false);
     expect(only(noes)).toMatchObject({ stage: "failed", why: "Something went wrong." });
 
     noes.again(api, "ask-1", nobody);
-    call(2).give(REFUSED);
+    await does(2);
     await expect.poll(() => only(noes).stage).toBe("ended");
     expect(only(noes)).toMatchObject({ why: null, again: false, strange: true });
     // What is done is done, and what was never said is not said again.
     noes.again(api, "ask-1", nobody);
     noes.again(api, "ask-2", nobody);
-    expect(calls()).toHaveLength(3);
+    expect(calls()).toHaveLength(4);
   });
 
   it("takes in that the number was another one while it is on its way", async () => {
-    const { api, call, calls } = computer();
+    const { api, does, calls } = computer();
     const noes = new Noes();
     const said = noes.say(api, drawn(), false, nobody);
     expect(await noes.say(api, drawn(), true, nobody)).toBe(false);
     expect(calls()).toHaveLength(1);
     expect(only(noes)).toMatchObject({ stage: "ending", strange: true });
-    call(0).give(REFUSED);
+    await does(0);
     await said;
     expect(only(noes)).toMatchObject({ stage: "ended", strange: true });
     expect(await noes.say(api, drawn(), false, nobody)).toBe(true);
@@ -158,12 +197,12 @@ describe("a no to a question", () => {
   });
 
   it("is kept for each question by itself, the last one first", async () => {
-    const { api, call, calls } = computer();
+    const { api, does, calls } = computer();
     const noes = new Noes();
     void noes.say(api, drawn("ask-1"), false, nobody);
     const second = noes.say(api, drawn("ask-2"), true, nobody);
     expect(calls()).toEqual(["no to ask-1", "no to ask-2"]);
-    call(1).give(has(card({ state: "refused" })));
+    await does(1);
     await second;
     expect(noes.all().map((no) => [no.ask.id, no.stage])).toEqual([
       ["ask-2", "ended"],
@@ -191,6 +230,7 @@ describe("what is so after a no", () => {
     strange: true,
     stage: "failed",
     why: AWAY,
+    address: false,
     again: false,
     ...more,
   });
@@ -204,6 +244,7 @@ describe("what is so after a no", () => {
     expect(noStage(no(), null)).toBe("failed");
     expect(noStage(no({ code: "" }), card({ state: "refused" }, ""))).toBe("failed");
     expect(noStage(no(), card({ state: "asked", ask: asks() }))).toBe("failed");
+    expect(noStage(no(), card({ state: "failed", reason: "No." }))).toBe("failed");
     // One that is on its way is not done before its own answer.
     expect(noStage(no({ stage: "ending" }), refused)).toBe("ending");
     expect(noStage(no({ stage: "ended" }), null)).toBe("ended");

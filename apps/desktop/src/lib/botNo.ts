@@ -1,16 +1,16 @@
 import { useSyncExternalStore } from "react";
 import type { RemoteBotAsk, RemoteBotCard, RemoteStatus } from "../bindings";
-import { type AskedOn, askOf, askState, atStart } from "./botCard";
+import { type AskedOn, askOf, askState, atStart, nothingCame } from "./botCard";
 import { USUAL_RIGHTS } from "./botRights";
 import type { RemoteApi } from "./remote";
 
 /*
  * A no to a program that asks to be linked (docs/remote-sessions.md, "Linking a bot").
  *
- * What a no does is the computer's to decide and to remember: it ends the question, its address and
- * a link that a yes made for it meanwhile, it can be said again as often as it takes, and the
- * computer says whether it is done. Here is only what this window asked it for and what it answered.
- * It is kept beside the card, so that one that was closed meanwhile is found as it was.
+ * What a no does is the computer's to decide and to remember: it ends the question and a link that a
+ * yes made for it meanwhile, it can be said again as often as it takes, and the computer says whether
+ * it is done. Here is only what this window asked it for and what it answered. It is kept beside the
+ * card, so that one that was closed meanwhile is found as it was.
  */
 
 /** A question as it stands on the screen, which is the one that is answered. */
@@ -35,12 +35,14 @@ export interface No extends Drawn {
   readonly stage: "ending" | "ended" | "failed";
   /** Why it is not done, as the computer says it. */
   readonly why: string | null;
+  /** The question is over, and only its address could not be ended. */
+  readonly address: boolean;
   /** What was not done is asked for once more. */
   readonly again: boolean;
 }
 
 /** What a no needs of the computer. */
-export type NoApi = Pick<RemoteApi, "answerBotAsk">;
+export type NoApi = Pick<RemoteApi, "answerBotAsk" | "closeBotCard">;
 
 /** Takes what the computer said. */
 type Hear = (status: RemoteStatus) => void;
@@ -69,8 +71,17 @@ export class Noes {
    */
   async say(api: NoApi, drawn: Drawn, strange: boolean, hear: Hear): Promise<boolean> {
     const said = this.#said.get(drawn.ask.id);
-    if (!said)
-      return this.#send(api, { ...drawn, strange, stage: "ending", why: null, again: false }, hear);
+    if (!said) {
+      const no = {
+        ...drawn,
+        strange,
+        stage: "ending",
+        why: null,
+        address: false,
+        again: false,
+      } as const;
+      return this.#send(api, no, hear);
+    }
     if (strange && !said.strange) this.#set({ ...said, strange });
     return said.stage === "ended";
   }
@@ -92,18 +103,24 @@ export class Noes {
     this.#set(no);
     const { id } = no.ask;
     let done = false;
+    let over = false;
     let why: string | null = null;
     try {
       const status = await api.answerBotAsk(id, false, USUAL_RIGHTS, null);
       hear(status);
-      // An answer that still has the question open, or a link for it, says itself that it is not done.
-      const left = askState(status.card, no)?.state;
-      done = left !== "open" && left !== "approved";
+      // It is done where the computer says so of this very question, and nowhere else.
+      over = nothingCame(askState(status.card, no));
+      if (over) {
+        // The address goes with its card.
+        hear(await api.closeBotCard());
+        done = true;
+      }
     } catch (failure) {
       why = failure instanceof Error && failure.message ? failure.message : "Something went wrong.";
     }
     const strange = this.#said.get(id)?.strange ?? no.strange;
-    this.#set({ ...no, strange, stage: done ? "ended" : "failed", why, again: false });
+    const stage = done ? "ended" : "failed";
+    this.#set({ ...no, strange, stage, why, address: over && !done, again: false });
     return done;
   }
 }
@@ -119,9 +136,8 @@ export const useNoes = (store: Noes = noes): readonly No[] =>
  * question was refused somewhere else, or its time is over.
  */
 export function noStage(no: No, card: RemoteBotCard | null | undefined): No["stage"] {
-  if (no.stage !== "failed") return no.stage;
-  const now = askState(card, no)?.state;
-  return now === "refused" || now === "expired" ? "ended" : "failed";
+  if (no.stage !== "failed" || no.address) return no.stage;
+  return nothingCame(askState(card, no)) ? "ended" : "failed";
 }
 
 /** What is so while a no is not done, wherever that is said. `name` is the bot's. */
@@ -137,7 +153,7 @@ export function notSo(
       words:
         "It was approved before Ghost could stop it, and the link could not be taken back. It works until that is done.",
     };
-  if (no.strange && no.code !== "" && no.until > now) {
+  if ((no.strange || no.address) && no.code !== "" && no.until > now) {
     const until = new Date(no.until).toLocaleTimeString(undefined, {
       hour: "numeric",
       minute: "2-digit",
