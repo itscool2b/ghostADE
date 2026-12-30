@@ -41,7 +41,7 @@ async fn opening(h: &mut Harness) -> Value {
     let open = frame(h).await;
     let models = frame(h).await;
     assert_eq!(models["method"], "model/list");
-    h.send(json!({"id":models["id"],"result":{"data":[{"id":"m","model":"model-a","displayName":"Model A",
+    h.send(json!({"id":models["id"],"result":{"data":[{"id":"m","model":"model-a","displayName":"Model A","description":"A model","hidden":false,"isDefault":true,
         "defaultReasoningEffort":"medium","supportedReasoningEfforts":[
             {"reasoningEffort":"low","description":"Fast"},{"reasoningEffort":"medium","description":"Balanced"}]}],
         "nextCursor":null}}));
@@ -210,7 +210,9 @@ pub(crate) async fn silence_is_a_no() {
         let mut answer = thread();
         *answer.pointer_mut(path).unwrap() = value.clone();
         h.send(json!({"id":open["id"],"result":answer}));
-        never_opened(h, &format!("{path} {value}")).await;
+        let why = format!("{path} {value}");
+        let told = never_opened(h, &why).await;
+        assert!(told.contains("did not keep to reading"), "{why}: {told}");
     }
     // What it says of its tools and servers: an error, nothing, too little, too much, no answer.
     let no = || json!({"error":{"code":-32600,"message":"unknown method"}});
@@ -573,7 +575,15 @@ async fn nothing_can_loosen_a_running_asker() {
 
 #[tokio::test(start_paused = true)]
 async fn a_copy_that_cannot_be_made_ends_the_start_and_asks_nobody() {
-    let mut h = Harness::start_with(asker(true)).await;
+    // An ordinary chat would offer Codex' own model in place of this one.
+    let mut settings = asker(true);
+    settings.desired.insert(
+        "model".into(),
+        ConfigValue::Choice {
+            value: "retired".into(),
+        },
+    );
+    let mut h = Harness::start_with(settings).await;
     ask(&h, "t1");
     let open = opening(&mut h).await;
     h.send(json!({"id":open["id"],"error":{"code":-32600,"message":"no rollout found"}}));
