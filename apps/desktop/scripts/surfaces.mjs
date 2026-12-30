@@ -29,11 +29,7 @@ const then =
 const tab = (name) => (page) => page.getByRole("tab", { name: new RegExp(`^${name}`) }).click();
 
 /** A row that opens, by the name it wears. */
-const open = (name) => (page) =>
-  page
-    .getByRole("button", { name: new RegExp(`^${name}`), expanded: false })
-    .first()
-    .click();
+const open = (name) => (page) => page.getByRole("button", { name, expanded: false }).first().click();
 
 /** An agent of "More agents", its sheet open, and Add pressed in it where `then` waits for that. */
 const offered = (name, ...steps) =>

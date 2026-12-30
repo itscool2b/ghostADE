@@ -192,7 +192,13 @@ mod process {
             .and_then(|spawn| spawn.get("set"))
             .cloned()
             .unwrap_or_default();
-        assert_eq!(set, serde_json::json!(["GHOST_PROBE_SET"]));
+        // A real agent also gets the caller identity, forwarded through WSL on Windows.
+        let expected = if cfg!(windows) {
+            serde_json::json!(["GHOST_CHAT", "WSLENV", "GHOST_PROBE_SET"])
+        } else {
+            serde_json::json!(["GHOST_CHAT", "GHOST_PROBE_SET"])
+        };
+        assert_eq!(set, expected);
         // Full auto at the start, then the walk: Auto-edit, Ask and Full auto again, each mode
         // sent once the one before it landed (a later change replaces one still on its way).
         let modes: Vec<&str> = logs::requests_of(&first, &["session/set_mode"])
