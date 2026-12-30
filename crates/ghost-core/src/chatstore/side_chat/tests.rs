@@ -424,7 +424,7 @@ fn a_helper_s_report_and_an_error_are_told_and_so_is_who_worked() {
     script
         .add(task(TaskStatus::Completed, Some("Three modules.")))
         .add(GhostEvent::Error {
-            kind: ghost_protocol::ErrorKind::Agent,
+            kind: ghost_protocol::ErrorKind::AgentError,
             message: "The connection broke".into(),
             detail: None,
             recoverable: true,

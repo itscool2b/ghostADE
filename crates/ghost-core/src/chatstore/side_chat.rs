@@ -715,7 +715,7 @@ fn answered(prompt: &UiPrompt, answer: Option<&UiAnswer>) -> String {
 }
 
 /// The session a copy of a chat could begin from.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Origin {
     pub session: AgentSessionRow,
     /// Everything said in the chat was said in it: a copy of it leaves nothing out.

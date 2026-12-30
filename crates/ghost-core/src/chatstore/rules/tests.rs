@@ -632,6 +632,7 @@ fn of_two_that_say_the_opposite_only_one_is_ever_chosen() {
         let change = RuleChange::Chosen { chosen };
         assert_eq!(
             desk.run(Command::Change {
+                words: NewWords::default(),
                 id: id.into(),
                 change
             }),
@@ -651,6 +652,7 @@ fn of_two_that_say_the_opposite_only_one_is_ever_chosen() {
     choose(ids[0], true);
     let refuse = |id: &str, refused| {
         desk.run(Command::Change {
+            words: NewWords::default(),
             id: id.into(),
             change: RuleChange::Refused { refused },
         })
@@ -682,6 +684,7 @@ fn a_later_look_ties_a_rule_to_its_opposite_that_waits() {
     ]);
     let open = desk.shelf().open;
     let refuse = Command::Change {
+        words: NewWords::default(),
         id: open[1].id.clone(),
         change: RuleChange::Refused { refused: true },
     };
@@ -697,6 +700,7 @@ fn a_later_look_ties_a_rule_to_its_opposite_that_waits() {
     assert_eq!(shelf.open[0].opposes, [ids[1]]);
     assert_eq!(shelf.open[1].opposes, [ids[0]]);
     desk.run(Command::Change {
+        words: NewWords::default(),
         id: ids[0].into(),
         change: RuleChange::Chosen { chosen: true },
     });
@@ -713,6 +717,7 @@ fn no_is_remembered_in_the_words_it_was_proposed_in_and_can_be_taken_back() {
     let id = desk.shelf().open[0].id.clone();
     let change = |change| {
         desk.run(Command::Change {
+            words: NewWords::default(),
             id: id.clone(),
             change,
         })
@@ -759,6 +764,7 @@ fn a_rule_goes_where_the_person_says_and_only_to_a_folder_that_is_here() {
     let id = desk.shelf().open[0].id.clone();
     let place = |folder_id: Option<&str>| {
         desk.run(Command::Change {
+            words: NewWords::default(),
             id: id.clone(),
             change: RuleChange::Place {
                 folder_id: folder_id.map(str::to_owned),
@@ -843,6 +849,7 @@ fn a_look_adds_to_a_proposal_that_waits_and_not_to_one_that_was_answered() {
     ]);
     let open = desk.shelf().open;
     desk.run(Command::Change {
+        words: NewWords::default(),
         id: open[1].id.clone(),
         change: RuleChange::Refused { refused: true },
     });
@@ -899,6 +906,7 @@ fn forgetting_leaves_nothing_but_who_reads() {
     desk.look(vec![one, found("Two.", &source), found("Three.", &source)]);
     let third = desk.shelf().open[2].id.clone();
     desk.run(Command::Change {
+        words: NewWords::default(),
         id: third,
         change: RuleChange::Refused { refused: true },
     });
