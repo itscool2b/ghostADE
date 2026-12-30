@@ -32,6 +32,7 @@ image = { version = "0.25.10", default-features = false, features = ["png", "jpe
 ghost-agents.workspace = true
 ghost-config.workspace = true
 ghost-core.workspace = true
+ghost-host.workspace = true
 ghost-devices.workspace = true
 ghost-door.workspace = true
 ghost-drivers.workspace = true

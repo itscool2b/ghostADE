@@ -6,12 +6,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ghost_core::{paths::DataRoot, session::SessionManager};
 use ghost_protocol::{
-    Autonomy, GhostEvent, SessionStatus,
+    Autonomy, GhostEvent, PromptSender, SessionStatus,
     session::{ChatSummary, HistoryItem},
     workspace::{ProjectChatCreate, ProjectCreate, ProjectInput, ProjectSummary},
 };
 use ghost_remote::{
-    Backend, Service,
+    Backend, BoxFuture, Service,
     bot::{
         Answer, Rights,
         preview::{Act as Asking, Preview},

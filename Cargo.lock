@@ -2222,6 +2222,7 @@ dependencies = [
  "ghost-door",
  "ghost-drivers",
  "ghost-game",
+ "ghost-host",
  "ghost-process",
  "ghost-protocol",
  "ghost-remote",
@@ -2366,6 +2367,15 @@ dependencies = [
  "tracing",
  "uuid",
  "windows",
+]
+
+[[package]]
+name = "ghost-host"
+version = "0.1.0"
+dependencies = [
+ "ghost-core",
+ "ghost-protocol",
+ "ghost-remote",
 ]
 
 [[package]]

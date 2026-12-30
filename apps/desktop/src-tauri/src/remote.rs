@@ -9,12 +9,12 @@
 
 use std::sync::Arc;
 
-use ghost_core::session::{FrameSink, SinkGone, StatusSink};
+use ghost_host::{FrameAdapter, StatusAdapter};
 use ghost_protocol::{
-    EventBatch, UiAnswer,
+    UiAnswer,
     remote::{RemoteBotLink, RemotePairing, RemoteStatus},
     search::ChatSearchHit,
-    session::{Availability, ChatAttach, ChatStatusUpdate, HistoryPage, PromptAck},
+    session::{Availability, ChatAttach, HistoryPage, PromptAck},
     workspace::{ProjectChatCreate, WorkspaceChat, WorkspaceFilter},
 };
 use ghost_remote::{
@@ -816,44 +816,6 @@ pub(crate) fn failed(error: AppError) -> BackendError {
         _ => "failed",
     };
     BackendError::new(code, error.message)
-}
-
-struct FrameAdapter {
-    owner: String,
-    frames: Frames,
-}
-
-impl FrameSink for FrameAdapter {
-    fn send(&self, frame: &EventBatch) -> Result<(), SinkGone> {
-        if (self.frames)(frame) {
-            Ok(())
-        } else {
-            Err(SinkGone)
-        }
-    }
-
-    fn owner(&self) -> &str {
-        &self.owner
-    }
-}
-
-struct StatusAdapter {
-    owner: String,
-    statuses: Statuses,
-}
-
-impl StatusSink for StatusAdapter {
-    fn send(&self, update: &ChatStatusUpdate) -> Result<(), SinkGone> {
-        if (self.statuses)(update) {
-            Ok(())
-        } else {
-            Err(SinkGone)
-        }
-    }
-
-    fn owner(&self) -> &str {
-        &self.owner
-    }
 }
 
 impl AppBackend {
