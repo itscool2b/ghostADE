@@ -1,7 +1,15 @@
-import { ArrowUp, KeyRound, Paperclip, PenTool, Plus, Square } from "lucide-react";
+import {
+  ArrowUp,
+  Bookmark,
+  BookOpen,
+  KeyRound,
+  Paperclip,
+  PenTool,
+  Plus,
+  Square,
+} from "lucide-react";
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { FileMention, SessionStatus, SlashCommand } from "../../bindings";
-import { matchingCommands, slashQuery } from "../../lib/chat/present";
 import { composerPlaceholder } from "../../lib/chat/queueWait";
 import type { ComposerContext, ComposerTransport } from "../../lib/composer";
 import { composing } from "../../lib/composing";
@@ -9,6 +17,7 @@ import { errorMessage } from "../../lib/errors";
 import { fitTextarea } from "../../lib/fitTextarea";
 import { useLasting } from "../../lib/hooks";
 import type { ProjectEnvApi } from "../../lib/projectEnv";
+import type { PromptScope } from "../../lib/savedPrompts";
 import { type SecretShape, secretShape } from "../../lib/secretShapes";
 import { steady } from "../../lib/steady";
 import { holdsWords } from "../../lib/typed";
@@ -16,6 +25,7 @@ import { type Pasted, takeTyping } from "../../lib/typing";
 import { Kept } from "../Kept";
 import { MakeRoom } from "../MakeRoom";
 import { VariableDialog, type VariableDraft } from "../project/VariableForm";
+import { type PromptActions, usePromptBox } from "../prompts/usePromptBox";
 import type { CanvasBridge } from "./CanvasPane";
 import { ContextChips, MentionMenu, useComposerContext } from "./ComposerContext";
 import {
@@ -27,7 +37,6 @@ import {
 } from "./Dictation";
 import { movePickerFocus } from "./PickerChoices";
 import { closePopover, Popover } from "./Popover";
-import { SlashMenu } from "./SlashMenu";
 import { TypingAgain } from "./TypingAgain";
 
 /** What stands in the row under the message, for the way it takes when something joins it. */
@@ -50,6 +59,7 @@ export const Composer = steady(function Composer({
   onStop,
   onForceStop,
   controls,
+  promptScope,
   agentName = "the agent",
   chatId,
   contextApi,
@@ -59,6 +69,7 @@ export const Composer = steady(function Composer({
   canvas,
   variables,
 }: {
+  readonly promptScope?: PromptScope;
   readonly status: SessionStatus;
   readonly commands: readonly SlashCommand[];
   readonly error: string | null;
@@ -254,11 +265,16 @@ ${value}`
     if (ghost) revealDictation(ghost, field);
   }, [text, hint, dictation?.layout, fitMax]);
   const fieldId = useId();
-  const menuId = useId();
+  const prompts = usePromptBox({
+    input,
+    scope: promptScope,
+    text,
+    setText,
+    commands,
+    disabled: away || sending || dictating,
+    closeAgentMenu: () => setMenuClosed(true),
+  });
   const mentionId = useId();
-  const query = slashQuery(text);
-  const matches = query === null || menuClosed ? [] : matchingCommands(commands, query);
-  const menuOpen = matches.length > 0;
   const mentionOpen = mentionItems.length > 0;
   const empty =
     text.trim() === "" &&
@@ -276,10 +292,12 @@ ${value}`
   const send = async (steer = liveFirst, redirect = false): Promise<void> => {
     if (sending || dictating || context.busy || blocked || empty) return;
     if (steer && (!onSteer || status !== "running")) return;
+    const outgoing = prompts.prepare();
+    if (outgoing === null) return;
     setSending(true);
     try {
       const sent = {
-        text,
+        text: outgoing,
         attachments: context.attachments.map((item) => item.id),
         mentions: [...context.mentions],
         ...(context.annotations.length ? { annotations: [...context.annotations] } : {}),
@@ -287,8 +305,8 @@ ${value}`
       const submit = redirect && onRedirect ? onRedirect : steer && onSteer ? onSteer : onSend;
       const accepted =
         context.attachments.length || context.mentions.length || context.annotations.length
-          ? await submit(text, sent)
-          : await submit(text);
+          ? await submit(outgoing, sent)
+          : await submit(outgoing);
       if (accepted) {
         context.consume(sent, steer);
       }
@@ -297,10 +315,6 @@ ${value}`
     }
   };
 
-  const choose = (command: SlashCommand): void => {
-    setText(`/${command.name} `);
-    setActive(0);
-  };
   const chooseMention = (item: FileMention): void => {
     context.addMention(item.path);
     setText((value) => value.replace(/@[^\s]*$/, ""));
@@ -358,14 +372,7 @@ ${value}`
           onChoose={chooseMention}
         />
       ) : null}
-      {menuOpen ? (
-        <SlashMenu
-          id={menuId}
-          commands={matches}
-          active={Math.min(active, matches.length - 1)}
-          onChoose={choose}
-        />
-      ) : null}
+      {prompts.view}
       <label htmlFor={fieldId} className="sr-only">
         Message
       </label>
@@ -381,7 +388,7 @@ ${value}`
           onBlur={() => void context.flush()}
           placeholder={hint}
           title="Enter sends, Shift+Enter adds a line, / lists commands, @ mentions a file"
-          aria-controls={mentionOpen ? mentionId : menuOpen ? menuId : undefined}
+          aria-controls={mentionOpen ? mentionId : prompts.menu}
           onPaste={(event) => {
             offerVariable(event.clipboardData?.getData("text/plain") ?? "");
             context.onPaste(event);
@@ -423,34 +430,14 @@ ${value}`
                 return;
               }
             }
-            if (menuOpen) {
-              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                event.preventDefault();
-                const step = event.key === "ArrowDown" ? 1 : -1;
-                setActive((current) => (current + step + matches.length) % matches.length);
-                return;
-              }
-              if (event.key === "Enter" || event.key === "Tab") {
-                const command = matches[Math.min(active, matches.length - 1)];
-                if (command) {
-                  event.preventDefault();
-                  choose(command);
-                  return;
-                }
-              }
-              if (event.key === "Escape") {
-                // Closes the menu; the Esc that stops a turn is the next one.
-                event.preventDefault();
-                setMenuClosed(true);
-                return;
-              }
-            }
+            if (prompts.keys(event)) return;
             if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault();
               void send();
             }
           }}
         />
+        {prompts.overlay}
         {dictation?.ghost ? (
           <DictationGhost
             key={dictation.ghost.key}
@@ -462,8 +449,9 @@ ${value}`
       </div>
       <MakeRoom list={row} parts={ROW_PARTS} order={room} still={dictation?.open} />
       <Kept className="chat-composer-controls" list={row} away={dictation?.open ?? false}>
-        {contextApi || canvas || variables ? (
+        {contextApi || canvas || variables || prompts.actions ? (
           <AddMenu
+            prompts={prompts.actions}
             onAttach={contextApi ? () => void context.pick() : null}
             attachDisabled={context.busy || sending}
             canvas={canvas ?? null}
@@ -548,12 +536,14 @@ ${value}`
  * pasting an image and typing @ for a project file still work without it, and the menu says so.
  */
 export function AddMenu({
+  prompts,
   onAttach,
   attachDisabled,
   canvas = null,
   variables = null,
   tour = "attachments",
 }: {
+  readonly prompts?: PromptActions;
   readonly onAttach: (() => void) | null;
   readonly attachDisabled: boolean;
   /** None in New chat: a drawing belongs to its chat. */
@@ -599,6 +589,34 @@ export function AddMenu({
               <small id={attachHint}>
                 Paste or drop up to eight. PDFs and DOCX send text only. Type @ for a project file.
               </small>
+            </span>
+          </button>
+        ) : null}
+        {prompts ? (
+          <button
+            type="button"
+            onClick={(event) => {
+              closePopover(event.currentTarget);
+              prompts.open();
+            }}
+          >
+            <BookOpen size={16} aria-hidden="true" />
+            <span className="picker-choice-copy">
+              <strong>Saved prompts</strong>
+            </span>
+          </button>
+        ) : null}
+        {prompts?.save ? (
+          <button
+            type="button"
+            onClick={(event) => {
+              closePopover(event.currentTarget);
+              prompts.save?.();
+            }}
+          >
+            <Bookmark size={16} aria-hidden="true" />
+            <span className="picker-choice-copy">
+              <strong>Save as a prompt</strong>
             </span>
           </button>
         ) : null}

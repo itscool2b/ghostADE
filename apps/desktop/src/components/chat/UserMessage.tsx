@@ -1,5 +1,6 @@
 import {
   ArrowRightLeft,
+  Bookmark,
   BookOpen,
   ChevronRight,
   History,
@@ -16,6 +17,7 @@ import { type ProjectEvent, sentPrompt } from "../../lib/chat/projectEvent";
 import { steeringState, type UserItem } from "../../lib/chat/transcript";
 import { laidOut } from "../../lib/laidOut";
 import { Answer } from "../Markdown";
+import { saveSentPrompt } from "../prompts/usePromptBox";
 import { useWhole } from "../whole";
 import { MessageImages, useMessageMedia } from "./ChatImages";
 import { CopyAction } from "./CopyAction";
@@ -143,6 +145,17 @@ export function UserMessage({
                 onClick={onEdit}
               >
                 <Pencil size={16} />
+              </button>
+            ) : null}
+            {onEdit && prose && !item.steering ? (
+              <button
+                type="button"
+                className="chat-action"
+                aria-label="Save as a prompt"
+                title="Save as a prompt"
+                onClick={() => saveSentPrompt(prose)}
+              >
+                <Bookmark size={16} />
               </button>
             ) : null}
             {onRewind && !item.steering ? (

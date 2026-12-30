@@ -132,6 +132,15 @@ export const TOUR_STOPS: readonly TourStop[] = [
     body: "Choose a model or dictate a message here. While the agent works, send guidance now or queue it for the next turn.",
   },
   {
+    id: "saved-prompts",
+    target: "composer",
+    topic: "agents",
+    place: "chat",
+    side: "above",
+    title: "Use a saved prompt",
+    body: "Choose a prompt from the plus menu or type / to find it by name. Press Tab to fill each blank. Save your own message from the same menu.",
+  },
+  {
     id: "speed",
     target: "composer",
     topic: "agents",
