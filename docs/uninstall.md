@@ -83,7 +83,22 @@ that), which is where such a copy keeps its data, and what opened o7 at sign-in
 Removing the package (`sudo apt remove ghost`, `sudo dnf remove ghost`, or deleting the
 AppImage) removes the app and leaves all of this, so delete the data from Settings first.
 
-Ghost for a server has its own user service and profile. Follow the [server removal steps](server.md#run-as-a-user-service) to sign out and remove the unit. The desktop uninstaller leaves that profile in place.
+### Linux server
+
+The server has a separate profile. Removing the desktop app leaves it alone. Before
+removing the server, [sign out and remove the user service](server.md#run-as-a-user-service).
+That clears the account session and removes `~/.config/systemd/user/ghost.service`.
+For a foreground process, sign out while Ghost is running and then press Ctrl+C.
+
+If you used the installer, remove the link `~/.local/bin/ghost` only if it still points to
+`~/.local/lib/ghost-serve/ghost`. Remove that executable and the empty `ghost-serve` directory
+under `~/.local/lib`. You can also remove the installer script you saved.
+
+To erase the server profile as well, first save any files you want from chats without
+a project and any uncommitted work in its worktrees. Then delete
+`~/.local/share/ghost-serve`. This removes the server's chats, local bot link files,
+settings and pairing records. Projects outside that folder and your agents' own
+installations and credentials stay in place.
 
 ## What stays, and why
 

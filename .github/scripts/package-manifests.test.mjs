@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -626,7 +626,7 @@ function published(t, { generator = read(GENERATOR), sumsText = madeUpSums() } =
     /** Runs the step as GitHub does: `shell: bash`. */
     run(more = {}) {
       const script = join(folder, "step.sh").replaceAll("\\", "/");
-      return spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", script], {
+      return spawnSync(bash, ["--noprofile", "--norc", "-eo", "pipefail", script], {
         cwd: join(folder, "work"),
         env: { ...env, ...more },
         encoding: "utf8",
@@ -642,8 +642,22 @@ function published(t, { generator = read(GENERATOR), sumsText = madeUpSums() } =
   };
 }
 
-const bash = spawnSync("bash", ["-c", "command -v timeout"]).status === 0;
-const inBash = { skip: bash || process.env.CI ? false : "there is no bash here" };
+// A PowerShell session can resolve bash.exe to the WSL launcher. That shell cannot
+// open the Windows path to step.sh or use Git for Windows' test repository.
+function workflowShell() {
+  if (process.platform === "win32") {
+    const git = spawnSync("git", ["--exec-path"], { encoding: "utf8" });
+    if (git.status === 0) {
+      const shell = join(git.stdout.trim(), "..", "..", "..", "bin", "bash.exe");
+      if (existsSync(shell)) return shell;
+    }
+  }
+  return "bash";
+}
+
+const bash = workflowShell();
+const available = spawnSync(bash, ["-c", "command -v timeout"]).status === 0;
+const inBash = { skip: available || process.env.CI ? false : "there is no bash here" };
 
 test("Publish puts them into the commit that points the page at the release", inBash, (t) => {
   const repository = published(t);
@@ -678,8 +692,10 @@ test("Publish puts them into the commit that points the page at the release", in
 test("a release that is out never fails for the package managers' files", inBash, (t) => {
   const hangs = mkdtempSync(join(tmpdir(), "ghost-timeout-"));
   t.after(() => rmSync(hangs, { recursive: true, force: true }));
-  // `timeout` itself, as it ends a generator that hangs.
-  writeFileSync(join(hangs, "timeout"), "#!/bin/sh\nexit 124\n", { mode: 0o755 });
+  // Simulate the timeout exit code inside bash. Git Bash can prepend its own
+  // timeout to PATH on startup, before a simulated executable on Windows.
+  const timeout = join(hangs, "timeout.bash").replaceAll("\\", "/");
+  writeFileSync(timeout, "timeout() { return 124; }\n");
   const cases = {
     "a generator that is broken": [{ generator: "this is not JavaScript" }],
     "a generator that is not there": [{ generator: null }],
@@ -693,7 +709,7 @@ throw new Error("the disk is full");`,
     "hashes that are not the release's": [
       { sumsText: madeUpSums().replace(HASH.mac, () => HASH.other) },
     ],
-    "a generator that hangs": [{}, { PATH: `${hangs}${delimiter}${process.env.PATH}` }],
+    "a generator that hangs": [{}, { BASH_ENV: timeout }],
   };
   for (const [name, [given, env]] of Object.entries(cases)) {
     const repository = published(t, given);
