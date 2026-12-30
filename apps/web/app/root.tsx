@@ -50,7 +50,9 @@ export function Layout({ children }: { children: ReactNode }) {
         <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png" />
         <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png" />
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-        {!tool && <link rel="manifest" href="/manifest.json" />}
+        {/* What the site is as an app. Remote is one of its own, which opens in the paired computer's
+            look (useLook in pages/remote.tsx). */}
+        <link rel="manifest" href={tool ? "/remote.webmanifest" : "/manifest.json"} />
         {/* The page's one face, asked for before the stylesheet names it. */}
         {!tool && (
           <link rel="preload" as="font" type="font/woff2" href={face} crossOrigin="anonymous" />

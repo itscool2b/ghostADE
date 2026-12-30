@@ -103,6 +103,8 @@ fn mime(path: &str) -> Option<&'static str> {
         "js" => "text/javascript; charset=utf-8",
         "css" => "text/css; charset=utf-8",
         "json" => "application/json",
+        // What the remote page is as an app (`/remote.webmanifest`).
+        "webmanifest" => "application/manifest+json",
         "txt" => "text/plain; charset=utf-8",
         // The skill assistants read (`/skill.md`).
         "md" => "text/markdown; charset=utf-8",
@@ -292,6 +294,11 @@ mod tests {
                 .unwrap()
                 .contains("path:\"/sitemap.xml\", route:None, mime:\"application/xml\"")
         );
+        // What a browser reads before it puts the remote page on a home screen.
+        fs::write(dir.path().join("remote.webmanifest"), "{}").unwrap();
+        assert!(generate(dir.path()).unwrap().contains(
+            "path:\"/remote.webmanifest\", route:None, mime:\"application/manifest+json\""
+        ));
         fs::write(dir.path().join("secret.key"), "not public").unwrap();
         assert!(generate(dir.path()).is_err());
     }

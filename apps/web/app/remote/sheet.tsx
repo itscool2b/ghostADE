@@ -1,9 +1,10 @@
 import { type ReactNode, useCallback, useEffect, useId, useRef } from "react";
+import { useLayer } from "./back";
 
 /**
- * A sheet that rises from the bottom: a modal dialog, closed by Escape or a tap outside. What closes
- * it from inside (Cancel, Done) calls the `leave` it is given, so the sheet goes back down before it
- * is gone; `onClose` alone takes it away at once.
+ * A sheet that rises from the bottom: a modal dialog, closed by Escape, Back or a tap outside. What
+ * closes it from inside (Cancel, Done) calls the `leave` it is given, so the sheet goes back down
+ * before it is gone; `onClose` alone takes it away at once.
  */
 export function Sheet({
   busy = false,
@@ -18,9 +19,11 @@ export function Sheet({
   const id = useId();
   const closing = useRef({ busy, onClose });
   closing.current = { busy, onClose };
+  /** Whether it goes. A busy one stays. */
   const leave = useCallback(() => {
     const node = dialog.current;
-    if (!node || closing.current.busy || node.dataset.closing !== undefined) return;
+    if (!node || closing.current.busy) return false;
+    if (node.dataset.closing !== undefined) return true;
     node.dataset.closing = "";
     // The way down is the stylesheet's (remote.css); without motion there is none to wait for.
     const moving = node.getAnimations?.().map((motion) => motion.finished) ?? [];
@@ -29,7 +32,9 @@ export function Sheet({
       dialog.current?.close();
       closing.current.onClose();
     });
+    return true;
   }, []);
+  useLayer(true, leave);
   useEffect(() => {
     const node = dialog.current;
     node?.showModal();
