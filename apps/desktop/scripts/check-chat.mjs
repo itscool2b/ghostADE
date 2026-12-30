@@ -3507,6 +3507,9 @@ async function sidebarRail(page, engine, theme) {
   assert.ok(await busy.locator(".chat-row-mark").isVisible());
   assert.equal(await titleLeft(), left);
 
+  const timed = await row("Move every setting to one page").getAttribute("aria-description");
+  const resumes = timed.match(/Codex · (Goes on (?:tomorrow )?at .+)/)?.[1];
+  assert.ok(resumes, timed);
   await page.getByRole("button", { name: "Collapse sidebar", exact: true }).click();
   const rail = page.getByRole("list", { name: "Chats at work" });
   await rail.waitFor();
@@ -3517,6 +3520,7 @@ async function sidebarRail(page, engine, theme) {
       "Fix the flaky sign-in test, Codex, waiting for your answer",
       "Upgrade the build to Vite 7, Claude Code, working",
       "Ship the release notes, Claude Code, working",
+      `Move every setting to one page, Codex, ${resumes.toLowerCase()}`,
       "Try the new agent, Pi, couldn't start",
       "Profile the relay's memory, Hermes, folder missing",
       "Make the sidebar easier to scan, Claude Code, ready",
@@ -3580,14 +3584,14 @@ async function sidebarRail(page, engine, theme) {
     .locator(".chat-sidebar")
     .screenshot({ path: resolve(out, `${engine}-${theme}-rail.png`) });
   // A press opens the chat; the one before leaves the rail, as it asks for nothing.
-  await marks.nth(3).click();
+  await rail.getByRole("button", { name: /^Try the new agent/ }).click();
   await page.waitForFunction(() =>
     document
       .querySelector("[data-testid=rail-chat][aria-current=true]")
       ?.getAttribute("aria-label")
       ?.startsWith("Try the new agent"),
   );
-  assert.equal(await marks.count(), 5, "the chat left open stays in the rail");
+  assert.equal(await marks.count(), 6, "the chat left open stays in the rail");
   // A short window shows as many rows as fit whole, and none over the foot. On a Mac, which
   // Playwright's WebKit says it is, the column has the sidebar's button in it as well.
   await page.setViewportSize({ width: 960, height: 400 });

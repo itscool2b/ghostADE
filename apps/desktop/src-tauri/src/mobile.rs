@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use base64::Engine;
-use ghost_devices::manager::{Config, DEFAULT_RUNNING, DeviceKind, Manager, MobileStatus};
+use ghost_devices::manager::{Config, DEFAULT_RUNNING, Manager, MobileStatus};
 use ghost_devices::scrcpy::{Touch, key};
 use serde::{Deserialize, Serialize};
 use tauri::ipc::{Channel, InvokeResponseBody, IpcResponse};
@@ -130,23 +130,31 @@ pub(crate) async fn picture(app: &AppHandle, chat_id: &str) -> Result<Vec<u8>, S
         .try_state::<Manager>()
         .map(|state| state.inner().clone())
         .ok_or_else(|| "Mobile is not available in this run.".to_owned())?;
-    let status = manager.status();
-    let Some(device) = status.chats.iter().find(|device| device.chat_id == chat_id) else {
-        return Err("This chat has no device.".into());
-    };
-    if device.kind == DeviceKind::Phone {
-        return Err(
-            "This chat's device is a phone or another program's emulator. Ghost sends pictures of its own emulators and simulators only."
-                .into(),
-        );
-    }
-    if !device.live {
-        return Err("This chat's device is not running.".into());
-    }
     manager
-        .screenshot(chat_id)
+        .bot_picture(chat_id)
         .await
         .map_err(|error| error.to_string())
+}
+
+pub(crate) async fn bot_action(
+    app: &AppHandle,
+    chat_id: &str,
+    action: ghost_remote::bot::resources::Device,
+    side: u32,
+) -> Result<(), String> {
+    use ghost_remote::bot::resources::Device;
+    let manager = app
+        .try_state::<Manager>()
+        .map(|state| state.inner().clone())
+        .ok_or_else(|| "Mobile is not available in this run.".to_owned())?;
+    match action {
+        Device::Type(text) => manager.bot_type(chat_id, &text).await,
+        Device::Tap(x, y) => manager.bot_tap(chat_id, x, y, side).await,
+    }
+    .map_err(|error| match error {
+        ghost_devices::Error::Refused(reason) => reason,
+        _ => "The emulator could not take this input.".to_owned(),
+    })
 }
 
 /// Agents' calls from ghost-core's mobile grants, run on the chat's device.

@@ -179,7 +179,12 @@ impl Talk {
             return Err(Unreached::TooLarge);
         }
         bytes.push(b'\n');
-        let _ = self.stream.set_read_timeout(Some(within));
+        // Windows can keep the greeting deadline on the duplicated socket.
+        // Set and clear the deadline on the handle that reads the answer.
+        self.reader
+            .get_ref()
+            .set_read_timeout(Some(within))
+            .map_err(|_| Unreached::Silent)?;
         self.stream
             .write_all(&bytes)
             .map_err(|_| Unreached::Silent)?;
@@ -189,7 +194,7 @@ impl Talk {
             .read_line(&mut line)
             .map_err(|_| Unreached::Silent)?;
         let answer = serde_json::from_str(&line).map_err(|_| Unreached::Silent)?;
-        let _ = self.stream.set_read_timeout(None);
+        let _ = self.reader.get_ref().set_read_timeout(None);
         let _ = self.stream.set_write_timeout(None);
         Ok((
             answer,

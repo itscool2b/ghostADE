@@ -111,6 +111,17 @@ pub(crate) trait Gate: Send + Sync + 'static {
     /// How the link stands now. It fails when the link may do nothing at all: it was removed or
     /// paused, or another workspace opened.
     fn stands(&self) -> Result<Stands, BackendError>;
+    fn project_hooks(
+        &self,
+        _project: &str,
+        pause: Option<&str>,
+    ) -> Result<Vec<String>, BackendError> {
+        if pause.is_some() {
+            Err(refused(NEVER))
+        } else {
+            Ok(Vec::new())
+        }
+    }
     /// Counts one start against the link's day; it fails when the day has none left, and says
     /// when it opens again.
     fn start(&self) -> Result<(), BackendError>;
@@ -466,6 +477,9 @@ impl Fence {
     /// chat this call made, which is held to what the link may approve whatever its level.
     fn may_act(stands: &Stands, action: &Action, made: bool) -> Result<(), BackendError> {
         match action {
+            Action::WriteMemory { markdown, .. } if markdown.trim().is_empty() => {
+                Err(refused("Only the person can clear project memory."))
+            }
             Action::Options { .. } if made => stands.may(Needs::Chats),
             Action::SetAccess { access, .. } => {
                 stands.may(if made { Needs::Chats } else { Needs::Full })?;
@@ -870,6 +884,59 @@ impl Backend for Fence {
         Box::pin(self.deliver(chat, text, Vec::new(), files))
     }
 
+    fn bot_project<'a>(
+        &'a self,
+        project: &'a str,
+        operation: super::project::Operation,
+        _permit: Option<&'a super::project::Permit>,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        use super::project::{Operation, Permit};
+        Box::pin(async move {
+            let writes = operation.writes();
+            let permit = Permit::new(Arc::clone(&self.gate), project, self.sender.clone(), writes);
+            permit.check(project)?;
+            let start = operation
+                .starts()
+                .then(|| Start::count(&*self.gate))
+                .transpose()?;
+            permit.check(project)?;
+            let out = match operation {
+                Operation::PauseHook(id) => {
+                    self.gate.project_hooks(project, Some(&id))?;
+                    "Paused the webhook.".to_owned()
+                }
+                Operation::List => {
+                    let mut rows = self.gate.project_hooks(project, None)?;
+                    let schedules = self
+                        .inner
+                        .bot_project(project, operation, Some(&permit))
+                        .await?;
+                    if !schedules.is_empty() {
+                        rows.insert(0, schedules);
+                    }
+                    if rows.is_empty() {
+                        "No schedules or webhooks here.".to_owned()
+                    } else {
+                        rows.join("\n")
+                    }
+                }
+                _ => {
+                    self.inner
+                        .bot_project(project, operation, Some(&permit))
+                        .await?
+                }
+            };
+            if let Some(start) = start {
+                start.spent();
+            }
+            if writes {
+                self.did();
+            }
+            permit.check(project)?;
+            Ok(out)
+        })
+    }
+
     fn saved_prompt<'a>(
         &'a self,
         project: Option<&'a str>,
@@ -949,7 +1016,9 @@ impl Backend for Fence {
                     }
                     stands
                 }
-                Resource::Run(_) => self.enter_to(target, Needs::Full).await?,
+                Resource::Run(_) | Resource::Page(_) | Resource::Device(_) => {
+                    self.enter_to(target, Needs::Full).await?
+                }
             };
             // Never let a chat expand its workspace or start a saved command through this route.
             if acts && stands.within.is_some() {

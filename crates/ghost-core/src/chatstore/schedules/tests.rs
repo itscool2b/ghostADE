@@ -68,6 +68,7 @@ impl Place {
 
     fn save(&self, id: Option<&str>, draft: Draft, now: Millis) -> Reply {
         self.go(Command::Save {
+            paused_in: None,
             id: id.map(str::to_owned),
             draft: Box::new(draft),
             now,
@@ -88,6 +89,7 @@ impl Place {
 
     fn enable(&self, id: &str, enabled: bool, now: Millis) -> Reply {
         self.go(Command::Enable {
+            project: None,
             id: id.into(),
             enabled,
             now,
@@ -919,4 +921,43 @@ fn every_question_has_an_index() {
     ] {
         assert!(plan(key).starts_with("SEARCH"), "{key}: {}", plan(key));
     }
+}
+
+#[test]
+fn a_bot_can_prepare_only_a_paused_ask_schedule_in_the_chosen_project() {
+    let place = place();
+    let create = |project: &str, access| {
+        place.go(Command::Save {
+            paused_in: Some(project.into()),
+            id: None,
+            draft: Box::new(Draft {
+                access,
+                ..place.draft()
+            }),
+            now: START,
+        })
+    };
+    assert_eq!(refusal(create("another", Autonomy::Ask)), NOT_HERE);
+    assert_eq!(
+        refusal(create(&place.project, Autonomy::FullAuto)),
+        NOT_HERE
+    );
+    let Reply::Saved(id) = create(&place.project, Autonomy::Ask) else {
+        panic!("a schedule")
+    };
+    assert!(!place.read(&id, START).enabled);
+    let switch = |project: &str, enabled| {
+        place.go(Command::Enable {
+            project: Some(project.into()),
+            id: id.clone(),
+            enabled,
+            now: START + MINUTE,
+        })
+    };
+    assert_eq!(refusal(switch(&place.project, true)), NOT_HERE);
+    assert!(matches!(place.enable(&id, true, START), Reply::Done));
+    assert_eq!(refusal(switch("another", false)), NOT_HERE);
+    assert!(place.read(&id, START).enabled);
+    assert!(matches!(switch(&place.project, false), Reply::Done));
+    assert!(!place.read(&id, START).enabled);
 }

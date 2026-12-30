@@ -275,11 +275,35 @@ impl SessionManager {
         input: ScheduleInput,
         most: Autonomy,
     ) -> Result<String, SessionError> {
+        self.save_schedule(input, most, None).await
+    }
+
+    /// A bot can prepare a schedule, but only its owner can turn on unattended runs.
+    pub async fn schedule_propose(
+        &self,
+        input: ScheduleInput,
+        project: &str,
+    ) -> Result<String, SessionError> {
+        self.save_schedule(input, Autonomy::Ask, Some(project.to_owned()))
+            .await
+    }
+
+    async fn save_schedule(
+        &self,
+        input: ScheduleInput,
+        most: Autonomy,
+        paused_in: Option<String>,
+    ) -> Result<String, SessionError> {
         let id = input.id.clone();
         let draft = Box::new(self.checked_draft(input, most).await?);
         let now = self.shared().schedules.clock().now();
         let reply = self
-            .schedule_store(Command::Save { id, draft, now })
+            .schedule_store(Command::Save {
+                id,
+                draft,
+                now,
+                paused_in,
+            })
             .await?;
         self.shared().schedules.nudge();
         match reply {
@@ -434,12 +458,32 @@ impl SessionManager {
         enabled: bool,
         most: Autonomy,
     ) -> Result<(), SessionError> {
+        self.switch_schedule(id, enabled, most, None).await
+    }
+
+    /// Also check the project in the writer, in case the schedule moved since it was listed.
+    pub async fn schedule_pause_in(&self, id: &str, project: &str) -> Result<(), SessionError> {
+        self.switch_schedule(id, false, Autonomy::Ask, Some(project))
+            .await
+    }
+
+    async fn switch_schedule(
+        &self,
+        id: &str,
+        enabled: bool,
+        most: Autonomy,
+        project: Option<&str>,
+    ) -> Result<(), SessionError> {
         let schedule = self.stored_schedule(id).await?;
+        if project.is_some() && project != schedule.project_id.as_deref() {
+            return Err(refuse(NOT_HERE));
+        }
         if enabled {
             self.may_go(&schedule, most).await?;
         }
         let reply = self
             .schedule_store(Command::Enable {
+                project: project.map(str::to_owned),
                 id: id.to_owned(),
                 enabled,
                 now: self.shared().schedules.clock().now(),
@@ -461,6 +505,25 @@ impl SessionManager {
     /// Starts a run now, within the same limits as any other; the schedule's own times stay as
     /// they are. Answers the chat it works in.
     pub async fn schedule_run(&self, id: &str, most: Autonomy) -> Result<String, SessionError> {
+        self.run_in(id, most, None).await
+    }
+
+    /// A manual start by a bot is bound to one project as well as to its maximum access.
+    pub async fn schedule_run_in(
+        &self,
+        id: &str,
+        most: Autonomy,
+        project: &str,
+    ) -> Result<String, SessionError> {
+        self.run_in(id, most, Some(project)).await
+    }
+
+    async fn run_in(
+        &self,
+        id: &str,
+        most: Autonomy,
+        project: Option<&str>,
+    ) -> Result<String, SessionError> {
         self.shared().may_begin()?;
         let _starting = self.shared().schedules.starting.lock().await;
         let now = self.shared().schedules.clock().now();
@@ -473,6 +536,12 @@ impl SessionManager {
             .iter()
             .find(|schedule| schedule.id == id)
             .ok_or_else(|| refuse(NOT_HERE))?;
+        if project.is_some() && project != schedule.project_id.as_deref() {
+            return Err(refuse(NOT_HERE));
+        }
+        if project.is_some() {
+            self.refuse_unattended(&schedule.draft.agent)?;
+        }
         self.may_go(schedule, most).await?;
         if schedule.run.as_ref().is_none_or(Run::over)
             && self.runs_working(&list, now) >= limits::AT_ONCE as usize

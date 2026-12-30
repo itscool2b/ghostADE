@@ -257,6 +257,61 @@ fn paused(command: bool) -> &'static str {
 }
 
 impl Gate for Linked {
+    fn project_hooks(
+        &self,
+        project: &str,
+        pause: Option<&str>,
+    ) -> Result<Vec<String>, BackendError> {
+        let mut registry = lock(&self.shared.registry);
+        let current = self.stands_in(&registry)?;
+        if !Needs::Full.met_by(current.rights)
+            || !current.sees(project)
+            || (pause.is_some() && current.within.is_some())
+        {
+            return Err(BackendError::new(
+                "refused",
+                "This link may not change or read these webhooks.",
+            ));
+        }
+        // Never pass the address, instruction, error, callback, or arbitrary name to an agent.
+        let mut hooks = registry.bots().into_iter().filter(|link| {
+            link.hook
+                .as_ref()
+                .is_some_and(|hook| hook.project == project)
+        });
+        if let Some(id) = pause {
+            if !hooks.any(|link| link.id == id) {
+                return Err(BackendError::new(
+                    "not_found",
+                    "Use a webhook id from this project's list.",
+                ));
+            }
+            let changed = registry
+                .set_paused(Some(id), true)
+                .map_err(|_| BackendError::new("unavailable", "Could not pause this webhook."))?;
+            drop(registry);
+            if !changed.is_empty() {
+                self.shared
+                    .bots
+                    .moved
+                    .send_modify(|times| *times = times.wrapping_add(1));
+                self.shared.bots.wake.notify_one();
+                (self.shared.config.changed)();
+            }
+            Ok(Vec::new())
+        } else {
+            Ok(hooks
+                .map(|link| {
+                    format!(
+                        "Webhook hook-{} ({})",
+                        link.id,
+                        if link.paused { "paused" } else { "active" }
+                    )
+                })
+                .collect())
+        }
+    }
+
     fn stands(&self) -> Result<Stands, BackendError> {
         self.stands_in(&lock(&self.shared.registry))
     }

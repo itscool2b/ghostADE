@@ -44,6 +44,7 @@ use super::spawner::ProcessBook;
 use super::{SessionError, SessionManager, Shared, lock, storage_error};
 use crate::chatstore::rules::{Command, Kept, NewWords, Reply, Scope, Whose};
 use crate::ids::new_id;
+use crate::project_env::Masker;
 use crate::time::now_millis;
 
 const DAY: Millis = 24 * 60 * 60 * 1000;
@@ -245,22 +246,23 @@ impl SessionManager {
         let readers = self.readers().await;
         let choice = chosen(&readers, shelf.choice.as_ref());
         self.learn_models(&readers, choice.as_ref());
-        let quoted: Vec<(String, String)> = shelf
+        let quoted = shelf
             .open
             .iter()
             .flat_map(|kept| &kept.messages)
-            .map(|quote| (quote.project_id.clone(), quote.chat_id.clone()))
+            .map(|quote| quote.project_id.clone())
             .collect();
-        // The words are the person's own and stay on this computer: a project whose variables
-        // cannot be read hides no line from them.
-        if let Err(error) = self.hide_rule_secrets(quoted).await {
-            tracing::warn!(%error, "a project's variables could not be read for the proposed rules");
-        }
+        let masker = self.rules_masker(quoted).await.ok();
         let redactor = Arc::clone(&self.deps().redactor);
         let open = shelf.open;
         let proposals = tokio::task::spawn_blocking(move || {
             open.into_iter()
-                .map(|kept| proposal(kept, |text| clean::clean(&redactor, text)))
+                .map(|kept| {
+                    proposal(kept, |text| match &masker {
+                        Some(masker) => clean::for_reader(&redactor, masker, text),
+                        None => "Hidden until the project's secrets can be read.".into(),
+                    })
+                })
                 .collect()
         })
         .await
@@ -563,24 +565,35 @@ impl SessionManager {
             .unwrap_or(reader)
     }
 
-    /// Lets the redactor know the secrets of each project in `chats`, as `(project, chat)`.
-    async fn hide_rule_secrets(&self, chats: Vec<(String, String)>) -> Result<(), String> {
-        let mut known = HashSet::new();
-        for (project, chat) in chats {
-            if !known.insert(project) {
-                continue;
-            }
-            let env = super::project_env::chat_env(
-                &self.deps().store,
-                self.shared().project_env(),
-                &chat,
-            )
-            .await?;
-            self.deps()
-                .redactor
-                .set_secrets(super::project_env::LogSecrets::of(&env).plain());
+    /// A proposal may quote a project file, a correction or an earlier suggestion.
+    /// Use the same current and shared-folder values as the rest of the project.
+    async fn rules_masker(&self, projects: HashSet<String>) -> Result<Masker, String> {
+        if projects.is_empty() {
+            return Ok(Masker::default());
         }
-        Ok(())
+        let unavailable = "Ghost could not hide a project's saved secrets. Nothing was sent.";
+        let mut opened = self
+            .maskers(Some(projects.iter().cloned().collect()))
+            .await
+            .map_err(|_| unavailable)?;
+        let mut masks = Vec::new();
+        for project in projects {
+            let masker = opened
+                .remove(&project)
+                .and_then(|entry| entry.masker)
+                .filter(|masker| !masker.is_blind())
+                .ok_or(unavailable)?;
+            if !masker.is_empty() {
+                masks.push(masker);
+            }
+        }
+        let masker = tokio::task::spawn_blocking(move || Masker::together(masks))
+            .await
+            .map_err(|_| unavailable)?;
+        if masker.is_blind() {
+            return Err(unavailable.into());
+        }
+        Ok(masker)
     }
 
     /// One look, to its end. An error is a sentence for the person, and then nothing was kept: the
@@ -609,21 +622,16 @@ impl SessionManager {
             .rules_shelf(project_id.clone())
             .await
             .map_err(|error| error.to_string())?;
-        self.hide_rule_secrets(
-            said.iter()
-                .map(|said| (said.project_id.clone(), said.chat_id.clone()))
-                .collect(),
-        )
-        .await
-        .map_err(|error| {
-            format!("Ghost could not read a project's variables, so it cannot take their values out of your messages. Nothing was sent. {error}")
-        })?;
+        let masker = self
+            .rules_masker(said.iter().map(|said| said.project_id.clone()).collect())
+            .await?;
         let redactor = Arc::clone(&self.deps().redactor);
+        let for_messages = masker.clone();
         let picked = tokio::task::spawn_blocking(move || {
             let said = said
                 .into_iter()
                 .map(|mut said| {
-                    said.text = clean::clean(&redactor, &said.text);
+                    said.text = clean::for_reader(&redactor, &for_messages, &said.text);
                     said
                 })
                 .collect();
@@ -663,7 +671,7 @@ impl SessionManager {
         };
         let question = {
             // Whoever wrote it: the words of a rule that waits may be the person's own by now.
-            let clean = |text: &String| clean::clean(&self.deps().redactor, text);
+            let clean = |text: &String| clean::for_reader(&self.deps().redactor, &masker, text);
             let standing: Vec<String> = standing.iter().map(|file| clean(&file.text)).collect();
             let waiting: Vec<String> = shelf.open.iter().map(|kept| clean(&kept.rule)).collect();
             let refused: Vec<String> = shelf.refused.iter().map(clean).collect();
@@ -694,7 +702,9 @@ impl SessionManager {
             },
             question,
         )
-        .await?;
+        .await
+        .map_err(|message| masker.mask_for_reader(&message).unwrap_or(message))?;
+        let answer = masker.mask_for_reader(&answer).unwrap_or(answer);
         // The person may have answered some meanwhile.
         let shelf = store
             .rules_shelf(project_id)
