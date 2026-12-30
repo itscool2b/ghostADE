@@ -89,7 +89,14 @@ fn a_chat_is_settled_by_the_row_that_settled_it() {
     use CallbackEvent::{Asking, Failed, Finished};
     use SessionStatus as S;
     let persons = format!("{}1", ghost_protocol::BOT_REQUEST);
-    let table: Vec<(&str, S, bool, Vec<GhostEvent>, Option<(CallbackEvent, i64)>)> = vec![
+    type Case<'a> = (
+        &'a str,
+        S,
+        bool,
+        Vec<GhostEvent>,
+        Option<(CallbackEvent, i64)>,
+    );
+    let table: Vec<Case<'_>> = vec![
         ("nothing ever happened", S::Stopped, false, vec![], None),
         ("it works", S::Running, false, vec![started(), said()], None),
         (

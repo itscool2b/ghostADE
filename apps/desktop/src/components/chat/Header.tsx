@@ -75,6 +75,7 @@ function ChatHeader({
   onTools,
   terminal,
   onChecks,
+  extensionMenu,
   onExport,
   onDebug,
   onSetAside,
@@ -144,6 +145,7 @@ function ChatHeader({
     readonly agent: string | null;
     readonly onToggle: () => void;
   };
+  readonly extensionMenu?: readonly import("./CommandPalette").PaletteCommand[];
   readonly onChecks?: () => void;
   readonly onExport?: () => void;
   readonly onDebug?: () => void;
@@ -576,6 +578,17 @@ function ChatHeader({
             </div>
           ) : null}
           <div className="chat-header-actions">
+            {extensionMenu?.map((command) => (
+              <button
+                key={command.id}
+                className="g-menu-item"
+                type="button"
+                title={command.detail}
+                onClick={item(command.run)}
+              >
+                {command.title}
+              </button>
+            ))}
             {onChecks ? (
               <button type="button" className="g-menu-item" onClick={item(onChecks)}>
                 Checks

@@ -335,7 +335,7 @@ impl Service {
             bots: registry
                 .bots()
                 .iter()
-                .filter(|bot| bot.hook.is_none())
+                .filter(|bot| bot.hook.is_none() && bot.extension().is_none())
                 .map(|bot| RemoteBot {
                     id: bot.id.clone(),
                     name: bot.name.clone(),
@@ -1010,6 +1010,16 @@ impl bot::Later for LinkLater {
         ))
     }
 
+    fn poll(&self, page: bot::Poll) -> BoxFuture<'_, Result<bot::Answer, BackendError>> {
+        Box::pin(signals::poll(
+            &self.shared,
+            &self.scope,
+            &self.bot,
+            &self.link,
+            page,
+        ))
+    }
+
     fn woken(&self) -> bool {
         signals::woken(&self.shared, &self.bot)
     }
@@ -1114,7 +1124,7 @@ async fn later_tick(shared: &Arc<Shared>) {
     let handover = match next.by {
         // Started for its link, it may approve no more than the link may, as now.
         crate::registry::By::Bot => bot::Handover {
-            by: if lock(&shared.registry).here_only(&next.bot) {
+            by: if lock(&shared.registry).program_link(&next.bot) {
                 bot::HandedBy::Terminal
             } else {
                 bot::HandedBy::Assistant
@@ -2346,8 +2356,9 @@ async fn answer_call(
             .iter()
             .any(|bot| bot.id == call.bot && bot.last_used_at.is_none());
         // A link that is good on this computer only is none to whoever comes from another.
-        let command = registry.here_only(&call.bot);
-        let none = command && call.from == bot::Caller::Elsewhere;
+        let command = registry.program_link(&call.bot);
+        let none = registry.here_only(&call.bot)
+            && (automations || !call.here || call.from == bot::Caller::Elsewhere);
         let expired = !none && registry.bot_expired(&call.bot, now());
         let verified = !none && registry.verify_bot(&call.bot, &call.token, now());
         let rights = registry.bot_rights(&call.bot);
@@ -2508,7 +2519,7 @@ async fn linked_call(
     let later = LinkLater {
         shared: shared.clone(),
         here: call.here,
-        command: lock(&shared.registry).here_only(&call.bot),
+        command: lock(&shared.registry).program_link(&call.bot),
         bot: call.bot.clone(),
         scope,
         asks: reach.asks,
@@ -2526,7 +2537,7 @@ async fn linked_call(
     if let Some(ticket) = ticket {
         ticket.over(&answer, link.acted(), now());
     }
-    attending.answered(&link, std::mem::take(&mut answer.heard));
+    attending.answered(&link, std::mem::take(&mut answer.heard).into_vec());
     (answer, Some(attending))
 }
 
@@ -2599,6 +2610,7 @@ impl Serving {
             }
             Out::Bot { rid, answer } => {
                 self.outbox.push(bot_answer(
+                    answer.chat.as_deref(),
                     &rid,
                     &answer.text,
                     answer.error,

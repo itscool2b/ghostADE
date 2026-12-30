@@ -871,17 +871,25 @@ public struct SessionInfo: Codable, Hashable, Sendable {
 /// Software Factory event or the continuation after a usage limit. A value this copy does not know
 /// reads as none, and the prompt is then read by its text, as an older turn is.
 public enum PromptOrigin: String, Codable, Hashable, Sendable, CaseIterable {
-    case person, project, continuation
+    case person, project, continuation, check, schedule
+    case pullRequest = "pull_request"
+}
+
+/// The link named by Ghost when the message was sent. No credentials travel with the transcript.
+public struct PromptSender: Codable, Hashable, Sendable {
+    public let id: String
+    public let name: String
+    public let kind: String?
 }
 
 /// One event of a chat (`GhostEvent`).
 public enum GhostEvent: Codable, Hashable, Sendable {
-    case turnStarted(turnId: String, promptId: String?, origin: PromptOrigin? = nil)
+    case turnStarted(turnId: String, promptId: String?, origin: PromptOrigin? = nil, sender: PromptSender? = nil)
     case turnEnded(
         turnId: String, stopReason: StopReason, usage: TokenUsage?, durationMs: Int64?,
         recovered: Bool)
     case userMessageDelta(messageId: String, text: String)
-    case steeringStatus(messageId: String, state: SteeringState, detail: String?)
+    case steeringStatus(messageId: String, state: SteeringState, detail: String?, sender: PromptSender? = nil)
     case messageDelta(messageId: String, text: String)
     case messageCompleted(messageId: String)
     case thoughtDelta(thoughtId: String, text: String)
@@ -941,7 +949,8 @@ public enum GhostEvent: Codable, Hashable, Sendable {
         case "turn_started":
             self = .turnStarted(
                 turnId: try c.need("turn_id"), promptId: try c.maybe("prompt_id"),
-                origin: try c.maybe("origin", String.self).flatMap(PromptOrigin.init(rawValue:)))
+                origin: try c.maybe("origin", String.self).flatMap(PromptOrigin.init(rawValue:)),
+                sender: try c.maybe("sender", PromptSender.self))
         case "turn_ended":
             self = .turnEnded(
                 turnId: try c.need("turn_id"),
@@ -953,7 +962,8 @@ public enum GhostEvent: Codable, Hashable, Sendable {
         case "steering_status":
             self = .steeringStatus(
                 messageId: try c.need("message_id"),
-                state: try c.maybe("state") ?? .unconfirmed, detail: try c.maybe("detail"))
+                state: try c.maybe("state") ?? .unconfirmed, detail: try c.maybe("detail"),
+                sender: try c.maybe("sender", PromptSender.self))
         case "message_delta":
             self = .messageDelta(messageId: try c.need("message_id"), text: try c.need("text"))
         case "message_completed":
@@ -1017,11 +1027,12 @@ public enum GhostEvent: Codable, Hashable, Sendable {
         var c = encoder.container(keyedBy: AnyKey.self)
         try c.put("type", type)
         switch self {
-        case .turnStarted(let turnId, let promptId, let origin):
+        case .turnStarted(let turnId, let promptId, let origin, let sender):
             try c.put("turn_id", turnId)
             try c.put("prompt_id", promptId)
             // Absent rather than null, as the computer writes it.
             if let origin { try c.put("origin", origin) }
+            if let sender { try c.put("sender", sender) }
         case .turnEnded(let turnId, let stopReason, let usage, let durationMs, let recovered):
             try c.put("turn_id", turnId)
             try c.put("stop_reason", stopReason)
@@ -1031,7 +1042,8 @@ public enum GhostEvent: Codable, Hashable, Sendable {
         case .userMessageDelta(let messageId, let text), .messageDelta(let messageId, let text):
             try c.put("message_id", messageId)
             try c.put("text", text)
-        case .steeringStatus(let messageId, let state, let detail):
+        case .steeringStatus(let messageId, let state, let detail, let sender):
+            if let sender { try c.put("sender", sender) }
             try c.put("message_id", messageId)
             try c.put("state", state)
             try c.put("detail", detail)

@@ -64,6 +64,8 @@ struct Nothing {}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Read {
+    #[serde(default)]
+    snapshot: bool,
     chat: String,
     turns: Option<u8>,
     full: Option<bool>,
@@ -123,6 +125,8 @@ struct Wait {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Reply {
+    #[serde(default)]
+    in_form: bool,
     chat: String,
     request: String,
     option: Option<String>,
@@ -261,7 +265,15 @@ async fn run_tool(
             )))
         }
         "inbox" => {
-            arguments::<Nothing>(args)?;
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Inbox {
+                events: Option<super::Poll>,
+            }
+            let input: Inbox = arguments(args)?;
+            if let Some(page) = input.events {
+                return Ok(later.poll(page).await?);
+            }
             inbox(backend, later).await
         }
         "projects" => {
@@ -270,6 +282,9 @@ async fn run_tool(
         }
         "read" => {
             let args: Read = arguments(args)?;
+            if args.snapshot {
+                return super::mcp::snapshot(backend, &args.chat, rights).await;
+            }
             let turns = usize::from(args.turns.unwrap_or(1).clamp(1, 10));
             let limits = if args.full == Some(true) {
                 Limits::WIDE
@@ -1010,6 +1025,17 @@ async fn answer(
     args: Reply,
     rights: Rights,
 ) -> Result<Answer, Answer> {
+    if args.in_form {
+        super::mcp::verify(
+            backend,
+            rights,
+            &args.chat,
+            &args.request,
+            args.option.as_deref(),
+            args.text.as_deref(),
+        )
+        .await?;
+    }
     let said = match (args.option, args.text) {
         (Some(_), Some(_)) => {
             return Err(Answer::failed(
@@ -1059,7 +1085,13 @@ async fn answer(
     };
     let seconds = args.wait.unwrap_or(WAIT_SENT).min(WAIT_MAX);
     if seconds == 0 {
-        return Ok(Answer::ok(format!("{said} Call wait for the result.")));
+        return Ok({
+            let mut reply = Answer::ok(format!("{said} Call wait for the result."));
+            if args.in_form {
+                reply.says = Some("Answered in the linked app");
+            }
+            reply
+        });
     }
     Ok(Answer::ok(
         match wait(backend, owner, &args.chat, seconds, true).await {

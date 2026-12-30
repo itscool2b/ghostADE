@@ -237,7 +237,6 @@ export function botCardFixture({
         calls.push(
           `link-here:${kind || "any"}:${said(rights)}${replaces ? `:replaces ${replaces}` : ""}`,
         );
-        on();
         const bot = link(kind, rights, replaces, null, newCard(kind, { state: "waiting" }));
         return {
           bot: bot.id,

@@ -468,7 +468,7 @@ async fn a_worker_s_checks_wait_for_the_person_and_its_coordinator_is_told() {
         .chat_id
         .clone();
     let run = runs(&rig, &worker, 1).await.remove(0);
-    assert!(asks(&run).0 && run.needs && !run.sent && !ran(&rig));
+    assert!(!asks(&run).0 && run.needs && !run.sent && !ran(&rig));
     close(&rig).await;
 }
 

@@ -23,11 +23,14 @@ struct ItemView: View {
             case .event(let event):
                 // A phone has no tooltip to say whose it is, so the words do, as the queue's.
                 SentEventRow(
-                    title: event.title == "Software Factory" ? event.title : "Software Factory: \(event.title)",
-                    sent: event.body, icon: "square.stack.3d.up")
+                    title: event.origin != nil || event.title == "Software Factory" ? event.title : "Software Factory: \(event.title)",
+                    sent: event.body, icon: event.origin == nil ? "square.stack.3d.up" : "bolt")
             case .continuation:
                 SentEventRow(title: "Carry on after the usage limit", sent: user.text, icon: "arrow.uturn.forward")
             case .person:
+                if let sender = user.sender {
+                    Text("From \(seen(sender.name))").font(.caption).foregroundStyle(.secondary)
+                }
                 let delivery = steeringState(user, settled: settled)
                 if chat.computer.features.contains("chat_images_v1"), let turnId {
                     let context: PhotoContext = user.steering == nil

@@ -72,6 +72,15 @@ Var GhostLoginStart
   ${IfNot} ${Errors}
     StrCpy $GhostDeleteData 0
   ${EndIf}
+  ; An update keeps the terminal shortcut. A real uninstall removes only the PATH
+  ; entry this copy added, even when the person keeps the app data.
+  ${If} $UpdateMode <> 1
+  ${AndIf} $EXEDIR != $INSTDIR
+    ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --forget-terminal-path' $R9
+    ${If} $R9 != "0"
+      DetailPrint "Ghost could not remove its terminal folder from PATH"
+    ${EndIf}
+  ${EndIf}
   ${If} $GhostDeleteData = 1
     DetailPrint "Deleting Ghost's data"
     StrCpy $GhostCleanupFlags "--interactive"

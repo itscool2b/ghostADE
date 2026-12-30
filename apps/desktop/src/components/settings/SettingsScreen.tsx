@@ -1,6 +1,7 @@
 import { Ghost, Keycap } from "@ghost/ui/graphite";
 import {
   ArrowLeft,
+  Blocks,
   BookOpen,
   Bot,
   Factory,
@@ -61,6 +62,8 @@ import {
 import { type SpeechApi, speechApi } from "../../lib/speech";
 import { type UpdatesApi, updatesApi } from "../../lib/updates";
 import { EMPTY_WORKSPACE, listedProjects, type WorkspaceStore } from "../../lib/workspace";
+import { ExtensionsPage, ExtensionsSwitch } from "../extensions/ExtensionsPage";
+import { useExtensions } from "../extensions/useExtensions";
 import { GameSettings } from "../game/GameSettings";
 import { PluginLibraryScreen } from "../library/PluginLibraryScreen";
 import { UniversalPlugins } from "../library/UniversalPlugins";
@@ -105,6 +108,7 @@ const ICONS: Readonly<Record<Page, LucideIcon>> = {
   shortcuts: Keyboard,
   agents: Bot,
   factory: Factory,
+  extensions: Blocks,
   plugins: Puzzle,
   browser: Globe,
   mobile: Smartphone,
@@ -374,10 +378,14 @@ export function SettingsScreen({
     const release = keepInView(
       scroller,
       pane,
-      () =>
-        [...pane.querySelectorAll<HTMLElement>("[data-setting]")].find(
-          (node) => node.dataset.setting === found.entry.title,
-        ) ?? null,
+      () => {
+        const rows = [...pane.querySelectorAll<HTMLElement>("[data-setting]")];
+        return (
+          rows.find((node) => node.dataset.setting === found.entry.title) ??
+          rows.find((node) => node.dataset.setting === found.entry.fallback) ??
+          null
+        );
+      },
       (row) => {
         if (row !== marked) {
           if (marked) delete marked.dataset.found;
@@ -427,6 +435,8 @@ export function SettingsScreen({
   const saved = prefs.shown?.general ?? DEFAULT_GENERAL;
   // Software Factory's page is there while its experiment is on. Its rows found by the search
   // lead to the experiment's switch while it is off.
+  const extensions = useExtensions();
+  const extensionsOn = !!extensions.data?.on;
   const factoryOn = saved.coordinated_projects;
   const results = useMemo(() => {
     const seen = new Set<string>();
@@ -436,9 +446,11 @@ export function SettingsScreen({
         // the search finds of them leads to the switch that turns it on.
         .map(
           (entry): SettingEntry =>
-            (entry.page === "factory" || entry.title === "Software Factory rules") && !factoryOn
-              ? { page: "experiments", title: "Software Factory" }
-              : entry,
+            entry.page === "extensions" && !extensionsOn
+              ? { page: "experiments", title: "Extensions" }
+              : (entry.page === "factory" || entry.title === "Software Factory rules") && !factoryOn
+                ? { page: "experiments", title: "Software Factory" }
+                : entry,
         )
         .filter((entry) => {
           const key = `${entry.page}:${entry.title}`;
@@ -447,11 +459,14 @@ export function SettingsScreen({
           return true;
         })
     );
-  }, [query, factoryOn]);
+  }, [query, factoryOn, extensionsOn]);
   const offered = (value: Page) =>
-    (value !== "agents" || agents !== undefined) && (value !== "factory" || factoryOn);
+    (value !== "agents" || agents !== undefined) &&
+    (value !== "factory" || factoryOn) &&
+    (value !== "extensions" || extensionsOn);
   // Turning the experiment off on its own page leaves for Experiments, where its switch is.
   useEffect(() => {
+    if (page === "extensions" && extensions.data && !extensionsOn) open("experiments");
     if (page === "factory" && prefs.saved && !factoryOn) open("experiments");
   });
   const mac = info.os === "macos";
@@ -762,7 +777,16 @@ export function SettingsScreen({
                 />,
               )
             : null}
-          {pane("experiments", <ExperimentsPage prefs={prefs} onFactory={() => open("factory")} />)}
+          {extensionsOn
+            ? pane("extensions", <ExtensionsPage state={extensions} projects={projects ?? []} />)
+            : null}
+          {pane(
+            "experiments",
+            <>
+              <ExperimentsPage prefs={prefs} onFactory={() => open("factory")} />
+              <ExtensionsSwitch state={extensions} open={() => open("extensions")} />
+            </>,
+          )}
           {pane(
             "remote",
             <RemotePanel

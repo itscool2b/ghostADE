@@ -16,6 +16,40 @@ final class FlowTests: XCTestCase {
         return app
     }
 
+    func testPhoneCanDeclineTheCurrentSignInAndTurnOffASchedule() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-GhostBackend", "mock", "-GhostMockPaired", "-GhostMockControls"]
+        app.launch()
+        let number = app.staticTexts["Sign-in number 48"]
+        XCTAssertTrue(number.waitForExistence(timeout: 12))
+        XCTAssertTrue(app.buttons["Approve"].firstMatch.exists)
+        app.buttons["Deny"].firstMatch.tap()
+        XCTAssertTrue(number.waitForNonExistence(timeout: 5))
+        app.buttons["Projects"].firstMatch.tap()
+        let project = app.buttons.containing(NSPredicate(format: "label BEGINSWITH 'Ghost,'")).firstMatch
+        XCTAssertTrue(project.waitForExistence(timeout: 10))
+        project.tap()
+        XCTAssertTrue(app.buttons["Schedules"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["Schedules"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Daily checks"].waitForExistence(timeout: 5))
+        app.buttons["Turn off"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Off"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Turn off"].firstMatch.exists)
+    }
+
+    func testFailedChecksShowTheTailBeforeSending() {
+        let app = launch(paired: true)
+        let row = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Fix the login form'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        app.swipeUp()
+        row.tap()
+        let strip = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Checks failed'")).firstMatch
+        XCTAssertTrue(strip.waitForExistence(timeout: 10))
+        strip.tap()
+        XCTAssertTrue(app.staticTexts["The login form accepted an empty email."].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Send to the agent"].firstMatch.exists)
+    }
+
     func testPairingWithTheDemoComputerAsksFirstThenPairs() {
         let app = launch(paired: false)
         XCTAssertTrue(app.staticTexts["Ghost on your iPhone"].waitForExistence(timeout: 10))

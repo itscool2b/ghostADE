@@ -316,6 +316,9 @@ pub struct Bot {
     /// The bot of Ghost's list it was linked as; empty for a link made before the card.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub kind: String,
+    /// The link was made for the local MCP helper. Never advertise or accept it via the relay.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub local_helper: bool,
     /// Who signed in, for a link made with the card.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client: Option<BotClient>,
@@ -1585,7 +1588,12 @@ impl Registry {
         now: i64,
     ) -> Result<NewBot, RegistryError> {
         let bots = self.bots();
-        if bots.iter().filter(|bot| !bot.here_only()).count() >= MAX_BOTS {
+        if bots
+            .iter()
+            .filter(|bot| !bot.here_only() || bot.local_helper)
+            .count()
+            >= MAX_BOTS
+        {
             return Err(RegistryError::TooManyBots);
         }
         self.add(name, rights, now, |_| {})
@@ -1634,6 +1642,7 @@ impl Registry {
             missed: Vec::new(),
             lowering: false,
             kind: String::new(),
+            local_helper: false,
             client: None,
             signin: None,
             from_chats: false,
@@ -1694,6 +1703,15 @@ impl Registry {
             .find(|bot| crypto::same(&bot.id, id))
             .filter(|bot| crypto::same(&bot.token_hash, &hash) && !expired(bot, now))
             .map(crate::bot::Rights::of)
+    }
+
+    /// Only the terminal and extensions use the command grammar. A local MCP helper
+    /// still speaks ordinary bot tools and gets ordinary bot scope and attribution.
+    pub fn program_link(&self, id: &str) -> bool {
+        self.index_of(id).is_some_and(|index| {
+            let bot = &self.stored.bots[index];
+            bot.here_only() && !bot.local_helper
+        })
     }
 
     pub fn verify_bot(&mut self, id: &str, token: &str, now: i64) -> bool {

@@ -529,31 +529,66 @@ const settings: Scene = {
   ),
 };
 
-const quick: Scene = {
-  moments: [
-    { name: "general", ms: 700, hand: null },
-    ...press("switch"),
-    { name: "on", ms: 2500, hand: null },
-  ],
-  still: "on",
-  draw: ({ since }) => (
-    <Sheet at={[36, 16, 324, 178]} className="scene-window">
-      <In on at={[16, 12, 288]} className="scene-plan">
-        <span className="g-statement">Quick window</span>
-        <span className="g-card">
-          <SettingRow name="Start a chat from anywhere" line="While Ghost is running">
-            <Switch on={since("on")} hand="switch" />
-          </SettingRow>
-          {since("on") ? (
-            <SettingRow name="Shortcut" line="Choose your keys">
-              <span className="g-button g-button-24">Ctrl + Alt + Space</span>
+/** A switch and the row it reveals, as they appear in Settings. */
+function settingSwitch(heading: string, title: string, detail: string, extra: ReactNode): Scene {
+  return {
+    moments: [
+      { name: "general", ms: 700, hand: null },
+      ...press("switch"),
+      { name: "on", ms: 2500, hand: null },
+    ],
+    still: "on",
+    draw: ({ since }) => (
+      <Sheet at={[36, 16, 324, 178]} className="scene-window">
+        <In on at={[16, 12, 288]} className="scene-plan">
+          <span className="g-statement">{heading}</span>
+          <span className="g-card">
+            <SettingRow name={title} line={detail}>
+              <Switch on={since("on")} hand="switch" />
             </SettingRow>
-          ) : null}
-        </span>
-      </In>
-    </Sheet>
-  ),
-};
+            {since("on") ? extra : null}
+          </span>
+        </In>
+      </Sheet>
+    ),
+  };
+}
+
+const quick = settingSwitch(
+  "Quick window",
+  "Start a chat from anywhere",
+  "While Ghost is running",
+  <SettingRow name="Shortcut" line="Choose your keys">
+    <span className="g-button g-button-24">Ctrl + Alt + Space</span>
+  </SettingRow>,
+);
+
+const commandLine = settingSwitch(
+  "Command line",
+  "Use ghost in a terminal",
+  "In this profile",
+  <SettingRow name="Agents in a chat may use it" line="Access to other chats">
+    <Switch on={false} />
+  </SettingRow>,
+);
+
+const extensions = settingSwitch(
+  "Experiments",
+  "Extensions",
+  "Add local programs",
+  <SettingRow name="Manage extensions" line="Review permissions">
+    <span className="g-button g-button-24">Open</span>
+  </SettingRow>,
+);
+
+const projectChecks = settingSwitch(
+  "Checks",
+  "Run after changes",
+  "Run the project’s tests",
+  <SettingRow name="Send failures back" line="Let the agent try again">
+    <span className="g-button g-button-24">Off</span>
+  </SettingRow>,
+);
 
 /** Another computer needs an answer: its row opens its chats in the place of one, and it gets it. */
 const computers: Scene = {
@@ -725,6 +760,7 @@ function Kept({ title, days, kept }: { title: string; days: string; kept: boolea
 export const ORGANIZE: Readonly<Record<string, Scene>> = {
   "no-folder": noFolder,
   "project-page": projectPage,
+  "project-checks": projectChecks,
   "archived-chats": archivedChats,
   dashboard,
   schedules,
@@ -732,6 +768,8 @@ export const ORGANIZE: Readonly<Record<string, Scene>> = {
   notifications,
   settings,
   quick,
+  "command-line": commandLine,
+  extensions,
   computers,
   themes,
   "chat-cleanup": chatCleanup,

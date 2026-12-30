@@ -23,6 +23,8 @@ pub enum Caller {
     Person,
     /// The agent of this chat, or a program it started.
     Chat(String),
+    /// A running local extension, identified by its process tree.
+    Extension(String),
     /// A program on this computer, and the system did not say whose.
     Unknown,
 }

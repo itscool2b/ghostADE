@@ -61,11 +61,12 @@ struct NewChatSheet: View {
     private var asTask: Bool { ownBranch }
 
     private func form(_ computer: ComputerStore, _ overview: Overview) -> some View {
-        let folders = overview.projects.flatMap { project in
+        let folders = overview.projects.filter { !asTask || $0.loose != true }.flatMap { project in
             project.folders.map { (project: project, folder: $0) }
         }
         let chosenFolder =
-            folderId ?? folders.first(where: { $0.project.id == projectId })?.folder.id
+            folders.first(where: { $0.folder.id == folderId })?.folder.id
+            ?? folders.first(where: { $0.project.id == projectId })?.folder.id
             ?? folders.first?.folder.id
         let project = folders.first { $0.folder.id == chosenFolder }?.project
         let usual = project?.defaultAgent ?? overview.defaultAgent
@@ -115,6 +116,12 @@ struct NewChatSheet: View {
                         .padding(14)
                         .frame(minHeight: 44)
                         .fieldGround()
+                    }
+                }
+                if computer.offersPhoneWork, let project, !asTask {
+                    ScheduleButton(computer: computer, project: project) { route in
+                        dismiss()
+                        opened(route)
                     }
                 }
                 field("Agent") {
@@ -272,7 +279,8 @@ struct NewChatSheet: View {
     }
 
     private func label(_ project: ProjectSummary, _ folder: ProjectFolder) -> String {
-        project.name == folder.displayName ? project.name : "\(project.name) · \(folder.displayName)"
+        if project.loose == true { return "No folder" }
+        return project.name == folder.displayName ? project.name : "\(project.name) · \(folder.displayName)"
     }
 
     private func start(_ computer: ComputerStore, folder: String?, projectId: String?, agent: String?) async {

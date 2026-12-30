@@ -37,6 +37,17 @@ struct InboxView: View {
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
             }
+            if let link = computer.botQuestion, let ask = link.ask {
+                Section {
+                    BotLinkCard(computer: computer, question: ask, renewing: link.renews != nil)
+                        .id(ask.id)
+                } header: {
+                    GroupTitle(title: "Link a bot", count: 1)
+                }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
+            }
             if !computer.needsYou.isEmpty {
                 Section {
                     ForEach(computer.needsYou) { chat in
@@ -80,7 +91,7 @@ struct InboxView: View {
                 }
                 .listRowBackground(Color.clear)
             }
-            if computer.overview != nil, computer.needsYou.isEmpty, computer.working.isEmpty, recent.isEmpty {
+            if computer.overview != nil, computer.botQuestion == nil, computer.needsYou.isEmpty, computer.working.isEmpty, recent.isEmpty {
                 Section {
                     EmptyInbox(newWork: $newWork)
                 }
@@ -215,6 +226,77 @@ struct StateBanner: View {
             } else {
                 EmptyView()
             }
+        }
+    }
+}
+
+/// A number shown by the program is compared before the phone approves the same pending request.
+private struct BotLinkCard: View {
+    @Environment(\.style) private var style
+    let computer: ComputerStore
+    let question: BotQuestion
+    let renewing: Bool
+    @State private var busy = false
+    @State private var failed: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(seen(question.client.name)).ghostFont(.rowTitle).foregroundStyle(style.fg1)
+            Text(question.number).ghostFont(.ui(26, weight: .medium)).foregroundStyle(style.fg1)
+                .accessibilityLabel("Sign-in number \(question.number)")
+            if question.client.proven, !question.client.site.isEmpty {
+                Text("Check that \(seen(question.client.site)) shows this number.")
+                    .ghostFont(.prose).foregroundStyle(style.fg1)
+            } else {
+                Text("Ghost couldn’t verify this name. Check the number in the program you opened.")
+                    .ghostFont(.prose).foregroundStyle(style.fg1)
+            }
+            Text(renewing
+                ? "Renewing keeps any project limits. The bot can read chats and, if already allowed, send and stop work."
+                : "It can read your chats, start work, steer and stop agents in every project. Approvals stay with you.")
+                .ghostFont(.meta).foregroundStyle(style.fg3)
+            if let failed { Text(failed).ghostFont(.meta).foregroundStyle(style.red) }
+            HStack(spacing: 8) {
+                action("Deny", approve: false)
+                action("Approve", approve: true)
+            }
+        }
+        .padding(14)
+        .raisedCard()
+        .disabled(busy || computer.phase != .ready)
+    }
+
+    private func action(_ label: String, approve: Bool) -> some View {
+        Button {
+            Task { await send(approve) }
+        } label: {
+            Text(label)
+                .ghostFont(.ui(14, weight: .medium))
+                .frame(maxWidth: .infinity)
+                .onButton(filled: approve)
+        }
+        .answerStyle(acts: approve)
+        .answerShape()
+    }
+
+    private func send(_ approve: Bool) async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        if approve {
+            let context = LAContext()
+            guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil),
+                  (try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Link this bot to Ghost")) == true
+            else {
+                failed = "Unlock to approve, or approve on the computer."
+                return
+            }
+        }
+        do {
+            try await computer.answerBot(question, approve: approve)
+        } catch {
+            failed = (error as? LocalizedError)?.errorDescription ?? "Couldn’t answer. Try again."
+            await computer.refreshInbox()
         }
     }
 }

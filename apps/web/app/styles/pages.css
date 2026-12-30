@@ -1312,3 +1312,53 @@ html:has(#months) {
     outline-offset: -1px;
   }
 }
+
+.guide-dialog {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--r-stage);
+}
+.guide-comparison {
+  width: 100%;
+  table-layout: fixed;
+  text-align: left;
+  border-collapse: collapse;
+  font-size: var(--t-0);
+  line-height: var(--l-0);
+}
+.guide-comparison :is(th, td) {
+  padding-block: var(--sp-4);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.guide-comparison :is(th, td):not(:last-child) {
+  padding-right: var(--sp-4);
+}
+.guide-comparison tbody tr {
+  border-top: 1px solid var(--s-line);
+}
+.guide-comparison th {
+  color: var(--s-ink);
+  font-weight: var(--s-heavy);
+}
+.guide-comparison th:first-child {
+  width: 24%;
+}
+.guide-comparison a {
+  display: block;
+}
+@media (max-width: 42rem) {
+  .guide-comparison tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .guide-comparison th:first-child {
+    grid-column: 1 / -1;
+    width: auto;
+    padding-bottom: 0;
+  }
+  .guide-comparison thead th:first-child {
+    display: none;
+  }
+}

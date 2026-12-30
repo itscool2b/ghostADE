@@ -157,6 +157,14 @@ is treated like this:
 - The empty file `si.auracode.sync.v1.lock` in the platform's local application data folder stays.
   It holds no credentials or user data, and you can delete it.
 
+## Terminal command and chats without a folder
+
+On Windows, a normal uninstall removes the terminal directory from your user Path only when Ghost recorded that it added that entry. It leaves unrelated entries, environment references and the original string type intact. The ownership record is `TerminalPath` under `HKCU\Software\dev.onghost.desktop`. Keeping app data during uninstall also removes the shortcut. Updating keeps it.
+
+On macOS and AppImage, switching off the terminal command or deleting all Ghost data removes `~/.local/bin/ghost` only when Ghost created the link and it still points to this copy. An existing command is never overwritten. Ghost leaves your shell configuration alone. Debian and RPM own the program in `/usr/bin`.
+
+**No folder** chats have individual working folders under `~/Ghost` or the location you chose in General settings. Their files are yours. Deleting a chat or uninstalling Ghost leaves these working folders in place. Review and delete unwanted files yourself.
+
 ## Worktrees
 
 Ghost creates its worktrees inside its data folder and registers them with your repository,

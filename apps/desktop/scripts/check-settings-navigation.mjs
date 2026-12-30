@@ -108,6 +108,15 @@ export async function checkSettingsNavigation(page, url) {
         throw new Error(`Search does not find "${title}" on ${label}`);
       });
   }
+  // The shortcut field appears once Quick window is on. Its match should still reach the switch.
+  await search.fill("quick window shortcut");
+  await results
+    .getByRole("button", { name: /Shortcut/ })
+    .first()
+    .click();
+  await page.waitForFunction(
+    () => document.activeElement?.getAttribute("aria-label") === "Quick window",
+  );
   await search.fill("menu bar");
   await results.getByRole("button").first().click();
   await page.locator('[data-setting="Keep running in the background"]').waitFor();

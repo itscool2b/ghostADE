@@ -131,6 +131,12 @@ describe("Settings' search", () => {
     expect(pages.sort()).toEqual(Object.keys(PAGE_LABELS).sort());
     for (const entry of SETTINGS_INDEX) expect(pages).toContain(entry.page);
   });
+  it("takes a hidden choice to the setting that makes it available", () => {
+    for (const { page, fallback } of SETTINGS_INDEX) {
+      if (fallback)
+        expect(SETTINGS_INDEX).toContainEqual(expect.objectContaining({ page, title: fallback }));
+    }
+  });
   it("finds a setting by its name, other words for it, or its page", () => {
     // Whoever looks for a theme or a color finds light and dark.
     for (const word of ["theme", "dark", "white", "color"])

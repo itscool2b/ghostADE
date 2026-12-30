@@ -63,8 +63,9 @@ export const RIGHTS: readonly Right[] = [
   {
     id: "forms",
     name: "Approve in its own chat",
-    on: "You can approve on a card in the bot's chat.",
-    needs: "chats",
+    on: "Ghost trusts this app to show your choice. It can’t see who pressed the button.",
+    off: "Keep questions in Ghost. Full access always excludes forms.",
+    needs: "approve",
   },
   {
     id: "full_access",

@@ -1,4 +1,3 @@
-import {ProjectChecks} from "./ProjectChecks";
 import { FolderOpen, Plus } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type {
@@ -24,6 +23,7 @@ import { RowMenu, type RowMenuItem } from "../RowMenu";
 import { Card, Empty, Notice, Row, Section } from "../settings/SettingsRow";
 import { FolderResolver } from "../setup/FolderResolver";
 import { useWhole } from "../whole";
+import { ProjectChecks } from "./ProjectChecks";
 import {
   ProjectDefaultsCard,
   type ProjectDraft,
@@ -337,7 +337,9 @@ export function ProjectSettingsTab({
           />
         </Section>
       ) : null}
-      {!project.loose && folders.length ? <ProjectChecks key={project.id} project={project}/> : null}
+      {!project.loose && folders.length ? (
+        <ProjectChecks key={project.id} project={project} />
+      ) : null}
       <Section title="Removal">
         <Card testId="project-settings-removal">
           <Row

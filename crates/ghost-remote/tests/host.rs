@@ -40,7 +40,7 @@ mod loose;
 mod signin;
 
 /// What Ghost for iPhone is offered, by name.
-const APP_FEATURES: [&str; 16] = [
+const APP_FEATURES: [&str; 17] = [
     "pickers",
     "inbox",
     "search",
@@ -57,6 +57,7 @@ const APP_FEATURES: [&str; 16] = [
     "message_ids_v1",
     "bot_asks_v1",
     "speed_v1",
+    "phone_work_v1",
 ];
 
 /// The links these tests make answer what agents ask, as links did before rights were chosen; the
@@ -5111,6 +5112,13 @@ async fn the_iphone_app_pairs_on_its_own_path_and_is_offered_more() {
         ])
     );
     assert!(ready.get("site").is_none(), "{ready}");
+    let refused = tab
+        .request(
+            &mut relay,
+            json!({ "op": "phone_work", "choice": {"action": "schedules"} }),
+        )
+        .await;
+    assert_eq!(refused["error"]["code"], "not_offered", "{refused}");
     let refused = tab.request(&mut relay, json!({ "op": "inbox" })).await;
     assert_eq!(refused["error"]["code"], "not_offered", "{refused}");
     // A mark that comes once a session has begun changes nothing it was offered.

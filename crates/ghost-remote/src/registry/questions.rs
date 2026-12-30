@@ -145,6 +145,7 @@ impl Signout {
 pub struct NewLink<'a> {
     pub name: &'a str,
     pub kind: &'a str,
+    pub local_helper: bool,
     /// What they chose for it. None on a paired device, where nothing is chosen.
     pub rights: Option<&'a RemoteBotRights>,
     /// Who signed in for it, how, and the link that is renewed for it instead of a new one.
@@ -459,6 +460,10 @@ impl Registry {
             .ok_or(RegistryError::NoSuchLink)?;
         allow(bot, new.rights, new.renews.is_some());
         bot.name = super::name_of(new.name, "Bot");
+        if new.renews.is_some() && bot.here_only() {
+            return Err(RegistryError::NoSuchLink);
+        }
+        bot.local_helper = new.local_helper;
         new.kind.clone_into(&mut bot.kind);
         if let Some((client, signin)) = new.signed {
             if let Some(question) = self
@@ -481,7 +486,7 @@ impl Registry {
     pub fn replaceable(&self, id: &str) -> bool {
         self.bots()
             .iter()
-            .any(|bot| bot.id == id && bot.hook.is_none())
+            .any(|bot| bot.id == id && bot.hook.is_none() && (!bot.here_only() || bot.local_helper))
     }
 
     /// The link whose bot signs in at `code`, of whatever workspace.

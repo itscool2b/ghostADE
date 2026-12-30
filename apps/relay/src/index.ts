@@ -1484,16 +1484,18 @@ export class Room extends DurableObject<Env> {
     const serves = await this.#serves(`b:${id}`);
     const replies: unknown[] = [];
     for (const message of messages) {
-      const handle = () =>
+      const handle = (events?: Record<string, unknown>) =>
         this.#rpc(
-          message,
+          events
+            ? { ...message, method: "tools/call", params: { name: "inbox", arguments: { events } } }
+            : message,
           id,
           token,
           tools,
           instructions,
           refusal ?? (serves.ok ? null : serves.text),
         );
-      const reply = modern ? await respond(modern, instructions, handle) : await handle();
+      const reply = modern ? await respond(modern, instructions, version, handle) : await handle();
       if (reply !== null) replies.push(reply);
     }
     // Notifications and responses get no body.

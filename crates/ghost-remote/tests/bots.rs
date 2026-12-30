@@ -449,7 +449,7 @@ impl App {
                     chat_id: chat.id.clone(),
                     status: chat.status,
                     needs_attention: chat.needs_attention,
-                    snoozed: chat.snoozed.clone(),
+                    snoozed: chat.snoozed,
                     goes_on_at: chat.goes_on_at,
                     title: None,
                     updated_at: chat.updated_at,
@@ -3483,7 +3483,14 @@ async fn what_leaves_the_computer_waits_for_the_person() {
         (CallbackEvent::Finished, "c1")
     );
     let came = "You asked to push a commit in chat c1. It is pushed to origin/ghost/login.";
-    assert_eq!(told[0].2, format!("Ghost: {came}"));
+    let link_line = told[0]
+        .2
+        .strip_prefix(&format!(
+            "Ghost: {came}\nYour person opens it at https://ghost.test/remote#chat="
+        ))
+        .expect("paired-device shortcut");
+    assert!(link_line.ends_with(".c1"));
+    assert_eq!(link_line.split('.').count(), 2, "no pairing key");
     let inbox = rig.done(&link, "inbox", json!({})).await;
     assert!(inbox.contains(came), "{inbox}");
     assert_eq!(
@@ -3735,6 +3742,9 @@ async fn work_goes_on_beside_what_a_bot_asked_the_person() {
         rig.app.agent_asks("c1", false);
         rig.app.finishes("c1", "Done.");
     }
+    // The bot has already seen the previous turns. Do not confuse a link's catch-up with
+    // the question and completion that are about to arrive.
+    rig.done(&link, "read", json!({"chat":"c1"})).await;
     // The same where nobody waits: the bot is told.
     rig.hears(&link);
     watched(&rig).await;

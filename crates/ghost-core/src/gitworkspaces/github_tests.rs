@@ -202,11 +202,12 @@ async fn checks_are_read_page_by_page_and_never_mixed() {
     let github = Scripted::json(&[first(HEAD), last.clone()]);
     let look = look(&github, Path::new("."), &named()).await.expect("both");
     assert_eq!(look.checks.len(), 2);
-    let asked = github.asked.lock().expect("asked");
-    assert!(!asked[0].0.iter().any(|word| word.starts_with("after=")));
-    assert!(asked[1].0.contains(&"after=next".to_owned()));
-    assert!(asked[0].0.contains(&"number=214".to_owned()));
-    drop(asked);
+    {
+        let asked = github.asked.lock().expect("asked");
+        assert!(!asked[0].0.iter().any(|word| word.starts_with("after=")));
+        assert!(asked[1].0.contains(&"after=next".to_owned()));
+        assert!(asked[0].0.contains(&"number=214".to_owned()));
+    }
 
     // The branch moved in between.
     let moved = look_at(&[first("3333333333333333333333333333333333333333"), last]).await;

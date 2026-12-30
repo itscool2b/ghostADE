@@ -412,7 +412,7 @@ impl Service {
         replaces: Option<&str>,
     ) -> Result<RemoteBotLink, No> {
         turn(&self.shared, None, |desk| {
-            let new = desk.make(kind, rights, replaces)?;
+            let new = desk.make_link(kind, rights, replaces, true)?;
             Ok(self.link_of(desk.registry, new))
         })
     }

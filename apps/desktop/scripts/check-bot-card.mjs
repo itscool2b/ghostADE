@@ -51,7 +51,7 @@ async function tab(browser, url, engine, given = {}) {
     ...options,
   });
   const page = await context.newPage();
-  patience(page, 10000);
+  patience(page);
   const errors = [];
   uncaught(page, errors);
   await page.goto(
@@ -214,9 +214,21 @@ async function walk(browser, url, out, engine) {
       name: /^Copy: What needs me in Ghost\?/,
     });
     assert.equal(await bot("first-words").getByRole("button").count(), 4);
+    // Observe the short confirmation in the page itself. A busy runner can return from
+    // pressing Enter after the 1.6-second announcement has already left the screen.
+    await line.evaluate((button) => {
+      const confirmation = button.querySelector("[aria-live]");
+      const observer = new MutationObserver(() => {
+        if (confirmation.textContent === "Copied") {
+          button.dataset.confirmed = "yes";
+          observer.disconnect();
+        }
+      });
+      observer.observe(confirmation, { childList: true, subtree: true, characterData: true });
+    });
     await line.focus();
     await page.keyboard.press("Enter");
-    await line.getByText("Copied", { exact: true }).waitFor();
+    await page.waitForFunction(() => document.querySelector(".bot-say[data-confirmed=yes]"));
     if (engine === "chromium") assert.equal(await copied(), "What needs me in Ghost?");
     await picture("linked");
     await audit(`${theme}: linked`);

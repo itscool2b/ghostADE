@@ -264,10 +264,10 @@ impl Shared {
     }
 
     /// The same for a message that means nothing to a chat which is not open.
-    fn pass_open(&self, chat: &str, message: Message) -> Result<(), Message> {
+    fn pass_open(&self, chat: &str, message: Message) -> Option<Message> {
         match lock(&self.state).sessions.get(chat) {
-            Some(handle) => handle.inbox.send(message).map_err(|unsent| unsent.0),
-            None => Err(message),
+            Some(handle) => handle.inbox.send(message).err().map(|unsent| unsent.0),
+            None => Some(message),
         }
     }
 
@@ -403,7 +403,7 @@ impl Shared {
                 None => reply.send(Err(invalid("The option's id is missing (configId)."))),
             },
             "session/close" => {
-                if let Err(message) = self.pass_open(&chat, Message::Close { reply }) {
+                if let Some(message) = self.pass_open(&chat, Message::Close { reply }) {
                     message.refuse(&wire::gone());
                 }
             }

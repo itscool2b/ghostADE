@@ -38,7 +38,7 @@ impl Shared {
             return;
         };
         match event {
-            GhostEvent::TurnStarted { origin, .. } => {
+            GhostEvent::TurnStarted { origin, sender, .. } => {
                 // Ghost goes on with what the last turn began, so it is still the doing of whoever
                 // began that.
                 let more = matches!(
@@ -49,7 +49,7 @@ impl Shared {
                             | PromptOrigin::PullRequest
                     )
                 );
-                extensions.turn_began(chat_id, None, more);
+                extensions.turn_began(chat_id, sender.as_ref().map(|s| s.id.as_str()), more);
             }
             GhostEvent::TurnEnded { stop_reason, .. } => {
                 extensions.turn_ended(chat_id, *stop_reason);

@@ -5478,7 +5478,16 @@ function queueWaitCalls(): void {
     { reason: "stopped" },
     { reason: "folder_missing" },
     { reason: "workspace_removed" },
-    ...["restart", "stop", "error", "sign_in", "workspace_removed", "usage_limit"].map((after) => ({
+    ...[
+      "restart",
+      "stop",
+      "error",
+      "sign_in",
+      "workspace_removed",
+      "usage_limit",
+      "bot",
+      "unconfirmed",
+    ].map((after) => ({
       reason: "held",
       after,
     })),
@@ -5486,8 +5495,9 @@ function queueWaitCalls(): void {
   ];
   for (const wait of waits) {
     for (const context of [
-      { canInterrupt: true, canRecreate: false },
-      { canInterrupt: false, canRecreate: true },
+      { sends: "into_turn", canRecreate: false },
+      { sends: "stops_turn", canRecreate: false },
+      { sends: "next", canRecreate: true },
     ]) {
       for (const agent of ["Claude Code", "Grok Build"])
         r.call("queueWaitView", queueWait.queueWaitView, wait, agent, context);
@@ -5513,6 +5523,7 @@ function projectEventCalls(): void {
     "[auracode project event] ",
     "[auracode project event]Worker report",
     " [auracode project event] Worker report",
+    'Run a check\n\nGhost sent this by itself, on the schedule "Daily". The person may not be there: work by yourself.',
     "Your usage limit stopped the last turn. Carry on from where you stopped.",
     "Fix the search",
     "",
@@ -5520,7 +5531,15 @@ function projectEventCalls(): void {
   ];
   for (const text of sent) {
     r.call("projectEvent", projectEvents.projectEvent, text);
-    for (const origin of [null, "person", "project", "continuation"]) {
+    for (const origin of [
+      null,
+      "person",
+      "project",
+      "continuation",
+      "check",
+      "pull_request",
+      "schedule",
+    ]) {
       r.call("sentPrompt", projectEvents.sentPrompt, text, origin);
       r.call("queuedWords", projectEvents.queuedWords, text, origin);
     }

@@ -1045,6 +1045,20 @@ test("modern discovery validates protocol headers before any call, and serves on
   assert.equal(hello.cacheScope, "private");
   assert.equal(hello.supportedVersions[0], version);
   assert.equal(hello._meta["io.modelcontextprotocol/serverInfo"].name, "ghost");
+  const { result: types } = await call("events/list");
+  assert.deepEqual(types.events[0].delivery, ["poll"]);
+  const eventRequest = (params) =>
+    call("events/poll", { name: "activity", ...params }, { "Mcp-Name": "activity" });
+  assert.equal((await eventRequest({ cursor: "bad" })).error.code, -32602);
+  const pending = eventRequest({ cursor: "9", maxEvents: 2 });
+  const asked = JSON.parse((await desk.message()).slice(1));
+  assert.equal(asked.tool, "inbox");
+  assert.deepEqual(asked.args, { events: { cursor: "9", maxEvents: 2 } });
+  const page = { events: [], cursor: "9", hasMore: false };
+  desk.send(`b${JSON.stringify({ rid: asked.rid, text: JSON.stringify(page), error: false })}`);
+  const polled = (await pending).result;
+  assert.deepEqual(polled.events, []);
+  assert.equal(polled.cursor, "9");
   const { result: tools } = await call("tools/list");
   assert.equal(tools.ttlMs, 0);
   assert.equal(

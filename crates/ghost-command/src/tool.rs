@@ -47,6 +47,7 @@ const PLACES: &[(&str, &[&[&str]])] = &[
     ("task", &[&["goal"]]),
     ("chats", &[&["query"]]),
     ("send", &[&["chat", "text"]]),
+    ("stop", &[&["chat"]]),
     (
         "answer",
         &[&["chat", "words"], &["chat", "request", "option"]],
@@ -582,7 +583,13 @@ mod tests {
                 &["c1", "--", "--json", "-x"],
                 json!({ "chat": "c1", "text": "--json -x" }),
             ),
+            (
+                "send",
+                &["c1", "x", "--now"],
+                json!({"chat":"c1","text":"x","now":true}),
+            ),
             ("stop", &["c1"], json!({ "chat": "c1" })),
+            ("stop", &["--all"], json!({ "all": true })),
             (
                 "set",
                 &["c1", "--archived", "--title", "Done"],
@@ -607,6 +614,18 @@ mod tests {
     }
 
     #[test]
+    fn an_older_host_cannot_take_send_now() {
+        let mut send = tool("send");
+        send.takes.retain(|a| a.name != "now");
+        let wrong = read(
+            &send,
+            &["c1".to_owned(), "x".to_owned(), "--now".to_owned()],
+        )
+        .unwrap_err();
+        assert!(wrong.0.contains("already running"));
+    }
+
+    #[test]
     fn what_a_tool_does_not_take_says_what_it_takes() {
         for (word, words, says) in [
             ("inbox", &["now"][..], "takes nothing more here"),
@@ -622,7 +641,6 @@ mod tests {
             ("read", &["c1", "--turns"], "Say what after --turns"),
             ("task", &["x", "--when", "soon"], "one of now, tonight"),
             ("task", &["x", "-p", "web"], "two dashes"),
-            ("send", &["c1", "x", "--now"], "already running"),
             ("send", &["-", "-"], "Only one part"),
             ("look", &["c1", "--force"], "does not take --force"),
             ("look", &["c1", "--out"], "Say which file"),

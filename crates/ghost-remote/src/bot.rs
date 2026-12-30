@@ -15,6 +15,7 @@ pub(crate) mod fence;
 mod history;
 mod lean;
 pub mod log;
+mod mcp;
 pub(crate) mod once;
 mod place;
 pub mod preview;
@@ -219,7 +220,7 @@ pub struct Answer {
     /// What the log says of the call, where the tool's own words would not be true: it only asked.
     pub says: Option<&'static str>,
     /// The signals it says (`inbox`), by their numbers: its bot has them once it has the answer.
-    pub heard: Vec<i64>,
+    pub heard: Box<[i64]>,
 }
 
 impl Answer {
@@ -233,7 +234,7 @@ impl Answer {
             image: None,
             why: None,
             says: None,
-            heard: Vec::new(),
+            heard: Box::default(),
         }
     }
 
@@ -500,6 +501,15 @@ pub(crate) fn for_links(backend: &Arc<dyn Backend>) -> Arc<dyn Backend> {
     backend.for_links().unwrap_or_else(|| Arc::clone(backend))
 }
 
+/// A stateless page of MCP activity for the link itself.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Poll {
+    pub cursor: Option<String>,
+    pub max_events: Option<u32>,
+    pub max_age_ms: Option<i64>,
+}
+
 /// A bot link's own queue of work for tonight, as its calls reach it (`task` with
 /// `when: "tonight"` or `cancel`, and `inbox`). The service keeps it.
 pub trait Later: std::marker::Send + Sync {
@@ -531,6 +541,17 @@ pub trait Later: std::marker::Send + Sync {
     /// What this link has not heard of yet, oldest first, each thing once.
     fn missed(&self) -> crate::backend::BoxFuture<'_, Vec<crate::signals::Item>> {
         Box::pin(async { Vec::new() })
+    }
+    fn poll(
+        &self,
+        _page: Poll,
+    ) -> crate::backend::BoxFuture<'_, Result<Answer, crate::backend::BackendError>> {
+        Box::pin(async {
+            Err(crate::backend::BackendError::new(
+                "unavailable",
+                "This computer does not keep events.",
+            ))
+        })
     }
     /// Whether this link's bot is told by itself when something happens.
     fn woken(&self) -> bool {

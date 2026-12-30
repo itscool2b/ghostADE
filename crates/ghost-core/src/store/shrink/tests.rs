@@ -20,7 +20,8 @@ struct Place {
 
 /// Chats, and messages in each. Every other chat is deleted again.
 const CHATS: i64 = 12;
-const MESSAGES: i64 = 60;
+// Leave a sizeable free list even after adding the profile tables and indexes.
+const MESSAGES: i64 = 96;
 
 impl Place {
     /// A database as deleting chats leaves it: half of the file is empty.

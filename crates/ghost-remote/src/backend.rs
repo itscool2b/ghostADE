@@ -337,7 +337,11 @@ pub struct ChatFacts {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum HistoryAction { Fork, Rewind, Undo }
+pub enum HistoryAction {
+    Fork,
+    Rewind,
+    Undo,
+}
 
 pub struct HistoryResult {
     pub text: String,
@@ -347,7 +351,7 @@ pub struct HistoryResult {
 pub enum Publication {
     Commit { message: String, paths: Vec<String> },
     Push,
-    PullRequest { title:String, body:String },
+    PullRequest { title: String, body: String },
     UntilGreen,
 }
 
@@ -516,6 +520,11 @@ pub trait Backend: Send + Sync + 'static {
             ))
         })
     }
+    /// A long-running local request must still belong to a running extension.
+    fn extension_live(&self, _id: &str) -> bool {
+        false
+    }
+
     /// Identifies the program using Ghost's command socket. An unidentified caller receives no extra rights.
     fn command_caller(
         &self,
@@ -588,6 +597,18 @@ pub trait Backend: Send + Sync + 'static {
         } else {
             self.send_input(chat_id, text, attachments)
         }
+    }
+    /// Extra controls are available only to the paired iPhone app.
+    fn phone_work(
+        &self,
+        _choice: crate::wire::PhoneAction,
+    ) -> BoxFuture<'_, Result<crate::wire::PhoneReply, BackendError>> {
+        Box::pin(async {
+            Err(BackendError::new(
+                "unavailable",
+                "This computer has no phone controls.",
+            ))
+        })
     }
     /// Sets a speed by its wire value, only from this agent's current list.
     fn set_speed<'a>(
@@ -838,16 +859,46 @@ pub trait Backend: Send + Sync + 'static {
     }
     /// One file of [`Backend::branch_changes`], before and after, each side at most `max_bytes`.
     /// A path that is not among those changes is `not_found`, and nothing else is read.
-    fn turn_history<'a>(&'a self, _chat: &'a str, _turn: &'a str, _action: crate::backend::HistoryAction, _confirm: bool) -> BoxFuture<'a,Result<crate::backend::HistoryResult, BackendError>> {
-Box::pin(async { Err(BackendError::new("unavailable","This computer cannot do that.")) })
+    fn turn_history<'a>(
+        &'a self,
+        _chat: &'a str,
+        _turn: &'a str,
+        _action: crate::backend::HistoryAction,
+        _confirm: bool,
+    ) -> BoxFuture<'a, Result<crate::backend::HistoryResult, BackendError>> {
+        Box::pin(async {
+            Err(BackendError::new(
+                "unavailable",
+                "This computer cannot do that.",
+            ))
+        })
     }
 
-    fn review_publication<'a>(&'a self, _chat: &'a str, _what: &'a crate::backend::Publication) -> BoxFuture<'a,Result<(crate::bot::preview::Preview,String), BackendError>> {
-Box::pin(async { Err(BackendError::new("unavailable","This computer cannot do that.")) })
+    fn review_publication<'a>(
+        &'a self,
+        _chat: &'a str,
+        _what: &'a crate::backend::Publication,
+    ) -> BoxFuture<'a, Result<(crate::bot::preview::Preview, String), BackendError>> {
+        Box::pin(async {
+            Err(BackendError::new(
+                "unavailable",
+                "This computer cannot do that.",
+            ))
+        })
     }
 
-    fn apply_publication<'a>(&'a self, _chat: &'a str, _what: &'a crate::backend::Publication, _token:&'a str) -> BoxFuture<'a,Result<String, BackendError>> {
-Box::pin(async { Err(BackendError::new("unavailable","This computer cannot do that.")) })
+    fn apply_publication<'a>(
+        &'a self,
+        _chat: &'a str,
+        _what: &'a crate::backend::Publication,
+        _token: &'a str,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        Box::pin(async {
+            Err(BackendError::new(
+                "unavailable",
+                "This computer cannot do that.",
+            ))
+        })
     }
 
     fn branch_diff<'a>(

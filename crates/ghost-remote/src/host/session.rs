@@ -16,6 +16,7 @@ fn refusal(reason: Refusal) -> String {
 }
 
 pub(super) fn bot_answer(
+    chat: Option<&str>,
     rid: &str,
     text: &str,
     error: bool,
@@ -24,6 +25,7 @@ pub(super) fn bot_answer(
     format!(
         "b{}",
         serde_json::to_string(&BotAnswer {
+            chat,
             rid,
             text,
             error,
@@ -972,6 +974,13 @@ async fn perform(
             name_ok(&model)?;
             backend.act(Action::SetModel { chat_id, model }).await?;
             done(Data::None {})
+        }
+        Op::PhoneWork { choice } => {
+            if let wire::PhoneAction::Steer { text, turn_id, .. } = &choice {
+                text_ok(text)?;
+                name_ok(turn_id)?;
+            }
+            done(Data::Phone(Box::new(backend.phone_work(choice).await?)))
         }
         Op::SetSpeed { chat_id, speed } => {
             name_ok(&speed)?;

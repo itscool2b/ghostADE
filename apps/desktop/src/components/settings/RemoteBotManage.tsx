@@ -93,7 +93,11 @@ export function RemoteBotManage({
             <RemoteRights
               rights={rights}
               projects={[]}
-              ids={["ship_unasked", "full_access"]}
+              ids={
+                bot.client?.proven && !rights.full_access
+                  ? ["ship_unasked", "full_access", "forms"]
+                  : ["ship_unasked", "full_access"]
+              }
               onChange={setRights}
             />
             <label className="settings-field">

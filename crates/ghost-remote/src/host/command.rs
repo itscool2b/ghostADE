@@ -46,6 +46,13 @@ pub(super) fn reach(
     from: &Caller,
     rights: Rights,
 ) -> Result<Reach, BackendError> {
+    match (registry.extension(bot), from) {
+        (Some(id), Caller::Extension(caller)) if id == caller => {}
+        (None, Caller::Extension(_)) | (Some(_), _) => {
+            return Err(BackendError::new("removed", super::bots::REMOVED));
+        }
+        (None, _) => {}
+    }
     let own = registry.command().filter(|link| link.id == bot);
     let within = |held| match from {
         Caller::Chat(chat) => Some(Within {
@@ -63,7 +70,9 @@ pub(super) fn reach(
     };
     let (rights, asks) = match from {
         // Never through the relay: the link has no address there.
-        Caller::Elsewhere => return Err(BackendError::new("removed", super::bots::REMOVED)),
+        Caller::Elsewhere | Caller::Extension(_) => {
+            return Err(BackendError::new("removed", super::bots::REMOVED));
+        }
         Caller::Person => (rights, false),
         Caller::Chat(_) if !own.from_chats => {
             return Err(BackendError::new("refused", IN_A_CHAT));
@@ -94,6 +103,22 @@ pub(super) fn reach(
         within: within(true),
         asks,
     })
+}
+
+fn grant(given: &ghost_protocol::extensions::ExtensionGiven) -> crate::registry::BotRights {
+    let r = given.rights.standing();
+    RemoteBotRights {
+        read_only: !r.chats,
+        full: r.full,
+        approve: r.approve,
+        full_access: r.full_access,
+        ship: r.ship,
+        ship_unasked: r.ship_unasked,
+        forms: false,
+        projects: given.projects.clone(),
+        day_limit: given.day_limit,
+    }
+    .into()
 }
 
 /// The command as Settings shows it.
@@ -133,6 +158,47 @@ impl std::fmt::Debug for TurnedOn {
 }
 
 impl Service {
+    pub fn start_extension(
+        &self,
+        profile: &str,
+        extension: &str,
+        name: &str,
+        given: &ghost_protocol::extensions::ExtensionGiven,
+    ) -> Result<TurnedOn, RegistryError> {
+        let mut registry = lock(&self.shared.registry);
+        if registry.scope() != profile || given.rights.standing().none() {
+            return Err(RegistryError::NoWorkspace);
+        }
+        let new = registry.start_extension(extension, name, grant(given), now())?;
+        drop(registry);
+        self.moved();
+        Ok(TurnedOn {
+            secret: format!("{}.{}", new.id, new.token),
+            id: new.id,
+        })
+    }
+    pub fn change_extension(
+        &self,
+        profile: &str,
+        extension: &str,
+        given: Option<&ghost_protocol::extensions::ExtensionGiven>,
+    ) -> Result<(), RegistryError> {
+        let mut registry = lock(&self.shared.registry);
+        if registry.scope() != profile {
+            return Err(RegistryError::NoWorkspace);
+        }
+        if let Some(id) = registry.extension_id(extension) {
+            if let Some(given) = given.filter(|g| !g.rights.standing().none()) {
+                registry.set_bot_rights(&id, grant(given))?;
+            } else {
+                registry.remove_bot(&id)?;
+            }
+        }
+        drop(registry);
+        self.moved();
+        Ok(())
+    }
+
     /// The open workspace's `ghost` command; none while it is off.
     pub fn command(&self) -> Option<Command> {
         let registry = lock(&self.shared.registry);
@@ -188,6 +254,9 @@ pub(super) fn link(
     registry: &Registry,
     from: &Caller,
 ) -> Result<String, (&'static str, &'static str)> {
+    if matches!(from, Caller::Extension(_)) {
+        return Err(("removed", super::bots::REMOVED));
+    }
     if registry.scope().is_empty() {
         return Err(("starting", STARTING));
     }
@@ -206,6 +275,9 @@ pub(super) fn link(
 /// Whether `from` may bring Ghost's window forward. The person may whether the command is on or
 /// not: it changes nothing. An agent inside a chat may where it may use the command.
 pub(super) fn may_show(registry: &Registry, from: &Caller) -> Result<(), &'static str> {
+    if matches!(from, Caller::Extension(_)) {
+        return Err(super::bots::REMOVED);
+    }
     let Caller::Chat(_) = from else {
         return Ok(());
     };
@@ -253,6 +325,42 @@ mod tests {
         ]
     }
 
+    #[test]
+    fn an_extension_cannot_borrow_another_link_or_pass_its_own_to_another_program() {
+        let (_folder, mut registry) = registry();
+        let command = registry.turn_command_on(1).unwrap().id;
+        let mut given = ghost_protocol::extensions::ExtensionGiven::default();
+        given.rights.read = true;
+        let new = registry
+            .start_extension("answer", "My answer", grant(&given), 1)
+            .unwrap();
+        let caller = Caller::Extension("answer".into());
+        assert!(registry.here_only(&new.id));
+        assert!(link(&registry, &caller).is_err());
+        assert!(may_show(&registry, &caller).is_err());
+        assert!(reach(&registry, &command, &caller, EVERYTHING).is_err());
+        let rights = registry.bot_rights(&new.id);
+        assert!(
+            reach(&registry, &new.id, &caller, rights)
+                .unwrap()
+                .rights
+                .read_only
+        );
+        for from in callers()
+            .into_iter()
+            .chain([Caller::Extension("another".into())])
+        {
+            assert!(reach(&registry, &new.id, &from, rights).is_err());
+        }
+        let fresh = registry
+            .start_extension("answer", "My answer", grant(&given), 2)
+            .unwrap();
+        assert_eq!(new.id, fresh.id);
+        assert!(proven(&registry, &new.id, &new.token).is_none());
+        registry.set_scope("another");
+        assert!(registry.extension_id("answer").is_none());
+    }
+
     /// Whoever calls, no caller has more than the link, and only the person has all of it.
     #[test]
     fn who_calls_only_takes_away() {
@@ -268,7 +376,7 @@ mod tests {
                 let case = format!("{from:?} {rights:?}");
                 let reached = reach(&registry, &own, &from, rights);
                 match &from {
-                    Caller::Elsewhere => {
+                    Caller::Elsewhere | Caller::Extension(_) => {
                         assert_eq!(reached.unwrap_err().code, "removed", "{case}");
                     }
                     Caller::Person => {

@@ -76,7 +76,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     place: "window",
     side: "right",
     title: "Start a chat",
-    body: "New chat opens a blank message you can send right away. Choose your project below the message. In Local mode, Add a folder shares other project folders with a supported agent.",
+    body: "Write a message and send it right away. Choose a project below it or leave No folder selected. In Local mode, Add a folder shares other folders with supported agents.",
     try: { ask: "Press New chat." },
   },
   {
@@ -85,7 +85,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     place: "new-chat",
     side: "left",
     title: "Choose an agent",
-    body: "Pick the agent for this task. Choose Add another agent to compare up to three results in separate worktrees or empty folders.",
+    body: "Pick one agent, or add up to two more to compare results in separate folders.",
     try: { ask: "Open the list of agents.", next: "Pick one, or press [Esc] to keep yours." },
   },
   {
@@ -197,7 +197,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     place: "window",
     side: "right",
     title: "Link an assistant",
-    body: "In Settings under Remote access, link Grok Bot, Hermes, OpenClaw or Muse to send tasks to this computer.",
+    body: "In Settings under Remote access, link Grok Bot, Hermes, OpenClaw, Instinct or Muse. Choose what it may do, copy its instructions and approve the connection here.",
   },
   {
     id: "phone-page",
@@ -333,7 +333,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     place: "new-chat",
     side: "below",
     title: "Chats without a folder",
-    body: "Choose No folder and Ghost makes an empty one for the chat, which stands under Chats. Its menu moves it to a project once it turns into real work.",
+    body: "Choose No folder for an empty folder just for this chat. Under Chats, use its menu to see the files, make a project or move the conversation into a project.",
   },
   {
     id: "project-page",
@@ -342,6 +342,15 @@ export const TOUR_STOPS: readonly TourStop[] = [
     side: "right",
     title: "Open a project",
     body: "Select a project name for activity and chats. The arrow beside it opens variables, secrets and project settings.",
+  },
+  {
+    id: "project-checks",
+    topic: "organize",
+    target: "project-page",
+    place: "window",
+    side: "right",
+    title: "Run project checks",
+    body: "In Project settings, add a test or build command you trust. Run it from a chat or after each change. Choose Send failures back to let the agent try a fix.",
   },
   {
     id: "archived-chats",
@@ -402,6 +411,24 @@ export const TOUR_STOPS: readonly TourStop[] = [
     body: "Turn on Quick window in Settings under General. Use its shortcut in any app to write, dictate or attach a picture of the screen. Enter sends the message.",
   },
   {
+    id: "command-line",
+    topic: "organize",
+    target: "settings",
+    place: "window",
+    side: "right",
+    title: "Use Ghost in a terminal",
+    body: "In Settings under Terminal, turn on the ghost command so local programs can control this profile’s chats. You can allow your agents to use it separately.",
+  },
+  {
+    id: "extensions",
+    topic: "organize",
+    target: "settings",
+    place: "window",
+    side: "right",
+    title: "Add local extensions",
+    body: "Turn on Extensions under Experiments to add commands or run a program when a chat finishes. Install only programs you trust. They run with your computer permissions.",
+  },
+  {
     id: "computers",
     topic: "organize",
     target: "settings",
@@ -425,7 +452,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     place: "window",
     side: "right",
     title: "Clean up chat history",
-    body: "Ghost archives chats after 10 inactive days by default. In Settings > Chats > Chat history, change the delay or opt into permanent deletion for automatically archived chats.",
+    body: "In Settings under Chats, import past conversations or choose when to archive quiet ones. Under Data & privacy, measure chat storage and clear old logs.",
   },
 ];
 

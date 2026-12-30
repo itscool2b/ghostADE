@@ -91,6 +91,7 @@ export function PromptLibrary() {
           ? rows.map((p) => (
               <Row
                 key={p.id}
+                setting={`prompt:${p.id}`}
                 title={p.name}
                 detail={`${p.project_id ? (names.get(p.project_id) ?? "One project") : "All projects"} · ${p.text.split("\n", 1)[0]?.slice(0, 96)}`}
               >
@@ -123,7 +124,7 @@ export function PromptLibrary() {
               </Row>
             ))
           : suggestions.map((s) => (
-              <Row key={s.name} title={s.name} detail={s.text}>
+              <Row key={s.name} setting={`prompt:${s.name}`} title={s.name} detail={s.text}>
                 <button
                   type="button"
                   className="g-button g-button-28"

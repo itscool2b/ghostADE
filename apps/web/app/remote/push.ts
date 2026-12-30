@@ -18,7 +18,7 @@ import { decode, encode } from "./channel.ts";
 import type { PushAddress, PushOffer, RemoteClient } from "./client";
 import type { Home } from "./home";
 import { type Choice, EVERYTHING, keep, kept, type Prefs, pressed, take } from "./kept.ts";
-import { countAsking, newsFrom, type Told, tagFor } from "./news.ts";
+import { countAsking, newsFrom, notifications, type Told, tagFor } from "./news.ts";
 import { keepsPairings } from "./storage.ts";
 
 export interface PushState {
@@ -338,7 +338,7 @@ export class Push {
     if (!host || !chat || document.visibilityState !== "visible") return;
     const worker = await this.#home.worker();
     if (!worker) return;
-    const standing = await worker.getNotifications({ tag: tagFor(host.id, chat.id) });
+    const standing = await notifications(worker, tagFor(host.id, chat.id));
     if (standing.length === 0) return;
     for (const shown of standing) shown.close();
     this.#client.looked(chat.id);
@@ -358,13 +358,13 @@ export class Push {
   async #leave(hostId: string, always = false): Promise<void> {
     const worker = await this.#home.worker();
     if (!worker) return;
-    for (const shown of await worker.getNotifications())
+    for (const shown of await notifications(worker))
       if (newsFrom(shown.data)?.computer === hostId) shown.close();
     await countAsking(worker);
     const others = this.#client.getState().hosts.filter((host) => host.hostId !== hostId);
     const choices = await Promise.all(others.map((host) => kept(`choice:${host.hostId}`)));
     if (!always && choices.some((choice) => choice?.on)) return;
-    await (await worker.pushManager.getSubscription())?.unsubscribe();
+    await (await worker.pushManager?.getSubscription())?.unsubscribe();
   }
 }
 

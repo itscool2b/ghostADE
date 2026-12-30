@@ -82,6 +82,7 @@ import { looseEntry, looseWorkspace, movedNote } from "./looseFixture";
 import { FakeMobile } from "./mobileFixture";
 import { withPreviewContext } from "./previewContext";
 import { envOf } from "./projectPreview";
+import { sideFixture } from "./sideFixture";
 import { speechFixture } from "./speechFixture";
 import { runFixture, terminalPanelFixture } from "./terminalPanelFixture";
 
@@ -452,6 +453,7 @@ export function TourWindow() {
     game ??= Object.assign(new FakeGame(), { everyChat: true });
     const join = Number(params.get("join")) || undefined;
     const core = new FakeTransport({
+      side: sideFixture(null),
       accounts: createAccountsFixture(["Work"]),
       pickFolder: async () => (sidebar ? `C:/Projects/sample-${projects.length + 1}` : null),
       chatsList: async () =>

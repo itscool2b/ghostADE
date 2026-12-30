@@ -295,7 +295,7 @@ async fn a_message_and_the_log_say_which_bot_it_was() {
     ];
     assert_eq!(rig.prompts(&chat).await, prompts);
     let line = ("Sent a message".to_owned(), Some(chat.clone()), true);
-    assert_eq!(rig.log(&link).await, [line.clone()]);
+    assert_eq!(rig.log(&link).await.as_slice(), std::slice::from_ref(&line));
 
     // Over a restart both stay, and so does the number: asked again, it is told the same, and
     // nothing is sent a second time.
