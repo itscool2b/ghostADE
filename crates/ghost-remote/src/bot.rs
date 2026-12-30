@@ -20,8 +20,10 @@ mod look;
 mod mcp;
 pub(crate) mod once;
 mod place;
+mod plan;
 pub mod preview;
 pub mod resources;
+pub mod project;
 pub mod rules;
 mod ship;
 mod usage;
@@ -151,7 +153,9 @@ impl Rights {
 }
 
 /// The tools a read-only link has, in both sets.
-pub const READ_TOOLS: [&str; 10] = [
+pub const READ_TOOLS: [&str; 12] = [
+    "usage",
+    "checks",
     "find",
     "inbox",
     "chats",
