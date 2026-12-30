@@ -378,10 +378,14 @@ export function SettingsScreen({
     const release = keepInView(
       scroller,
       pane,
-      () =>
-        [...pane.querySelectorAll<HTMLElement>("[data-setting]")].find(
-          (node) => node.dataset.setting === found.entry.title,
-        ) ?? null,
+      () => {
+        const rows = [...pane.querySelectorAll<HTMLElement>("[data-setting]")];
+        return (
+          rows.find((node) => node.dataset.setting === found.entry.title) ??
+          rows.find((node) => node.dataset.setting === found.entry.fallback) ??
+          null
+        );
+      },
       (row) => {
         if (row !== marked) {
           if (marked) delete marked.dataset.found;
