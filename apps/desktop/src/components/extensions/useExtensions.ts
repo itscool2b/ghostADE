@@ -23,12 +23,15 @@ export function useExtensions() {
     let active = true;
     const off = listen("ghost-extensions-changed", () => {
       if (active) void refresh();
+    }).catch((err: unknown) => {
+      if (active) fail(errorMessage(err));
+      return null;
     });
     void refresh();
     return () => {
       active = false;
       serial.current++;
-      void off.then((stop) => stop()).catch(() => {});
+      void off.then((stop) => stop?.()).catch(() => {});
     };
   }, [refresh]);
   const act = useCallback(

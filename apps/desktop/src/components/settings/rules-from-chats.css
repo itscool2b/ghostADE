@@ -52,6 +52,9 @@
 
 .rules-warns > .g-state,
 .rules-opposed > .g-state {
+  /* The text can be one long path. Give it the space left by the dot. */
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   color: var(--g-fg-2);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
