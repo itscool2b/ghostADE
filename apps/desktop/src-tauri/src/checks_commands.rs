@@ -239,7 +239,7 @@ pub async fn shrink_chats(state: State<'_, AppState>) -> Result<Shrunk, AppError
         .map_err(|err| AppError::invalid_argument(err.to_string()))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta::specta]
 pub fn stop_shrinking() {
     if let Some(stop) = SHRINK.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {

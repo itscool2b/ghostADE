@@ -13,6 +13,7 @@ default-run = "ghost-cli"
 [dependencies]
 ghost-agents.workspace = true
 ghost-core.workspace = true
+ghost-host.workspace = true
 # `replay`: the harness `ghost-cli replay` and `ghost-cli fixture` run (spec 5.8). It turns on tokio's
 # `test-util` too, for the paused clock replays run on.
 ghost-drivers = { workspace = true, features = ["replay"] }

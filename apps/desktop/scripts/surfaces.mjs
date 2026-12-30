@@ -618,8 +618,6 @@ export const SURFACES = [
     query: "preview=settled",
     steps: modelMenu,
   },
-  // The bolt beside the model in each of its states, its row in the model's menu, and the mark of a
-  // turn that runs fast.
   {
     name: "saved-prompts",
     query: "preview=settings&page=chats",
@@ -649,6 +647,25 @@ export const SURFACES = [
       await page.getByRole("button", { name: "Crop screen" }).waitFor();
     },
   },
+  {
+    name: "no-folder",
+    query: "preview=tour&loose=none&noprojects",
+    steps: async (page) => {
+      await page.getByTestId("new-chat-button").click();
+      await page.getByTestId("new-chat-place").waitFor();
+    },
+  },
+  ...["move", "project"].map((action) => ({
+    name: `no-folder-${action}`,
+    query: "preview=tour&loose",
+    steps: async (page) => {
+      await page.getByTestId("loose-chats").locator('[data-test-chat-id="loose-k7qd"]').click();
+      await page.locator(".chat-header-menu > summary").click();
+      await page.getByTestId(`chat-loose-${action}`).click();
+      await page.getByRole("dialog").waitFor();
+    },
+  })),
+  // The bolt beside the model, the row in its menu and the mark on a fast turn.
   { name: "new-speed", query: "preview=new-plain&speed=two" },
   { name: "new-speed-menu", query: "preview=new-plain&speed=three", steps: modelMenu },
   { name: "settings-speed", query: "preview=settings&page=general&agent=codex" },

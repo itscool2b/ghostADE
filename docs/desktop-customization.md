@@ -87,6 +87,8 @@ This sends one short turn to its cheapest model, with an agent at work in the ba
 
 ## Model lists after an update
 
+[Speed and agent controls](speed.md) describes which settings each connection offers and how Ghost handles faster and unattended turns.
+
 Ghost keeps a separate list for each agent connection on this device. When Ghost detects a new version or a different executable, it stops offering the previous list to new chats. An older process can finish its work without replacing the new list.
 
 - **Chat** keeps the running agent's choices. After an update to the same executable, Ghost can resume a visible chat once the agent is idle, its queue is empty and it supports resuming that session. If the agent cannot resume, start a new chat to use the new models. Choosing another executable in Settings leaves the current process alone.

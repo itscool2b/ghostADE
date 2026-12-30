@@ -1,0 +1,21 @@
+{
+  "id": "last-answer",
+  "name": "Last answer",
+  "version": "1.0.0",
+  "author": "Ghost",
+  "ghost": ">=0.32",
+  "description": "Copy the last completed answer from this chat as Markdown.",
+  "rights": {
+    "read": true
+  },
+  "commands": [
+    {
+      "id": "copy",
+      "title": "Copy the last answer",
+      "where": ["palette", "chat"],
+      "run": ["node", "main.mjs"],
+      "seconds": 30,
+      "output": "clipboard"
+    }
+  ]
+}

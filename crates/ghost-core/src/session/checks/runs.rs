@@ -46,11 +46,13 @@ pub(super) struct Runs {
 }
 
 impl Runs {
+    // A finished row can still be waiting for its storage acknowledgement. It must
+    // not swallow the next request while the folder is waiting to be released.
     pub(super) fn of_chat<'a>(&'a self, chat_id: &'a str) -> impl Iterator<Item = &'a CheckRun> {
         self.live
             .iter()
             .map(|live| &live.run)
-            .filter(move |run| run.chat_id.as_deref() == Some(chat_id))
+            .filter(move |run| run.state.open() && run.chat_id.as_deref() == Some(chat_id))
     }
 
     /// The run from a project's page.
@@ -58,7 +60,7 @@ impl Runs {
         self.live
             .iter()
             .map(|live| &live.run)
-            .find(|run| run.chat_id.is_none() && run.project_id == project_id)
+            .find(|run| run.state.open() && run.chat_id.is_none() && run.project_id == project_id)
     }
 }
 
@@ -1176,6 +1178,16 @@ mod tests {
             ("d", "/four"),
         ] {
             begin(id, folder);
+        }
+        {
+            let mut runs = lock(&checks.runs);
+            assert_eq!(runs.of_page("project").unwrap().id, "a");
+            runs.live[0].run.state = CheckState::Passed;
+            assert_eq!(runs.of_page("project").unwrap().id, "inside");
+            runs.live[0].run.chat_id = Some("chat".into());
+            assert!(runs.of_chat("chat").next().is_none());
+            runs.live[0].run.state = CheckState::Waiting;
+            assert_eq!(runs.of_chat("chat").next().unwrap().id, "a");
         }
         assert!(checks.take_turn("a"));
         assert!(!checks.take_turn("inside"), "the folder around it is taken");

@@ -12,6 +12,8 @@ checks the format, and with `--dates` checks each day against the time GitHub sa
 
 ## 2026-12-30
 
+- Start a chat without a folder, ask a read-only side chat about the work, or compare several agents on one task. Pick Fast when your model offers it, and steer Claude Code without stopping the turn. Link a bot with a message and choose its projects, permissions and daily limit. Ghost can import chats, run project checks, follow pull requests and work on a schedule. ([#315](https://github.com/itscool2b/ghostADE/pull/315))
+
 - The ghost wears a cap now. It is Ghost's new logo, everywhere: in the app, on the icon, in the tray and on your phone, in light and dark. The app's light blue is a little lighter, to match. ([#314](https://github.com/itscool2b/ghostADE/pull/314))
 
 ## 2026-12-29

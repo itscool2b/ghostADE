@@ -83,6 +83,8 @@ that), which is where such a copy keeps its data, and what opened o7 at sign-in
 Removing the package (`sudo apt remove ghost`, `sudo dnf remove ghost`, or deleting the
 AppImage) removes the app and leaves all of this, so delete the data from Settings first.
 
+Ghost for a server has its own user service and profile. Follow the [server removal steps](server.md#run-as-a-user-service) to sign out and remove the unit. The desktop uninstaller leaves that profile in place.
+
 ## What stays, and why
 
 - **Your agents.** Claude Code, Codex, Pi, OpenCode and the others stay installed, including any
