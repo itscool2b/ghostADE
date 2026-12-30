@@ -520,6 +520,8 @@ pub struct PushPrefs {
     #[serde(default = "yes")]
     pub tasks: bool,
     #[serde(default)]
+    pub briefs: bool,
+    #[serde(default)]
     pub scope: Option<String>,
 }
 
@@ -2211,6 +2213,7 @@ mod tests {
                     finished: false,
                     failed: true,
                     tasks: true,
+                    briefs: false,
                     scope: Some("mine".into())
                 })
             }
@@ -2516,6 +2519,7 @@ mod tests {
                     finished: false,
                     failed: true,
                     tasks: true,
+                    briefs: false,
                     scope: Some("mine".into()),
                 }),
             }

@@ -159,7 +159,7 @@ struct NotificationsSection: View {
         if !computer.offersPush { return "Update Ghost there" }
         if computer.relayPushes == false { return "Relay cannot send" }
         let prefs = model.push.prefs(computer.hostId)
-        return [prefs.asking, prefs.finished, prefs.failed, prefs.tasks].contains(true) ? "On" : "Off"
+        return [prefs.asking, prefs.finished, prefs.failed, prefs.tasks, prefs.wantsBrief && prefs.scope == "all"].contains(true) ? "On" : "Off"
     }
 
     private var footer: String {
@@ -200,8 +200,14 @@ struct ComputerNotifications: View {
                         Toggle("Finished", isOn: $prefs.finished)
                         Toggle("Failed", isOn: $prefs.failed)
                         Toggle("Tasks", isOn: $prefs.tasks)
+                        if computer.offersPhoneWork && prefs.scope == "all" {
+                            Toggle("Daily brief", isOn: $prefs.wantsBrief)
+                        }
                     } footer: {
-                        Text("Tasks: a review is in, or work queued for tonight could not start.")
+                        Text("Tasks include reviews and work that could not start.")
+                        if computer.offersPhoneWork && prefs.scope == "all" {
+                            Text("Schedule a bot brief on your computer to get a daily count here.")
+                        }
                     }
                     .tint(style.switchOn)
                     Section {

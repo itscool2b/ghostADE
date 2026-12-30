@@ -1104,6 +1104,7 @@ fn chosen(prefs: Option<wire::PushPrefs>) -> Result<Prefs, BackendError> {
         finished: asked.finished,
         failed: asked.failed,
         tasks: asked.tasks,
+        briefs: asked.briefs,
         scope: match asked.scope.as_deref() {
             None => Scope::All,
             Some(scope) => {

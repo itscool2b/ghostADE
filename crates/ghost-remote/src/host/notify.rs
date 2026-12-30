@@ -66,6 +66,7 @@ const NAME: usize = 80;
 /// and what was sent, and what each device was sent.
 #[derive(Default)]
 pub(super) struct State {
+    brief_dates: HashMap<String, u32>,
     /// The current socket's way out, while there is one.
     out: Option<UnboundedSender<Out>>,
     /// Its relay said it sends notifications to Ghost for iPhone.
@@ -948,6 +949,41 @@ pub(super) fn queued_failed(shared: &Shared, queued: &Queued, why: &str, asking:
         payload.queued = Some(queued.id.clone());
         payload.asking_count = asking;
         alert(shared, &host_id, target, payload, TTL);
+    }
+}
+
+/// Only a phone whose owner opted into briefs about all chats on this computer.
+/// One message per profile and calendar day, even with several scheduled links.
+pub(super) fn brief(shared: &Shared, scope: &str, date: u32, text: &str) {
+    let (host, targets) = {
+        let registry = lock(&shared.registry);
+        if registry.scope() != scope || !registry.enabled() {
+            return;
+        }
+        let targets: Vec<_> = registry
+            .push_targets()
+            .into_iter()
+            .filter(|target| {
+                target
+                    .push
+                    .as_ref()
+                    .is_some_and(|push| Kind::Brief.wanted(&push.prefs))
+            })
+            .collect();
+        (registry.host_id().to_owned(), targets)
+    };
+    if targets.is_empty() || lock(&shared.push).brief_dates.insert(scope.into(), date) == Some(date)
+    {
+        return;
+    }
+    for target in targets {
+        let Ok(mut payload) = Payload::new(Kind::Brief, &shared.config.host_name, now()) else {
+            continue;
+        };
+        payload.title = Some("Daily brief".into());
+        // Keep conversation titles and account usage off the lock screen.
+        payload.line = Some(one_line(text, LINE));
+        alert(shared, &host, &target, payload, TTL);
     }
 }
 

@@ -1027,6 +1027,7 @@ impl bot::Later for LinkLater {
             let mut answer = bot::Answer::ok(
                 crate::brief::build(self.link.as_ref(), &link, now())
                     .await?
+                    .map(|daily| daily.text)
                     .unwrap_or_else(|| "No news in the chats this bot follows.".into()),
             );
             answer.heard = self
