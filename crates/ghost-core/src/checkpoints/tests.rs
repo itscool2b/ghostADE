@@ -49,6 +49,53 @@ fn rig_with_nested_data(depth: usize) -> Rig {
     }
 }
 
+#[tokio::test]
+async fn a_reader_hides_the_whole_secret_before_the_diff_limit() {
+    use crate::project_env::{ChatEnv, Masker, OpenVar};
+    let rig = rig();
+    let word = "orchid";
+    let masker = Masker::new(&ChatEnv::new(
+        None,
+        vec![OpenVar {
+            name: "LABEL".into(),
+            secret: true,
+            value: Some(zeroize::Zeroizing::new(word.into())),
+            updated_at: 0,
+        }],
+    ));
+    let path = "long.txt";
+    let source = format!("{}{word} ends here", "x".repeat(DIFF_TEXT_LIMIT - 3));
+    std::fs::write(rig.work.join(path), &source).unwrap();
+    let checkpoint = rig
+        .service
+        .capture(&rig.chat, &rig.folder, &rig.work, &crate::ids::new_id())
+        .await
+        .expect("checkpoint");
+    std::fs::write(rig.work.join(path), format!("{word} changed")).unwrap();
+    let diff = rig
+        .service
+        .diff_masked(
+            &rig.chat,
+            &rig.folder,
+            &rig.work,
+            &checkpoint.id,
+            path,
+            Some(&masker),
+        )
+        .await
+        .expect("masked diff");
+    assert!(diff.truncated);
+    assert!(!diff.before.unwrap().contains("orc"));
+    assert_eq!(diff.after.as_deref(), Some("<SECRET> changed"));
+    let own = rig
+        .service
+        .diff(&rig.chat, &rig.folder, &rig.work, &checkpoint.id, path)
+        .await
+        .expect("local diff");
+    assert!(own.before.unwrap().ends_with("orc"));
+    assert_eq!(own.after.as_deref(), Some("orchid changed"));
+}
+
 #[cfg(windows)]
 #[tokio::test]
 async fn checkpoint_refs_work_beyond_the_legacy_windows_path_limit() {

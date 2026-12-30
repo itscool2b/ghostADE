@@ -207,7 +207,7 @@ async fn notes(
     match action {
         Notes::List => {
             let memory = sessions
-                .read_project_memory(project)
+                .bot_read_project_memory(project)
                 .await
                 .map_err(|error| failed(error.into()))?;
             Ok(data(json!(
@@ -222,7 +222,7 @@ async fn notes(
         }
         Notes::Read(name) => {
             let note = sessions
-                .read_memory_note(project, &name)
+                .bot_read_memory_note(project, &name)
                 .await
                 .map_err(|error| failed(error.into()))?;
             Ok(data(json!({

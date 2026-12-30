@@ -523,6 +523,21 @@ impl Checkpoints {
         checkpoint_id: &str,
         path: &str,
     ) -> Result<ChangeDiff> {
+        self.diff_masked(chat_id, folder_id, folder, checkpoint_id, path, None)
+            .await
+    }
+
+    /// The same file and limits for a reader, hiding values in the full file before the
+    /// per-side byte limit is applied. The ordinary editor still sees the original bytes.
+    pub(crate) async fn diff_masked(
+        &self,
+        chat_id: &str,
+        folder_id: &str,
+        folder: &Path,
+        checkpoint_id: &str,
+        path: &str,
+        masker: Option<&crate::project_env::Masker>,
+    ) -> Result<ChangeDiff> {
         scan::validate(path)?;
         let (_owner, manifest, operation) = self
             .checkpoint_operation(chat_id, folder_id, folder, checkpoint_id)
@@ -567,7 +582,10 @@ impl Checkpoints {
                 return None;
             }
             bytes.map(|bytes| {
-                let mut value = String::from_utf8_lossy(&bytes).into_owned();
+                let original = String::from_utf8_lossy(&bytes);
+                let mut value = masker
+                    .and_then(|m| m.mask_for_reader(&original))
+                    .unwrap_or_else(|| original.into_owned());
                 let mut end = value.len().min(DIFF_TEXT_LIMIT);
                 while !value.is_char_boundary(end) {
                     end -= 1;

@@ -88,9 +88,6 @@ async fn factory(
     }
     if op == Operation::Board {
         let masker = sessions.chat_masker(chat).await.map_err(|_| refused())?;
-        if masker.is_blind() {
-            return Err(refused());
-        }
         return Ok(board(&snapshot, |title| masker.mask_for_reader(title)));
     }
     let trigger = matches!(op, Operation::Goal(_) | Operation::ResumeFactory);
