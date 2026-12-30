@@ -533,9 +533,9 @@ Readable chat export and portable folder resolution are also implemented with fo
 verification; their final integrated Windows/macOS qualification remains pending. The account
 lifecycle that stood here (recovery, passphrase storage, reset sync, device removal, Keep as Local
 and Local import) was removed with Ghost's accounts on 16 November 2026.
-Exact older-message native truncation/fork and Pi steering remain unsupported where the recorded
-protocol cannot safely identify the requested boundary; the visible reviewed handoff keeps the source
-conversation intact.
+Exact older-message native truncation/fork remains unsupported where the recorded protocol cannot
+safely identify the requested boundary; the visible reviewed handoff keeps the source conversation
+intact.
 
 Source references checked for this implementation:
 [Tauri Windows installers](https://v2.tauri.app/distribute/windows-installer/),

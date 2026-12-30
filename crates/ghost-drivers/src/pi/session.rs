@@ -5,7 +5,7 @@ use super::{
 };
 use crate::driver::{
     DriverCommand, DriverContext, DriverError, DriverEvent, DriverExit, DriverStatus,
-    LoggedCommand, ReadyInfo, ResumeOutcome, SessionSetup, SteerResult, StopPlan,
+    LoggedCommand, ReadyInfo, ResumeOutcome, SessionSetup, SteerFate, SteerResult, StopPlan,
 };
 use futures::future::BoxFuture;
 use ghost_process::{
@@ -33,9 +33,6 @@ const COMPACT_DEADLINE: Duration = Duration::from_secs(30 * 60);
 /// chat's status row shows), and how many entries are tracked.
 const STATUS_CHARS: usize = 79;
 const STATUS_ENTRIES: usize = 32;
-/// Said when Pi settled or stopped with a steering message it had queued but not yet read: the
-/// queue is cleared so the message cannot open the next prompt.
-const STEER_DROPPED: &str = "Pi finished before it read your steering message, so it was not delivered. Send it again as a new message.";
 fn error(message: impl Into<String>) -> DriverError {
     DriverError {
         kind: ErrorKind::ProtocolError,
@@ -280,14 +277,12 @@ enum Purpose {
     Setting(Option<Reply>),
     /// A steer for this aura turn. Pi queues it and reads it before its next model call.
     Steer {
-        turn: String,
+        steer: Steer,
         reply: Option<oneshot::Sender<SteerResult>>,
     },
-    /// Clears steering Pi queued after the turn it was meant for settled. `notify` says the
-    /// message was already reported delivered, so dropping it needs a notice.
-    Strand {
-        notify: bool,
-    },
+    /// Takes back the steering Pi still holds once nothing will read it, so that it cannot open
+    /// the next prompt.
+    Strand,
     /// A `ghost-control` command to Ghost's control extension. It counts once the extension's
     /// report with the same `seq` says the change took.
     Control {
@@ -302,6 +297,14 @@ enum Purpose {
     },
     /// Takes back a follow-up Pi queued as its run ended, to send it again as a prompt.
     Requeue,
+}
+/// A message sent into the running turn.
+#[derive(Debug)]
+struct Steer {
+    message_id: String,
+    turn: String,
+    /// What Pi's queue lists it as.
+    text: String,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Want {
@@ -394,6 +397,8 @@ struct Session {
     run_failed: bool,
     /// Steering messages Pi last reported in its queue (`queue_update`).
     queued_steering: usize,
+    /// The messages Pi queued for a turn and is not known to have read, oldest first.
+    steers: Vec<Steer>,
     /// Follow-up messages Pi last reported in its queue.
     queued_follow_ups: usize,
     /// The prompt of the open turn, when it went to Pi as a follow-up of work Pi was doing, to
@@ -458,7 +463,10 @@ impl Session {
             },
         });
     }
+    /// Whether Pi is idle. It is not while a message is unaccounted for: what became of it is said
+    /// first.
     fn idle(&mut self, idle: bool) {
+        let idle = idle && self.steers.is_empty();
         if self.idle != idle {
             self.idle = idle;
             self.outbox.push_back(DriverEvent::RunState { idle });
@@ -520,7 +528,7 @@ impl Session {
                     Purpose::Setting(_)
                         | Purpose::Clear
                         | Purpose::Abort
-                        | Purpose::Strand { .. }
+                        | Purpose::Strand
                         | Purpose::Control { .. }
                         | Purpose::Requeue
                 ) || (self.ready && matches!(p.purpose, Purpose::State | Purpose::Levels))
@@ -788,6 +796,11 @@ impl Session {
         for event in self.translator.close_open() {
             self.emit(event);
         }
+        // Pi runs again for steering it holds before it settles: with an empty queue the turn read
+        // every message, and what is left came too late for it and is taken back.
+        if self.queued_steering == 0 {
+            self.steers_left(&Value::Null, true);
+        }
         if let Some(turn) = self.turn.take() {
             self.withdraw(Some(&turn));
             self.outbox.push_back(DriverEvent::TurnEnded {
@@ -796,6 +809,9 @@ impl Session {
                 usage: self.translator.usage(),
                 error: err,
             });
+        }
+        if !self.steers.is_empty() {
+            self.clear_stranded();
         }
     }
     fn withdraw(&mut self, turn: Option<&str>) {
@@ -883,6 +899,7 @@ impl Session {
     fn steer(
         &mut self,
         turn_id: String,
+        message_id: String,
         parts: &[PromptPart],
         reply: oneshot::Sender<SteerResult>,
     ) {
@@ -916,30 +933,77 @@ impl Session {
             }
         };
         request["type"] = json!("steer");
+        let steer = Steer {
+            message_id,
+            turn: turn_id,
+            text: request["message"].as_str().unwrap_or_default().into(),
+        };
         self.request(
             request,
             Purpose::Steer {
-                turn: turn_id,
+                steer,
                 reply: Some(reply),
             },
             false,
             None,
         );
     }
-    /// Clears steering Pi still holds once nothing will read it, unless a clear is already due.
-    fn clear_stranded(&mut self, notify: bool) {
+    /// Takes back steering Pi still holds once nothing will read it, unless that is already due.
+    fn clear_stranded(&mut self) {
         if self.queued_steering == 0
             || self.stopping
             || self.pending.values().any(|p| {
                 matches!(
                     p.purpose,
-                    Purpose::Clear | Purpose::Strand { .. } | Purpose::Requeue
+                    Purpose::Clear | Purpose::Strand | Purpose::Requeue
                 )
             })
         {
             return;
         }
-        self.query("clear_queue", Purpose::Strand { notify }, false);
+        self.query("clear_queue", Purpose::Strand, false);
+    }
+    /// Says what became of the messages sent into a turn, by the texts Pi's queue holds: one that
+    /// is not among them was read. With `given_back`, Pi held them until now and will not read
+    /// them; otherwise they still wait. How many texts were not Ghost's (an extension steers too).
+    fn steers_left(&mut self, queue: &Value, given_back: bool) -> usize {
+        let mut left: Vec<&str> = queue
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|text| text.as_str().unwrap_or_default())
+            .collect();
+        let mut waiting = Vec::new();
+        let mut settled = Vec::new();
+        // Of two with the same words, Pi reads the older one first.
+        for steer in std::mem::take(&mut self.steers).into_iter().rev() {
+            if let Some(at) = left.iter().rposition(|text| *text == steer.text) {
+                left.remove(at);
+                if given_back {
+                    settled.push((steer.message_id, SteerFate::Unread));
+                } else {
+                    waiting.push(steer);
+                }
+            } else if steer.text.starts_with('/') && !left.is_empty() {
+                // Pi queues a skill or a template with the words it stands for, so any of those
+                // left can be this one.
+                if given_back {
+                    settled.push((steer.message_id, SteerFate::Unknown));
+                } else {
+                    waiting.push(steer);
+                }
+            } else {
+                let turn_id = steer.turn;
+                settled.push((steer.message_id, SteerFate::Read { turn_id }));
+            }
+        }
+        waiting.reverse();
+        self.steers = waiting;
+        for (message_id, fate) in settled.into_iter().rev() {
+            self.outbox
+                .push_back(DriverEvent::Steered { message_id, fate });
+        }
+        left.len()
     }
     fn ui(&mut self, frame: Value) {
         let method = wire::text(&frame, "method").unwrap_or_default();
@@ -1190,7 +1254,7 @@ impl Session {
                         }
                         // Pi may still hold the message; a prompt waits for the clear, so
                         // failing to clear must stop the session rather than send it.
-                        Purpose::Strand { .. } => self.failure = Some(err),
+                        Purpose::Strand => self.failure = Some(err),
                         _ => self.notice(format!("Pi could not provide {command}.")),
                     }
                 } else {
@@ -1344,9 +1408,7 @@ impl Session {
                         Purpose::Requeue => {
                             self.queued_steering = 0;
                             self.queued_follow_ups = 0;
-                            if data["steering"].as_array().is_some_and(|s| !s.is_empty()) {
-                                self.notice(STEER_DROPPED);
-                            }
+                            self.steers_left(&data["steering"], true);
                             let taken = data["followUp"]
                                 .as_array()
                                 .is_some_and(|messages| !messages.is_empty());
@@ -1386,18 +1448,23 @@ impl Session {
                                     Some(error("Pi returned an unknown prompt disposition."))
                             }
                         },
-                        Purpose::Steer { turn, reply } => {
+                        Purpose::Steer { steer, reply } => {
                             let current = self.run_active
                                 && !self.interrupted
-                                && self.turn.as_deref() == Some(turn.as_str());
+                                && self.turn.as_deref() == Some(steer.turn.as_str());
                             let result = match wire::text(&data, "disposition") {
-                                // An input handler took it, or Pi queued it for this run.
+                                // An input handler took it.
                                 Some("handled") => SteerResult::Accepted,
-                                Some("queued") if current => SteerResult::Accepted,
+                                // It waits for this run's next model call. Pi's queue tells when
+                                // it was read.
+                                Some("queued") if current => {
+                                    self.steers.push(steer);
+                                    SteerResult::Waiting
+                                }
                                 Some("queued") => {
                                     // The turn settled while Pi took the message: nothing
                                     // will read it now, so it is cleared, never kept for later.
-                                    self.clear_stranded(false);
+                                    self.clear_stranded();
                                     SteerResult::Rejected {
                                         message: "The turn finished before Pi read this message, so it was not delivered.".into(),
                                     }
@@ -1410,25 +1477,22 @@ impl Session {
                                 let _ = reply.send(result);
                             }
                         }
-                        Purpose::Strand { notify } => {
+                        Purpose::Strand => {
                             self.queued_steering = 0;
-                            if notify && data["steering"].as_array().is_some_and(|s| !s.is_empty())
-                            {
-                                self.notice(STEER_DROPPED);
-                            }
+                            self.steers_left(&data["steering"], true);
+                            self.idle(!self.run_active && !self.compacting);
                         }
                         Purpose::Clear => {
                             self.queued_steering = 0;
                             self.queued_follow_ups = 0;
-                            if data["steering"].as_array().is_some_and(|s| !s.is_empty()) {
-                                self.notice("Pi had not read your steering message yet, so stopping dropped it.");
-                            }
-                            // Follow-ups an extension queued; Ghost's own is part of this turn.
+                            let steering = self.steers_left(&data["steering"], true);
+                            // Messages an extension queued; Ghost's own is part of this turn.
                             let ours = usize::from(self.follow_up.take().is_some());
                             let follow_ups = data["followUp"]
                                 .as_array()
                                 .map_or(0, Vec::len)
-                                .saturating_sub(ours);
+                                .saturating_sub(ours)
+                                + steering;
                             if follow_ups > 0 {
                                 self.notice(format!(
                                     "Pi had {follow_ups} queued follow-up message{} that stopping dropped.",
@@ -1546,9 +1610,8 @@ impl Session {
                 self.finish(reason, failure);
                 self.idle(!self.compacting);
                 self.interrupted = false;
-                // Pi runs again for steering it holds before settling, so any left now came too
-                // late for this turn.
-                self.clear_stranded(true);
+                // An extension's steering may not open the next prompt either.
+                self.clear_stranded();
                 if !self.stopping {
                     self.refresh();
                 }
@@ -1596,8 +1659,9 @@ impl Session {
             Some("queue_update") => {
                 self.queued_steering = frame["steering"].as_array().map_or(0, Vec::len);
                 self.queued_follow_ups = frame["followUp"].as_array().map_or(0, Vec::len);
+                self.steers_left(&frame["steering"], false);
                 if !self.run_active {
-                    self.clear_stranded(false);
+                    self.clear_stranded();
                 }
             }
             _ => {}
@@ -1650,10 +1714,10 @@ impl Session {
             }
             DriverCommand::Steer {
                 turn_id,
+                message_id,
                 parts,
                 reply,
-                ..
-            } => self.steer(turn_id, &parts, reply),
+            } => self.steer(turn_id, message_id, &parts, reply),
             DriverCommand::RewindFiles { reply, .. } => {
                 let _ = reply.send(Err(error(
                     "Pi does not support file rewind through this driver.",
@@ -1858,7 +1922,7 @@ impl Session {
                     Purpose::Prompt
                     | Purpose::Clear
                     | Purpose::Abort
-                    | Purpose::Strand { .. }
+                    | Purpose::Strand
                     | Purpose::Requeue => {
                         self.failure = Some(error("Pi did not acknowledge a required command."))
                     }
@@ -2098,6 +2162,7 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
         last_error: None,
         run_failed: false,
         queued_steering: 0,
+        steers: Vec::new(),
         queued_follow_ups: 0,
         follow_up: None,
         token,

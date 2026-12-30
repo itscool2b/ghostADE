@@ -1021,6 +1021,9 @@ pub enum Op {
     QueueReleaseAll {
         chat_id: String,
     },
+    /// What became of a message sent into a running turn, or one that belongs to another turn than
+    /// the one it was sent into. One that finds nothing to change does nothing.
+    Steering(steering::Command),
     /// History read through the actor's outbox, so a page follows every write the actor queued
     /// before it. The latest page is `before_seq = next_seq`.
     ReadPage {
@@ -1121,6 +1124,9 @@ pub struct ChatAccountRecord {
     /// The prompt that limit put back in the queue, held.
     #[serde(default)]
     pub held_prompt: Option<String>,
+    /// More prompts it stopped after that one, in their order: the agent's session holds them all.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub held_after: Vec<String>,
 }
 
 /// The device setting that keeps a chat's account choice and usage limit.

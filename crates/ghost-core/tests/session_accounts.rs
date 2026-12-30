@@ -10,13 +10,13 @@ use std::sync::{Arc, Mutex};
 
 use ghost_core::agent_accounts::{AgentAccountsStore, TokenVault};
 use ghost_drivers::driver::{
-    DriverError, DriverEvent, DriverExit, LoggedCommand, ReadyInfo, ResumeOutcome,
+    DriverError, DriverEvent, DriverExit, LoggedCommand, ReadyInfo, ResumeOutcome, SteerResult,
 };
 use ghost_drivers::testing::{CommandMatch, ScriptedDriver, Step};
 use ghost_process::EnvKey;
 use ghost_protocol::{
-    AccountSwitch, ErrorKind, GhostEvent, HoldCause, LimitKind, LimitWindow, PromptOrigin,
-    QueueWait, SessionStatus, StopReason, UsageLimit,
+    AccountSwitch, Capabilities, ErrorKind, GhostEvent, HoldCause, LimitKind, LimitWindow,
+    PromptOrigin, QueueWait, SessionStatus, StopReason, UsageLimit,
 };
 use support::*;
 
@@ -1051,6 +1051,100 @@ async fn send_after_a_limit_continues_where_it_stopped() {
     assert_eq!(after.snapshot.session.usage_limit, None);
     assert!(after.snapshot.queue.is_empty());
     assert_eq!(h.factory.setups().len(), 1, "nothing started again");
+}
+
+/// A message sent into a turn whose arrival nobody could confirm waits for the person, on the next
+/// account too: the switch sends the continuation by itself, and not what the agent may have read.
+#[tokio::test(start_paused = true)]
+async fn a_message_the_agent_may_have_read_stays_held_on_the_next_account() {
+    let steerable = DriverEvent::Ready(ReadyInfo {
+        capabilities: Capabilities {
+            steer: true,
+            interrupt: true,
+            ..Capabilities::default()
+        },
+        ..ready_info("n1")
+    });
+    let (first, first_handle) = ScriptedDriver::new(script(
+        Step::Emit(steerable),
+        vec![Step::Expect(CommandMatch::Prompt)],
+    ));
+    let (second, second_handle) = ScriptedDriver::new(script(resumed_step("n1"), done_turn()));
+    let h = Harness::with(vec![first, second], options());
+    let vault = Arc::new(Vault::default());
+    let work = with_work(&h, &vault).await;
+    let chat = h.chat_with("claude").await;
+    let sink = Sink::new("main");
+    h.manager
+        .attach(&chat.id, sink.clone())
+        .await
+        .expect("attach");
+    h.status(&chat.id, SessionStatus::Ready).await;
+    let hello = h.manager.send(&chat.id, "hello".into()).await;
+    let hello = hello.expect("send").prompt_id;
+    let turn = prompt_turn(&first_handle).await;
+    let aside = h.manager.send(&chat.id, "aside".into()).await;
+    let aside = aside.expect("queue").prompt_id;
+    first_handle.set_steer_reply(SteerResult::Unconfirmed {
+        message: "No answer came.".into(),
+    });
+    let sent = h.manager.send_now(&chat.id, &aside).await;
+    assert!(sent.is_err(), "nobody knows whether it was read: {sent:?}");
+
+    first_handle.emit(limits(100.0));
+    first_handle.emit(DriverEvent::UsageLimit(limit()));
+    first_handle.emit(DriverEvent::TurnEnded {
+        turn_id: turn,
+        stop_reason: StopReason::Error,
+        usage: None,
+        error: Some(DriverError {
+            kind: ErrorKind::UsageLimit,
+            message: limit().message,
+            detail: None,
+        }),
+    });
+    sink.wait_for("the stopped prompt listed", |event| {
+        matches!(event, GhostEvent::PromptLifecycle { prompt_id, held: Some(true), .. } if *prompt_id == hello)
+    })
+    .await;
+    h.manager
+        .switch_chat_account(&chat.id, "claude", Some(work))
+        .await
+        .expect("switch");
+    let sent = prompt_text(&command(&second_handle, CommandMatch::Prompt).await);
+    assert!(sent.contains(CONTINUATION), "{sent}");
+    sink.wait_for("the continuation's turn over", |event| {
+        matches!(
+            event,
+            GhostEvent::TurnEnded {
+                stop_reason: StopReason::EndTurn,
+                ..
+            }
+        )
+    })
+    .await;
+    // Room for a message that would go by itself.
+    tokio::time::sleep(std::time::Duration::from_mins(5)).await;
+    assert_eq!(prompts(&second_handle).len(), 1, "nothing went after it");
+    let queue = h.queue(&chat.id).await;
+    let waiting: Vec<(&str, bool)> = queue
+        .iter()
+        .map(|row| (row.prompt_id.as_str(), row.held))
+        .collect();
+    assert_eq!(waiting, [(aside.as_str(), true)], "it waits, still held");
+    assert_eq!(
+        wait_now(&h, &chat.id).await,
+        Some(QueueWait::Held {
+            after: HoldCause::Unconfirmed
+        })
+    );
+    // The person sends it again, and it goes.
+    h.manager
+        .send_now(&chat.id, &aside)
+        .await
+        .expect("send it again");
+    let again = prompt_text(&command(&second_handle, CommandMatch::Prompt).await);
+    assert!(again.contains("aside"), "{again}");
 }
 
 /// The snapshot once the agent reported the usage limit, its turn still under way.

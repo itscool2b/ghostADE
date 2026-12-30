@@ -128,8 +128,8 @@ export const TOUR_STOPS: readonly TourStop[] = [
     topic: "agents",
     place: "chat",
     side: "above",
-    title: "Guide the next turn",
-    body: "Choose a model or dictate a message here. While the agent works, send guidance now or queue it for the next turn.",
+    title: "Guide an agent at work",
+    body: "Choose a model or dictate a message here. While the agent works, Steer puts it into the running turn and nothing stops. Queue keeps it for the next turn.",
   },
   {
     id: "review-plans",

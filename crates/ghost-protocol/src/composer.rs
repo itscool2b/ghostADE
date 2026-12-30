@@ -15,6 +15,22 @@ crate::lenient::lenient_enum! {
     fallback = Unconfirmed;
 }
 
+crate::lenient::lenient_enum! {
+    /// How far a message sent into a running turn is, where its state says too little.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+    #[serde(rename_all = "snake_case")]
+    pub enum SteeringStep {
+        /// With `pending`: the agent has the message and reads it at its next step.
+        Waiting = "waiting",
+        /// With `rejected`: the turn did not take the message, and it is not lost. It stands in
+        /// the queue or in a later turn now, so its turn no longer shows it.
+        Moved = "moved",
+    }
+    fallback = Waiting;
+}
+
+/// `accepted` once the agent has the message, also before it reads it: from then on the message is
+/// Ghost's to deliver, and nobody has to send it again.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct SteeringAck {
     pub message_id: String,

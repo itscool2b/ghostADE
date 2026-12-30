@@ -27,7 +27,10 @@ checkpoints are, and Edit this message.
 When enabled, Ghost saves a checkpoint before dispatching an ordinary queued prompt. This provides
 consistent Changes and selected-file revert across native harnesses, with a delay before sending.
 The harness still owns model execution and its native tools. A failed capture holds the prompt;
-stopping a capture leaves it unsent. Native steering retains its existing separate lifecycle.
+stopping a capture leaves it unsent. A message sent into a running turn has no checkpoint of its
+own, and neither has the turn Claude Code opens for one that its turn ended without: the agent is at
+work in the folder by then. That turn has the message's UUID as its id, which is what Claude's own
+file checkpoint is asked for by.
 
 The opt-in default addresses the cost that remained after capture optimization. On the owner's
 Windows workspace, post-update checkpoint records showed about 10.5 seconds before publication

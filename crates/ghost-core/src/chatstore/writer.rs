@@ -533,6 +533,17 @@ impl Pending {
                 ticket.forget.push((OwnerKind::Queued, id.clone()));
                 known(&self.queued, id)
             }
+            Op::Steering(command) => {
+                use super::steering::Command;
+                let (Command::Begin { chat_id, .. } | Command::Finish { chat_id, .. }) = command;
+                if let Command::Finish {
+                    taken: Some(id), ..
+                } = command
+                {
+                    ticket.forget.push((OwnerKind::Queued, id.clone()));
+                }
+                Attribution::Chat(chat_id.clone())
+            }
             Op::ReadPage { .. } | Op::Barrier(_) => Attribution::None,
         };
         ticket
@@ -658,6 +669,7 @@ pub(crate) fn op_bytes(op: &Op) -> usize {
         | Op::ReadPage { .. }
         | Op::SaveNativeIdentity { .. }
         | Op::Barrier(_) => SMALL,
+        Op::Steering(command) => command.bytes(),
     }
 }
 
@@ -1001,6 +1013,7 @@ pub(crate) fn op_name(op: &Op) -> &'static str {
         Op::QueueRemove { .. } => "queue_remove",
         Op::QueueHoldAll { .. } => "queue_hold_all",
         Op::QueueReleaseAll { .. } => "queue_release_all",
+        Op::Steering(_) => "steering",
         Op::ReadPage { .. } => "read_page",
         Op::Barrier(_) => "barrier",
     }
@@ -1600,7 +1613,7 @@ impl Writer {
                 let result = if matches!(self.mode, Mode::Damaged) {
                     Err(StoreError::Damaged(DAMAGED.into()))
                 } else {
-                    self.write_tx(|conn| super::steering::execute(conn, now, command))
+                    self.write_tx(|conn| super::steering::execute(conn, now, &command))
                 };
                 let _ = reply.send(result);
             }
@@ -2419,6 +2432,7 @@ fn apply(
         Op::QueueReleaseAll { chat_id } => {
             sql(rows::queue_hold(conn, Some(chat_id), false).map(|_| ()))
         }
+        Op::Steering(command) => sql(super::steering::apply(conn, now, command).map(|_| ())),
         Op::ReadPage { .. } | Op::SaveNativeIdentity { .. } | Op::Barrier(_) => Ok(()),
     }
 }
@@ -2488,6 +2502,9 @@ enum DeadOp<'a> {
     QueueReleaseAll {
         chat_id: &'a str,
     },
+    Steering {
+        command: &'a super::steering::Command,
+    },
     #[cfg(test)]
     TestPanic,
 }
@@ -2547,6 +2564,7 @@ fn dead_letter<'a>(item: &'a Item, error: &'a str, at: i64) -> Option<DeadLetter
             Op::QueueRemove { id } => DeadOp::QueueRemove { id },
             Op::QueueHoldAll { chat_id } => DeadOp::QueueHoldAll { chat_id },
             Op::QueueReleaseAll { chat_id } => DeadOp::QueueReleaseAll { chat_id },
+            Op::Steering(command) => DeadOp::Steering { command },
             Op::ReadPage { .. } | Op::SaveNativeIdentity { .. } | Op::Barrier(_) => return None,
         },
         Work::Request(_) => return None,

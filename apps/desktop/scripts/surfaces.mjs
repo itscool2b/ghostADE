@@ -533,6 +533,32 @@ export const SURFACES = [
       await page.getByTestId("queued-edit-input").waitFor();
     },
   },
+  // A message sent at once while a turn runs: into the turn, or instead of it. The button says
+  // which, and so does the line beside it; what the turn did not take is back, with the reason.
+  { name: "queue-send-now", query: "preview=steering&queued=2" },
+  { name: "queue-stop-and-send", query: "preview=steering&case=unsupported&queued=2" },
+  { name: "queue-held-working", query: "preview=steering&case=unsupported&queued=3&held=stop" },
+  { name: "queue-unconfirmed", query: "preview=steering&queued=2&held=unconfirmed" },
+  {
+    name: "queue-send-now-refused",
+    query: "preview=steering&queued=2",
+    steps: async (page) => {
+      await page.getByTestId("queue-send-now").click();
+      await page.locator('[data-steering-state="pending"]').waitFor();
+      await page.getByRole("button", { name: "Reject", exact: true }).click();
+      await page.getByTestId("queued-error").waitFor();
+    },
+  },
+  {
+    name: "chat-steer-waiting",
+    query: "preview=steering",
+    steps: async (page) => {
+      await page.getByTestId("composer-input").fill("Skip the slow ones");
+      await page.getByTestId("composer-steer").click();
+      await page.getByRole("button", { name: "Take", exact: true }).click();
+      await page.locator('[data-steering-state="waiting"]').waitFor();
+    },
+  },
   // What an agent asks for, in each shape its request can have.
   ...[
     "script",

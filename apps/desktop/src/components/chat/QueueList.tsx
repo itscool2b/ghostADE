@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp, Pencil, X } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { QueuedPrompt } from "../../bindings";
+import type { QueueError } from "../../lib/chat/chatStore";
 import {
   type MessageCard,
   mayHaveAttachments,
@@ -8,7 +9,7 @@ import {
   presentMessage,
 } from "../../lib/chat/messageMedia";
 import { queuedWords } from "../../lib/chat/projectEvent";
-import type { QueueWaitView } from "../../lib/chat/queueWait";
+import { type QueueWaitView, sendWords } from "../../lib/chat/queueWait";
 import { composing } from "../../lib/composing";
 import { fitTextarea } from "../../lib/fitTextarea";
 import { steady } from "../../lib/steady";
@@ -74,17 +75,23 @@ type RowAction = "edit" | "up" | "down";
  * The head says in plain words why the next message waits, with what helps: Send now while the
  * agent works or finishes its turn, Start after a failed start, Recreate folder for a missing
  * worktree, and for a held message Send it now or Discard (with Send all when several are held;
- * each later held row has its own Send). "Send queued" shows whenever the session says some are
- * held while something else is the reason.
+ * each later held row has its own Send). One the agent may have read already says Send it again.
+ * "Send queued" shows whenever the session says some are held while something else is the reason.
+ *
+ * Whatever sends a message while a turn runs says what that does to the turn, on the button and in
+ * the line beside it: with an agent that reads it there nothing stops, and with one that cannot the
+ * button is Stop and send.
  *
  * A row's words can be edited in place (Enter saves, Esc cancels), and Move up and Move down
  * reorder it from the keyboard as well as the pointer: the controls show under the hand and
- * whenever focus is in the row.
+ * whenever focus is in the row. What went wrong with a message, such as a turn that did not take
+ * it, stands under its words, whole.
  */
 export const QueueList = steady(function QueueList({
   queue,
   held,
   wait = null,
+  error = null,
   onRemove,
   onSendQueued,
   onSendNow,
@@ -100,6 +107,8 @@ export const QueueList = steady(function QueueList({
   readonly held: boolean;
   /** Why the next message waits (`SessionInfo.queue_wait` in words). */
   readonly wait?: QueueWaitView | null;
+  /** What went wrong with one of the messages, said on its row. */
+  readonly error?: QueueError | null;
   readonly onRemove: (promptId: string) => void;
   readonly onSendQueued: () => void;
   /** "Send now" for the next message, and Send for one held message. */
@@ -117,6 +126,7 @@ export const QueueList = steady(function QueueList({
   readonly onMove?: (promptId: string, index: number) => Promise<void>;
 }) {
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
+  const lineId = useId();
   const list = useRef<HTMLUListElement>(null);
   const refocus = useRef<{ id: string; action: RowAction } | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: Focus returns after the queue or the editor changes.
@@ -154,24 +164,33 @@ export const QueueList = steady(function QueueList({
   const heldHead =
     action === "send_held" ? (queue.find((row) => row.held) ?? queue[0] ?? null) : null;
   const heldCount = Math.max(1, queue.filter((row) => row.held).length);
+  const { sends = "next", sendTip = null, sendLine = null } = wait ?? {};
+  const describedBy = sendLine === null ? undefined : lineId;
   return (
     <section className="chat-queue-list" aria-label="Queued messages" data-testid="queue">
       <div className="chat-queue-head">
         {wait ? (
-          <span
-            className="chat-queue-reason"
-            data-testid="queue-reason"
-            data-test-reason={wait.reason}
-            data-failed={wait.failed ? "" : undefined}
-            title={wait.detail ?? undefined}
-            role="status"
-          >
-            <span className="chat-queue-dot" aria-hidden="true" />
-            <span className="chat-queue-why">
-              {wait.text}
-              {queue.length > 0 ? <span className="chat-queue-count"> · {count}</span> : null}
+          <div className="chat-queue-said">
+            <span
+              className="chat-queue-reason"
+              data-testid="queue-reason"
+              data-test-reason={wait.reason}
+              data-failed={wait.failed ? "" : undefined}
+              title={wait.detail ?? undefined}
+              role="status"
+            >
+              <span className="chat-queue-dot" aria-hidden="true" />
+              <span className="chat-queue-why">
+                {wait.text}
+                {queue.length > 0 ? <span className="chat-queue-count"> · {count}</span> : null}
+              </span>
             </span>
-          </span>
+            {sendLine === null ? null : (
+              <span className="chat-queue-does" id={lineId} data-testid="queue-does">
+                {sendLine}
+              </span>
+            )}
+          </div>
         ) : (
           <span>{count}</span>
         )}
@@ -181,10 +200,11 @@ export const QueueList = steady(function QueueList({
               type="button"
               className="g-button g-button-24"
               data-testid="queue-send-now"
-              title={wait?.detail ?? "Send the next message now"}
+              title={sendTip ?? "Send the next message now"}
+              aria-describedby={describedBy}
               onClick={() => onSendNow(next)}
             >
-              Send now
+              {sendWords(sends, "Send now")}
             </button>
           ) : null}
           {action === "start" && onStart ? (
@@ -219,10 +239,11 @@ export const QueueList = steady(function QueueList({
                   type="button"
                   className="g-button g-button-24"
                   data-testid="queue-send-held"
-                  title="Send the held message now; the messages after it follow"
+                  title={sendTip ?? "Send the held message now; the messages after it follow"}
+                  aria-describedby={describedBy}
                   onClick={() => onSendNow(heldHead.prompt_id)}
                 >
-                  Send it now
+                  {sendWords(sends, wait?.again ? "Send it again" : "Send it now")}
                 </button>
               ) : null}
               <button
@@ -273,6 +294,7 @@ export const QueueList = steady(function QueueList({
               data-test-prompt-id={row.prompt_id}
               data-test-held={String(row.held)}
               data-editing={editing?.id === row.prompt_id ? "" : undefined}
+              data-failed={error?.promptId === row.prompt_id ? "" : undefined}
             >
               {editing?.id === row.prompt_id && onEdit ? (
                 <QueueEditor
@@ -344,18 +366,23 @@ export const QueueList = steady(function QueueList({
                       type="button"
                       className="g-button g-button-ghost g-button-24 chat-queue-send"
                       data-testid="queued-send"
-                      aria-label="Send this message now"
-                      title="Send this message now; the others stay held"
+                      aria-label={
+                        sends === "stops_turn"
+                          ? "Stop and send this message"
+                          : "Send this message now"
+                      }
+                      title={sendTip ?? "Send this message now; the others stay held"}
+                      aria-describedby={describedBy}
                       onClick={() => onSendNow(row.prompt_id)}
                     >
-                      Send
+                      {sendWords(sends, "Send")}
                     </button>
                   ) : row === heldHead && heldCount > 1 && onSendNow ? (
                     <span
                       className="g-button g-button-24 chat-queue-send chat-queue-send-room"
                       aria-hidden="true"
                     >
-                      Send
+                      {sendWords(sends, "Send")}
                     </span>
                   ) : null}
                   <button
@@ -368,6 +395,15 @@ export const QueueList = steady(function QueueList({
                   >
                     <X size={14} />
                   </button>
+                  {error?.promptId === row.prompt_id ? (
+                    <p
+                      className="ui-error chat-queue-error"
+                      role="alert"
+                      data-testid="queued-error"
+                    >
+                      {error.message}
+                    </p>
+                  ) : null}
                 </>
               )}
             </li>

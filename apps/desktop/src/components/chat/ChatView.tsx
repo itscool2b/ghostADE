@@ -27,7 +27,7 @@ import { type ChatState, ChatStore } from "../../lib/chat/chatStore";
 import { FileLinkContext, type FileLinks, FileResolver } from "../../lib/chat/fileLinks";
 import { takeFirstMessage } from "../../lib/chat/firstMessage";
 import { errorActions } from "../../lib/chat/present";
-import { queueWaitView } from "../../lib/chat/queueWait";
+import { queueWaitView, sendWay } from "../../lib/chat/queueWait";
 import { useReviewComments } from "../../lib/chat/review";
 import { stepText, switchAgent, switchLaterGoes, switchWhen } from "../../lib/chat/switchAgent";
 import { newestTurnKey, shownTasks, taskDisplay, tasksByToolCall } from "../../lib/chat/tasks";
@@ -1538,10 +1538,14 @@ export const ChatView = steady(function ChatView({
   // The session's own word, not the marks: which prompts are held is exact only per snapshot.
   const held = state.session?.queue_held === true;
   const agentName = agent?.name ?? state.chat.agent_name;
-  // Every real agent can interrupt a turn; until its lists arrive, assume it can.
-  const canInterrupt = state.lists?.capabilities?.interrupt !== false;
-  const queueWait = queueWaitView(state.session?.queue_wait, agentName, {
-    canInterrupt,
+  const waits = state.session?.queue_wait;
+  const queueWait = queueWaitView(waits, agentName, {
+    sends: sendWay({
+      // Work that goes on after a turn reads as running too: nothing has to stop for a message then.
+      running: status === "running" && (state.openTurnId !== null || waits?.reason === "working"),
+      asks: pendingRequests.length > 0,
+      capabilities: state.lists?.capabilities,
+    }),
     canRecreate: missingTree !== null,
   });
   const annotationTarget: AnnotationTarget | undefined = transport.composer
@@ -1992,6 +1996,7 @@ export const ChatView = steady(function ChatView({
                       queue={state.queue}
                       held={held}
                       wait={queueWait}
+                      error={state.queueError}
                       onRemove={(promptId) => void store.cancelQueued(promptId)}
                       onSendQueued={() => void store.resumeQueue()}
                       onSendNow={(promptId) => void store.sendNow(promptId)}

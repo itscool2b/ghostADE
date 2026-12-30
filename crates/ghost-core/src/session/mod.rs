@@ -1249,10 +1249,15 @@ impl SessionManager {
             .await
     }
 
-    /// "Send now": the queued prompt goes next, released if it was held. A running turn is
-    /// interrupted first when the agent can interrupt one; an agent that only reports background
-    /// work gets it at once; a stopped agent starts. The other queued prompts keep their place and
-    /// hold. Answers the queue after the change.
+    /// "Send now": the queued prompt goes into the running turn when the agent takes messages
+    /// there, and nothing is stopped. Otherwise it goes next, released if it was held: a running
+    /// turn is interrupted first when the agent can interrupt one; an agent that only reports
+    /// background work gets it at once; a stopped agent starts. The other queued prompts keep
+    /// their place and hold.
+    ///
+    /// Answers the queue after the change, once it is known that the agent has the message. An
+    /// error says that the running turn did not take it or that nobody can say, and where the
+    /// message waits now.
     pub async fn send_now(
         &self,
         chat_id: &str,

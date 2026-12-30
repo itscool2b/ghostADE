@@ -7,6 +7,7 @@ use ghost_protocol::{
     GhostEvent, PermissionRequest, PromptOrigin, SessionStatus, StopReason, ToolCall, ToolStatus,
     UiPrompt, UiRequest,
     commands::{CommandRun, first_error, hide_secret_flags},
+    composer::SteeringState,
     session::{ChatSummary, HistoryItem},
     workspace::WorkspaceChat,
 };
@@ -99,6 +100,7 @@ pub fn digest(items: &[HistoryItem]) -> Digest {
     let mut turns: Vec<Turn> = Vec::new();
     let mut open = false;
     let mut users: HashMap<&str, (usize, Option<usize>)> = HashMap::new();
+    let mut unread: Vec<(usize, usize)> = Vec::new();
     let mut messages: HashMap<&str, (usize, usize)> = HashMap::new();
     let mut tools: HashMap<&str, (usize, usize)> = HashMap::new();
     let mut waiting: Vec<Waiting> = Vec::new();
@@ -141,6 +143,16 @@ pub fn digest(items: &[HistoryItem]) -> Digest {
                 match place {
                     (turn, None) => turns[turn].prompt.push_str(text),
                     (turn, Some(steer)) => turns[turn].steers[steer].1.push_str(text),
+                }
+            }
+            // The turn did not read it: it waits, or stands in a later turn.
+            GhostEvent::SteeringStatus {
+                message_id,
+                state: SteeringState::Rejected,
+                ..
+            } => {
+                if let Some(&(turn, Some(steer))) = users.get(message_id.as_str()) {
+                    unread.push((turn, steer));
                 }
             }
             GhostEvent::MessageDelta { message_id, text } => {
@@ -212,6 +224,11 @@ pub fn digest(items: &[HistoryItem]) -> Digest {
             }
             _ => {}
         }
+    }
+    unread.sort_unstable();
+    unread.dedup();
+    for (turn, steer) in unread.into_iter().rev() {
+        turns[turn].steers.remove(steer);
     }
     // An agent may ask by naming the call it announced, and no more: what that call holds is what
     // it asks for. The window shows the call above the request.
@@ -1402,6 +1419,37 @@ mod tests {
         assert_eq!(turn.ended, None);
         assert_eq!(digest.waiting.len(), 1);
         assert_eq!(digest.waiting[0].id(), "p2");
+    }
+
+    /// A message the turn did not read is told in the turn that did.
+    #[test]
+    fn a_message_that_moved_on_is_told_once() {
+        let status = |id: &str, state| GhostEvent::SteeringStatus {
+            message_id: id.into(),
+            state,
+            detail: None,
+            step: None,
+        };
+        let digest = digest(&items(vec![
+            started("t1"),
+            user("t1.u", "Fix it"),
+            status("s1", SteeringState::Pending),
+            user("s1", "And the docs"),
+            status("s2", SteeringState::Pending),
+            user("s2", "Use pnpm"),
+            status("s2", SteeringState::Accepted),
+            ended("t1", StopReason::EndTurn),
+            status("s1", SteeringState::Rejected),
+            started("s1"),
+            user("s1.u", "And the docs"),
+        ]));
+        assert_eq!(digest.turns.len(), 2);
+        assert_eq!(
+            digest.turns[0].steers,
+            [(PromptOrigin::Person, "Use pnpm".into())]
+        );
+        assert_eq!(digest.turns[1].prompt, "And the docs");
+        assert!(digest.turns[1].steers.is_empty());
     }
 
     #[test]

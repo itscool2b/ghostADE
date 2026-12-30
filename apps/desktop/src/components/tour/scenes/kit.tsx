@@ -540,7 +540,7 @@ export function Switch({ on, hand }: { readonly on: boolean; readonly hand?: str
 }
 
 /** What an agent is doing now, in one line. */
-export function Working({ words, agent }: { readonly words: string; readonly agent?: string }) {
+export function Working({ words, agent }: { readonly words: ReactNode; readonly agent?: string }) {
   return (
     <span className="scene-working">
       {agent ? (

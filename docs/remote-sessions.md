@@ -30,8 +30,8 @@ including in the tray.
      devices, a closed link), and offers the way back to the computer the page was with.
    - Ghost for iPhone pairs from the same code or link, scanned or pasted in the app. It asks
      first, as the page does, and nothing is sent before the tap.
-3. **Use it.** Open a chat to follow it live, send a message (it queues behind a running turn, as
-   in the app), stop a turn, answer a permission request or a question, start a chat in a
+3. **Use it.** Open a chat to follow it live, send a message (it queues behind a running turn, and
+   stops nothing), stop a turn, answer a permission request or a question, start a chat in a
    project's folder. Use **Model and agent** to change a model or thinking level. The computer
    confirms each change. Switching agents takes a separate tap and waits for the chat to be idle.
    Ghost follows the chat the computer returns, which can be the same chat.

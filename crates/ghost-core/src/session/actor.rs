@@ -507,6 +507,9 @@ struct OpenTurn {
     started: Instant,
     timing: PromptTiming,
     interrupt_requested: bool,
+    /// The agent went on by itself from a turn the usage limit stopped, with a message that turn
+    /// had not read. If the limit stops this one too, one continuation stands for both.
+    after_limit: bool,
     reply: ReplyHasher,
 }
 
@@ -893,7 +896,10 @@ pub(crate) struct ChatActor {
     progress: Option<mpsc::UnboundedReceiver<String>>,
     in_flight: FuturesUnordered<BoxFuture<'static, Done>>,
     organizing: bool,
-    steering_pending: bool,
+    /// Messages on their way into the running turn, in the order they were written.
+    steered: Vec<steering::Steered>,
+    /// Held messages the agent may have read already. Only the person sends one again.
+    unsure: Vec<String>,
     git_reservation: Option<String>,
     checkpointing: Option<(String, AbortHandle)>,
     checkpoint_capture: bool,
@@ -986,11 +992,12 @@ pub(crate) struct ChatActor {
     /// The start under way is a continue on another account: once it is ready the usage limit no
     /// longer applies, and the chat says where it went on.
     continuing: bool,
-    /// The prompt the usage limit put back in the queue, held, while it is there.
-    limit_held: Option<String>,
-    /// The prompt a continuation stands in for, until the agent says whether it resumed the
-    /// session that holds it. If it did not (a new or fresh session), the prompt goes in its place.
-    continued_from: Option<QueuedRow>,
+    /// The prompts the usage limit put back in the queue, held, while they are there: the stopped
+    /// turn's, and those of the turns after it that met the same limit ([`OpenTurn::after_limit`]).
+    limit_held: Vec<String>,
+    /// The prompts a continuation stands in for, until the agent says whether it resumed the
+    /// session that holds them. If it did not (a new or fresh session), they go in its place.
+    continued_from: Vec<QueuedRow>,
     /// What was last saved of the chat's account and limit, so only a change is written.
     saved_account: crate::chatstore::ChatAccountRecord,
     /// The running agent's own status line (`DriverEvent::AgentStatus`), shown beside the chat's
@@ -1109,10 +1116,13 @@ impl ChatActor {
             .limit
             .clone()
             .filter(|limit| limit.resets_at.is_none_or(|at| at > loaded_at));
-        let limit_held = chat_account
+        let limit_held: Vec<String> = chat_account
             .held_prompt
-            .clone()
-            .filter(|id| usage_limit.is_some() && queue.iter().any(|row| &row.id == id));
+            .iter()
+            .chain(&chat_account.held_after)
+            .filter(|id| usage_limit.is_some() && queue.iter().any(|row| row.id == **id))
+            .cloned()
+            .collect();
         let chosen_account = chat_account.account.clone();
         let account = match (&chosen_account, &chat_account.name) {
             (Some(crate::agent_accounts::ChatAccount::Added { id }), Some(name)) => {
@@ -1176,7 +1186,8 @@ impl ChatActor {
             progress: None,
             in_flight: FuturesUnordered::new(),
             organizing: false,
-            steering_pending: false,
+            steered: Vec::new(),
+            unsure: Vec::new(),
             git_reservation: None,
             checkpointing: None,
             checkpoint_capture: false,
@@ -1231,14 +1242,14 @@ impl ChatActor {
             chosen_account,
             account_restart: false,
             continuing: false,
-            hold_cause: if limit_held.is_some() {
-                HoldCause::UsageLimit
-            } else {
+            hold_cause: if limit_held.is_empty() {
                 // Every queued row of a loaded chat comes back held: Ghost restarted with it.
                 HoldCause::Restart
+            } else {
+                HoldCause::UsageLimit
             },
             limit_held,
-            continued_from: None,
+            continued_from: Vec::new(),
             saved_account: chat_account,
             agent_status: None,
             folder_state: FolderState::Ok,
@@ -1388,7 +1399,7 @@ impl ChatActor {
         reply: oneshot::Sender<Result<(), SessionError>>,
     ) {
         let result = if self.organizing
-            || self.steering_pending
+            || self.steering_pending()
             || self.driver.is_some()
             || self.preparing.is_some()
             || !self.retiring.is_empty()
@@ -1736,10 +1747,13 @@ impl ChatActor {
                 let result = self.require_workspace().map(|()| self.resume_queue());
                 drop(reply.send(result));
             }
-            ChatMsg::SendNow { prompt_id, reply } => {
-                let result = self.send_now(&prompt_id);
-                drop(reply.send(result));
-            }
+            ChatMsg::SendNow { prompt_id, reply } => match self.steerable(&prompt_id) {
+                Some(at) => self.steer_queued(at, reply),
+                None => {
+                    let result = self.send_now(&prompt_id);
+                    drop(reply.send(result));
+                }
+            },
             ChatMsg::Interrupt { reply } => {
                 self.interrupt();
                 drop(reply.send(Ok(())));
@@ -2033,7 +2047,7 @@ impl ChatActor {
             return;
         }
         if self.organizing
-            || self.steering_pending
+            || self.steering_pending()
             || self.driver.is_some()
             || self.preparing.is_some()
             || !self.retiring.is_empty()
@@ -2150,8 +2164,8 @@ impl ChatActor {
             self.conflict = false;
             // The earlier agent's account, its limit and its status line stay with it.
             self.usage_limit = None;
-            self.limit_held = None;
-            self.continued_from = None;
+            self.limit_held.clear();
+            self.continued_from.clear();
             self.continuing = false;
             self.account_restart = false;
             self.chosen_account = None;
@@ -2168,6 +2182,7 @@ impl ChatActor {
             // What was queued for the earlier agent goes to this one in order, the first message
             // with the handoff: the person chose to take it along ("Take them to Codex", or
             // "Continue with Codex" on a usage limit's card), so it goes now, starting the agent.
+            self.unsure.clear();
             self.release_holds();
             let ack = prompt.map(|(text,parts)| self.send(text,parts,PromptOrigin::Person)).transpose()?;
             self.advance();
@@ -2183,7 +2198,7 @@ impl ChatActor {
         reply: oneshot::Sender<Result<ghost_protocol::changes::RevertResult, SessionError>>,
     ) {
         if self.organizing
-            || self.steering_pending
+            || self.steering_pending()
             || self.driver.is_some()
             || self.preparing.is_some()
             || !self.retiring.is_empty()
@@ -2242,7 +2257,7 @@ impl ChatActor {
             return;
         }
         if moving
-            && (self.steering_pending
+            && (self.steering_pending()
                 || self.driver.is_some()
                 || self.preparing.is_some()
                 || !self.retiring.is_empty()
@@ -2399,6 +2414,7 @@ impl ChatActor {
                 preview: Some(preview),
                 held: Some(held),
                 origin: ghost_origin(origin),
+                place: None,
             },
             None,
         );
@@ -2452,7 +2468,7 @@ impl ChatActor {
             .is_some_and(|attempt| attempt.blocks_agent())
             && !self.organizing
             && !self.held()
-            && !self.steering_pending
+            && !self.steering_pending()
             && self.control_pending.is_none()
             && self.controls_valid()
             && !self.mcp_pending
@@ -2485,6 +2501,7 @@ impl ChatActor {
                 preview: None,
                 held: None,
                 origin: None,
+                place: None,
             },
             None,
         );
@@ -2595,10 +2612,12 @@ impl ChatActor {
         self.schedule_flush();
     }
 
-    /// "Send now": `prompt_id` goes next, released if it was held; the other prompts keep their
-    /// place and their hold. Then whatever stands in its way that the person may end is ended:
-    /// a running turn is interrupted when the agent can interrupt one, an agent that reports only
-    /// background work gets the prompt at once (it queues it), and a stopped agent starts. A
+    /// "Send now" for a message that cannot go into a running turn ([`Self::steerable`]): it goes
+    /// next, released if it was held; the other prompts keep their place and their hold. Then
+    /// whatever stands in its way that the person may end is ended: a running turn is interrupted
+    /// when the agent can do no better, an agent that reports only background work gets the prompt
+    /// at once (it queues it), and a stopped agent starts. An agent that takes messages into its
+    /// turn is never interrupted for one, also when it cannot take this one at the moment. A
     /// starting agent, an open request or a saving checkpoint still comes first.
     fn send_now(&mut self, prompt_id: &str) -> Result<Vec<QueuedPrompt>, SessionError> {
         self.require_workspace()?;
@@ -2614,6 +2633,7 @@ impl ChatActor {
         let from = self.waiting(prompt_id)?;
         let mut row = self.queue.remove(from);
         row.held = false;
+        self.unsure.retain(|unsure| unsure != prompt_id);
         self.queue.insert(0, row);
         self.save_order(Some(prompt_id));
         if self.can_dispatch() {
@@ -2633,6 +2653,7 @@ impl ChatActor {
                         .as_ref()
                         .is_none_or(|capabilities| capabilities.interrupt);
                     if interruptible
+                        && !self.can_steer()
                         && !self
                             .turn
                             .as_ref()
@@ -2732,13 +2753,15 @@ impl ChatActor {
         // The prompt a usage limit stopped is already in the session the agent holds: Send goes
         // on with the short continuation in its place, as a continue on another account does (on
         // another model, or after the reset), and a new session gets the prompt itself back.
-        if self.limit_held.is_some() {
+        if !self.limit_held.is_empty() {
             self.continuing = self.driver.is_none() && self.usage_limit.is_some();
             self.swap_in_continuation();
         }
         for row in &mut self.queue {
             row.held = false;
         }
+        self.unsure.clear();
+        self.release_steered();
         self.queue_op(Op::QueueReleaseAll {
             chat_id: self.chat_id.clone(),
         });
@@ -2756,10 +2779,13 @@ impl ChatActor {
     /// Holds every queued row. Rows typed afterwards are not held but wait behind the held ones,
     /// which go only when the person sends them (or are discarded): order is kept.
     fn hold_queue(&mut self, cause: HoldCause) {
-        if self.queue.iter().all(|row| row.held) {
+        let steered = self.hold_steered();
+        if !steered && self.queue.iter().all(|row| row.held) {
             return;
         }
         self.hold_cause = cause;
+        // The one that was on its way to the agent waits again, before all others.
+        let sending = self.sending_id().map(str::to_owned);
         let changed: Vec<_> = self
             .queue
             .iter_mut()
@@ -2774,6 +2800,7 @@ impl ChatActor {
                     preview: Some(cap_chars(row.text.clone(), PREVIEW_CHARS)),
                     held: Some(true),
                     origin: ghost_origin(row.origin),
+                    place: (sending.as_ref() == Some(&row.id)).then_some(0),
                 })
             })
             .collect();
@@ -2815,17 +2842,13 @@ impl ChatActor {
         if row.origin == PromptOrigin::Continuation {
             // The agent is on: whatever it resumed, the continuation is what goes now, and the
             // limit's card goes with it (a limit met again brings it back).
-            self.continued_from = None;
+            self.continued_from.clear();
             if self.usage_limit.take().is_some() {
                 self.info_dirty = true;
                 self.save_chat_account();
             }
         }
-        if self.limit_held.as_deref() == Some(row.id.as_str()) {
-            // The person sent the held prompt on as it was.
-            self.limit_held = None;
-            self.save_chat_account();
-        }
+        self.sent_on(&row.id);
         self.dispatch(Prompt {
             id: row.id,
             parts: if row.parts.is_empty() {
@@ -2839,6 +2862,14 @@ impl ChatActor {
             created_at: row.created_at,
             origin: row.origin,
         });
+    }
+
+    /// A prompt a usage limit held goes to the agent as it was: nothing stands in for it.
+    fn sent_on(&mut self, prompt_id: &str) {
+        if self.limit_held.iter().any(|held| held == prompt_id) {
+            self.limit_held.retain(|held| held != prompt_id);
+            self.save_chat_account();
+        }
     }
 
     /// Starts a turn for `prompt`: the turn's first rows go out in one `BeginTurn` (which removes
@@ -2876,6 +2907,7 @@ impl ChatActor {
                     preview: Some(preview),
                     held: Some(true),
                     origin: ghost_origin(prompt.origin),
+                    place: Some(0),
                 },
                 None,
             );
@@ -2920,6 +2952,7 @@ impl ChatActor {
                 preview: Some(cap_chars(prompt.text.clone(), PREVIEW_CHARS)),
                 held: None,
                 origin: ghost_origin(prompt.origin),
+                place: None,
             },
             None,
         );
@@ -3084,92 +3117,17 @@ impl ChatActor {
         } else {
             None
         };
-        let Some(driver) = &mut self.driver else {
+        let Some(commands) = self.driver.as_ref().map(|driver| driver.commands.clone()) else {
             return;
         };
-        let commands = driver.commands.clone();
-        if driver.run_idle.is_some() {
-            driver.run_idle = Some(false);
-        }
-        driver.idle_assumed = false;
-        self.idle_wait = None;
-        self.queue.retain(|row| row.id != prompt.id);
-        self.prompt_accepted.remove(&prompt.id);
-        self.remote_history = false;
-        self.ordinal = self.ordinal.saturating_add(1);
-        let tag: Arc<str> = Arc::from(turn_id.as_str());
-        let started_at = now_millis();
-        self.begun = Some(TurnRow {
-            continuation_prefix,
+        self.open_turn(
+            &prompt,
+            &turn_id,
             checkpoint_ref,
-            parts: prompt.parts.clone(),
-            id: turn_id.clone(),
-            chat_id: self.chat_id.clone(),
-            agent_session_id: self
-                .agent_session
-                .as_ref()
-                .map(|session| session.id.clone()),
-            ordinal: self.ordinal,
-            prompt_id: prompt.id.clone(),
-            first_event_seq: 0,
-            started_at,
-        });
-        self.turn = Some(OpenTurn {
-            parts: prompt.parts.clone(),
-            id: turn_id.clone(),
-            tag: Arc::clone(&tag),
-            prompt_id: prompt.id.clone(),
-            text: prompt.text.clone(),
-            origin: prompt.origin,
-            prompt_created_at: prompt.created_at,
-            started: Instant::now(),
+            continuation_prefix,
+            first_title,
             timing,
-            interrupt_requested: false,
-            reply: ReplyHasher::default(),
-        });
-        // From here on the agent may move to another model for reasons of its own.
-        self.default_shown = false;
-        let tagged = Some(tag);
-        self.normalizer.begin_turn();
-        self.push_normalized(
-            GhostEvent::TurnStarted {
-                turn_id: turn_id.clone(),
-                prompt_id: Some(prompt.id.clone()),
-                // Only what Ghost sent names its origin: a typed message can never pass for one.
-                origin: Some(prompt.origin),
-            },
-            tagged.clone(),
         );
-        self.push_normalized(
-            GhostEvent::UserMessageDelta {
-                message_id: format!("{turn_id}.u"),
-                text: prompt.text.clone(),
-            },
-            tagged.clone(),
-        );
-        self.push_normalized(
-            GhostEvent::PromptLifecycle {
-                prompt_id: prompt.id,
-                state: PromptState::Started,
-                preview: None,
-                held: None,
-                origin: None,
-            },
-            tagged,
-        );
-        if let Some(title) = first_title.filter(|title| !title.is_empty()) {
-            self.set_title(title, TitleSource::FirstLine);
-        }
-        self.queue_op(Op::TouchChat {
-            chat_id: self.chat_id.clone(),
-            at: started_at,
-        });
-        self.chat.updated_at = self.chat.updated_at.max(started_at);
-        self.status = SessionStatus::Running;
-        self.detail = None;
-        self.info_dirty = true;
-        self.flush();
-        self.publish();
         self.last_activity = Instant::now();
         let enqueued_at = Instant::now();
         let enqueued = commands
@@ -3195,6 +3153,111 @@ impl ChatActor {
                 None,
             );
         }
+    }
+
+    /// Opens `prompt`'s turn in the transcript and in the store, which takes the prompt out of the
+    /// queue with it. Under a Stop that is on its way the turn opens as one that is being stopped.
+    fn open_turn(
+        &mut self,
+        prompt: &Prompt,
+        turn_id: &str,
+        checkpoint_ref: Option<String>,
+        continuation_prefix: Option<String>,
+        title: Option<String>,
+        timing: PromptTiming,
+    ) {
+        if let Some(driver) = &mut self.driver {
+            if driver.run_idle.is_some() {
+                driver.run_idle = Some(false);
+            }
+            driver.idle_assumed = false;
+        }
+        self.idle_wait = None;
+        self.queue.retain(|row| row.id != prompt.id);
+        self.prompt_accepted.remove(&prompt.id);
+        self.remote_history = false;
+        self.ordinal = self.ordinal.saturating_add(1);
+        let tag: Arc<str> = Arc::from(turn_id);
+        let started_at = now_millis();
+        let stopping = matches!(
+            self.status,
+            SessionStatus::Cancelling | SessionStatus::Stopping
+        );
+        self.begun = Some(TurnRow {
+            continuation_prefix,
+            checkpoint_ref,
+            parts: prompt.parts.clone(),
+            id: turn_id.to_owned(),
+            chat_id: self.chat_id.clone(),
+            agent_session_id: self
+                .agent_session
+                .as_ref()
+                .map(|session| session.id.clone()),
+            ordinal: self.ordinal,
+            prompt_id: prompt.id.clone(),
+            first_event_seq: 0,
+            started_at,
+        });
+        self.turn = Some(OpenTurn {
+            parts: prompt.parts.clone(),
+            id: turn_id.to_owned(),
+            tag: Arc::clone(&tag),
+            prompt_id: prompt.id.clone(),
+            text: prompt.text.clone(),
+            origin: prompt.origin,
+            prompt_created_at: prompt.created_at,
+            started: Instant::now(),
+            timing,
+            interrupt_requested: stopping,
+            after_limit: false,
+            reply: ReplyHasher::default(),
+        });
+        // From here on the agent may move to another model for reasons of its own.
+        self.default_shown = false;
+        let tagged = Some(tag);
+        self.normalizer.begin_turn();
+        self.push_normalized(
+            GhostEvent::TurnStarted {
+                turn_id: turn_id.to_owned(),
+                prompt_id: Some(prompt.id.clone()),
+                // Only what Ghost sent names its origin: a typed message can never pass for one.
+                origin: Some(prompt.origin),
+            },
+            tagged.clone(),
+        );
+        self.push_normalized(
+            GhostEvent::UserMessageDelta {
+                message_id: format!("{turn_id}.u"),
+                text: prompt.text.clone(),
+            },
+            tagged.clone(),
+        );
+        self.push_normalized(
+            GhostEvent::PromptLifecycle {
+                prompt_id: prompt.id.clone(),
+                state: PromptState::Started,
+                preview: None,
+                held: None,
+                origin: None,
+                place: None,
+            },
+            tagged,
+        );
+        if let Some(title) = title.filter(|title| !title.is_empty()) {
+            self.set_title(title, TitleSource::FirstLine);
+        }
+        self.queue_op(Op::TouchChat {
+            chat_id: self.chat_id.clone(),
+            at: started_at,
+        });
+        self.chat.updated_at = self.chat.updated_at.max(started_at);
+        if !stopping {
+            self.status = SessionStatus::Running;
+            self.detail = None;
+        }
+        self.info_dirty = true;
+        self.flush();
+        self.publish();
     }
 
     fn set_title(&mut self, title: String, source: TitleSource) {
@@ -3370,6 +3433,7 @@ impl ChatActor {
             // Retired: its commands channel closes with it, and its exit counts as this stop.
             drop(driver.commands);
         }
+        self.steering_ended();
         if let Some(turn) = self.turn.take() {
             let tag = Some(Arc::clone(&turn.tag));
             self.close_open(&tag, ResolvedBy::Turn);
@@ -3390,6 +3454,7 @@ impl ChatActor {
                     preview: None,
                     held: None,
                     origin: None,
+                    place: None,
                 },
                 tag.clone(),
             );
@@ -3644,6 +3709,7 @@ impl ChatActor {
                     preview: Some(cap_chars(row.text.clone(), PREVIEW_CHARS)),
                     held: Some(false),
                     origin: ghost_origin(row.origin),
+                    place: None,
                 },
                 None,
             );
@@ -3701,7 +3767,7 @@ impl ChatActor {
                 self.status,
                 SessionStatus::Stopped | SessionStatus::Failed | SessionStatus::AuthRequired
             ))
-            || self.steering_pending
+            || self.steering_pending()
             || self.room.is_some()
             || self.account_restart
             || self.pending_start.is_some()
@@ -3785,7 +3851,7 @@ impl ChatActor {
             return Ok(());
         }
         if self.turn.is_some()
-            || self.steering_pending
+            || self.steering_pending()
             || self.works_in_background()
             || matches!(
                 self.status,
@@ -3851,17 +3917,25 @@ impl ChatActor {
     }
 
     /// Releases every held prompt without sending one: the next ready agent sends them. The
-    /// session's `queue_held` going false tells every view.
+    /// session's `queue_held` going false tells every view. A message the agent may have read
+    /// already stays held.
     fn release_holds(&mut self) {
-        if !self.queue.iter().any(|row| row.held) {
+        self.release_steered();
+        let unsure = &self.unsure;
+        let stays = |row: &QueuedRow| unsure.contains(&row.id);
+        if !self.queue.iter().any(|row| row.held && !stays(row)) {
             return;
         }
         for row in &mut self.queue {
-            row.held = false;
+            row.held = stays(row);
         }
+        let held: Vec<QueuedRow> = self.queue.iter().filter(|row| row.held).cloned().collect();
         self.queue_op(Op::QueueReleaseAll {
             chat_id: self.chat_id.clone(),
         });
+        for row in held {
+            self.queue_op(Op::QueuePut(row));
+        }
         self.info_dirty = true;
         self.schedule_flush();
     }
@@ -3869,16 +3943,43 @@ impl ChatActor {
     /// The prompt the usage limit stopped is held in the queue; the session the agent resumes
     /// already holds it (Claude Code keeps the prompt with the limit's reply), so sending it again
     /// would ask twice. In its place, under the same id and so in the same place in every view,
-    /// goes a short continuation. The prompt is kept until the agent says it resumed.
+    /// goes a short continuation, one for all that the limit stopped. The prompts are kept until
+    /// the agent says it resumed.
     fn swap_in_continuation(&mut self) {
-        let Some(held) = self.limit_held.take() else {
+        if self.limit_held.is_empty() {
             return;
-        };
+        }
+        let held = std::mem::take(&mut self.limit_held);
         self.save_chat_account();
-        let Some(row) = self.queue.iter_mut().find(|row| row.id == held) else {
+        let originals: Vec<QueuedRow> = self
+            .queue
+            .iter()
+            .filter(|row| held.contains(&row.id))
+            .cloned()
+            .collect();
+        let Some((first, others)) = originals.split_first() else {
             return;
         };
-        let original = row.clone();
+        for other in others {
+            self.queue.retain(|row| row.id != other.id);
+            self.queue_op(Op::QueueRemove {
+                id: other.id.clone(),
+            });
+            self.push(
+                GhostEvent::PromptLifecycle {
+                    prompt_id: other.id.clone(),
+                    state: PromptState::Cancelled,
+                    preview: None,
+                    held: None,
+                    origin: None,
+                    place: None,
+                },
+                None,
+            );
+        }
+        let Some(row) = self.queue.iter_mut().find(|row| row.id == first.id) else {
+            return;
+        };
         row.text = CONTINUE_TEXT.into();
         row.parts = Vec::new();
         row.origin = PromptOrigin::Continuation;
@@ -3891,38 +3992,42 @@ impl ChatActor {
                 preview: Some(CONTINUE_TEXT.into()),
                 held: Some(row.held),
                 origin: Some(PromptOrigin::Continuation),
+                place: None,
             },
             None,
         );
-        self.continued_from = Some(original);
+        self.continued_from = originals;
         self.info_dirty = true;
     }
 
-    /// The agent started a new session, which does not hold the stopped prompt: the prompt goes
-    /// again, in the continuation's place.
-    fn restore_continued(&mut self, original: QueuedRow) {
-        let Some(row) = self
-            .queue
-            .iter_mut()
-            .find(|row| row.id == original.id && row.origin == PromptOrigin::Continuation)
-        else {
+    /// The agent started a new session, which does not hold the stopped prompts: they go again, in
+    /// the continuation's place.
+    fn restore_continued(&mut self, originals: Vec<QueuedRow>) {
+        let Some(at) = originals.first().and_then(|first| {
+            self.queue
+                .iter()
+                .position(|row| row.id == first.id && row.origin == PromptOrigin::Continuation)
+        }) else {
             // The person removed the continuation meanwhile: nothing goes in its place.
             return;
         };
-        let held = row.held;
-        *row = QueuedRow { held, ..original };
-        let row = row.clone();
-        self.queue_op(Op::QueuePut(row.clone()));
-        self.push(
-            GhostEvent::PromptLifecycle {
-                prompt_id: row.id.clone(),
-                state: PromptState::Queued,
-                preview: Some(cap_chars(row.text.clone(), PREVIEW_CHARS)),
-                held: Some(row.held),
-                origin: ghost_origin(row.origin),
-            },
-            None,
-        );
+        let held = self.queue.remove(at).held;
+        for (place, original) in (at..).zip(originals) {
+            let row = QueuedRow { held, ..original };
+            self.queue.insert(place, row.clone());
+            self.push(
+                GhostEvent::PromptLifecycle {
+                    prompt_id: row.id.clone(),
+                    state: PromptState::Queued,
+                    preview: Some(cap_chars(row.text.clone(), PREVIEW_CHARS)),
+                    held: Some(row.held),
+                    origin: ghost_origin(row.origin),
+                    place: u32::try_from(place).ok(),
+                },
+                None,
+            );
+            self.queue_op(Op::QueuePut(row));
+        }
         self.info_dirty = true;
     }
 
@@ -4014,7 +4119,8 @@ impl ChatActor {
             account: self.chosen_account.clone(),
             name: self.chosen_name.clone(),
             limit: self.usage_limit.clone(),
-            held_prompt: self.limit_held.clone(),
+            held_prompt: self.limit_held.first().cloned(),
+            held_after: self.limit_held.iter().skip(1).cloned().collect(),
         };
         if record == self.saved_account {
             return;
@@ -4048,7 +4154,7 @@ impl ChatActor {
         }
         self.require_workspace()?;
         self.require_remote_handoff()?;
-        if self.steering_pending {
+        if self.steering_pending() {
             return Err(SessionError::OptionInvalid(
                 "Wait for steering delivery to finish before restarting.".into(),
             ));
@@ -4909,6 +5015,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                     preview: None,
                     held: None,
                     origin: None,
+                    place: None,
                 },
             ];
             for event in events {
@@ -4945,6 +5052,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                     preview: None,
                     held: None,
                     origin: None,
+                    place: None,
                 },
                 tagged,
             );
@@ -5827,7 +5935,7 @@ The person continues this conversation here, in your terminal. Reply only that y
     /// After the reply the actor is sealed (see [`Self::on_msg`]).
     fn finish_shutdown(&mut self) {
         if self.shutdown_reply.is_none()
-            || self.steering_pending
+            || self.steering_pending()
             || self.organizing
             || self.checkpointing.is_some()
             || self.driver.is_some()
@@ -6319,9 +6427,11 @@ The person continues this conversation here, in your terminal. Reply only that y
                     if idle {
                         driver.idle_assumed = false;
                         self.idle_wait = None;
+                        self.steering_overdue();
                     }
                 }
             }
+            DriverEvent::Steered { message_id, fate } => self.steering_fate(&message_id, fate),
             DriverEvent::BackgroundWork { open, commands } => {
                 if let Some(driver) = &mut self.driver {
                     driver.background = open;
@@ -6331,7 +6441,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                 if self.account_restart
                     && !self.works_in_background()
                     && self.turn.is_none()
-                    && !self.steering_pending
+                    && !self.steering_pending()
                 {
                     self.run_waiting_switch();
                 }
@@ -6835,11 +6945,10 @@ The person continues this conversation here, in your terminal. Reply only that y
             None => self.replay_check = None,
             _ => {}
         }
-        if let Some(original) = self.continued_from.take()
-            && !matches!(info.resumed, ResumeOutcome::Resumed | ResumeOutcome::Loaded)
-        {
-            // The session that holds the stopped prompt did not come back: the prompt goes again.
-            self.restore_continued(original);
+        let continued = std::mem::take(&mut self.continued_from);
+        if !matches!(info.resumed, ResumeOutcome::Resumed | ResumeOutcome::Loaded) {
+            // The session that holds the stopped prompts did not come back: they go again.
+            self.restore_continued(continued);
         }
         if std::mem::take(&mut self.continuing) {
             self.usage_limit = None;
@@ -7023,6 +7132,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                 preview: None,
                 held: None,
                 origin: None,
+                place: None,
             },
             tag,
         );
@@ -7076,6 +7186,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                     preview: Some(cap_chars(row.text.clone(), PREVIEW_CHARS)),
                     held: Some(true),
                     origin: ghost_origin(row.origin),
+                    place: u32::try_from(at).ok(),
                 },
                 None,
             );
@@ -7090,7 +7201,10 @@ The person continues this conversation here, in your terminal. Reply only that y
             if limited {
                 // A continue on another account sends a short continuation in its place: the
                 // session the agent resumes already holds this prompt.
-                self.limit_held = Some(turn.prompt_id.clone());
+                if !turn.after_limit {
+                    self.limit_held.clear();
+                }
+                self.limit_held.push(turn.prompt_id.clone());
                 self.save_chat_account();
             }
             if auth {
@@ -7114,7 +7228,7 @@ The person continues this conversation here, in your terminal. Reply only that y
         if limited && !self.account_restart {
             self.continue_by_itself();
         }
-        if self.account_restart && !self.works_in_background() && !self.steering_pending {
+        if self.account_restart && !self.works_in_background() && !self.steering_pending() {
             // A continue on another account waited for this turn: it goes now, before anything
             // queued could go on the account that ran out.
             self.run_waiting_switch();
@@ -7265,6 +7379,7 @@ The person continues this conversation here, in your terminal. Reply only that y
         let Some(driver) = self.driver.take() else {
             return;
         };
+        self.steering_ended();
         // What the agent said about its work ended with it.
         if self.agent_status.take().is_some() {
             self.info_dirty = true;
@@ -7364,7 +7479,7 @@ The person continues this conversation here, in your terminal. Reply only that y
     /// Gives the chat's live slot and native sessions back once nothing of it runs: no driver, no
     /// start preparation, and no retired generation whose processes or task still wind down.
     fn release_if_idle(&self) {
-        if !self.steering_pending
+        if !self.steering_pending()
             && self.driver.is_none()
             && self.preparing.is_none()
             && self.retiring.is_empty()
@@ -7409,6 +7524,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                     preview: None,
                     held: None,
                     origin: None,
+                    place: None,
                 },
                 tag,
             );
@@ -7490,6 +7606,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                     preview: None,
                     held: None,
                     origin: None,
+                    place: None,
                 },
                 tag,
             );
@@ -7547,6 +7664,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                     preview: None,
                     held: None,
                     origin: None,
+                    place: None,
                 },
                 tag,
             );
@@ -7770,6 +7888,7 @@ The person continues this conversation here, in your terminal. Reply only that y
     fn quiet(&self) -> bool {
         self.status == SessionStatus::Ready
             && self.turn.is_none()
+            && !self.steering_pending()
             && !self.normalizer.has_open_requests()
             && !self.queue.first().is_some_and(|row| !row.held)
             && !self.quitting
@@ -8005,7 +8124,7 @@ The person continues this conversation here, in your terminal. Reply only that y
             || self.preparing.is_some()
             || self.room.is_some()
             || self.checkpointing.is_some()
-            || self.steering_pending
+            || self.steering_pending()
             || self.pending_start.is_some()
             || self.terminal.is_some()
             || !self.retiring.is_empty()
@@ -8260,9 +8379,9 @@ The person continues this conversation here, in your terminal. Reply only that y
                             chat_id: self.chat_id.clone(),
                             at: now,
                         });
-                        // A late steering acknowledgement still belongs to this turn. Seal its
-                        // history only after that attempt's final visible outcome has been saved.
-                        if !self.steering_pending {
+                        // What becomes of a message sent into this turn still belongs to it. Its
+                        // history is sealed once that is known ([`Self::seal`]).
+                        if !self.steering_into(&turn_id) {
                             self.queue_op(Op::CompactTurn {
                                 chat_id: self.chat_id.clone(),
                                 turn_id,
@@ -8530,7 +8649,11 @@ The person continues this conversation here, in your terminal. Reply only that y
         }
         if next.held {
             return Some(QueueWait::Held {
-                after: self.hold_cause,
+                after: if self.unsure.contains(&next.id) {
+                    HoldCause::Unconfirmed
+                } else {
+                    self.hold_cause
+                },
             });
         }
         if self.organizing || self.held() {
@@ -8587,7 +8710,8 @@ The person continues this conversation here, in your terminal. Reply only that y
                 question: self.normalizer.cards().is_empty(),
             });
         }
-        if self.turn.is_some() || self.steering_pending || self.native_identity_pending.is_some() {
+        if self.turn.is_some() || self.steering_pending() || self.native_identity_pending.is_some()
+        {
             return Some(QueueWait::Working);
         }
         if !driver_idle(driver) {
