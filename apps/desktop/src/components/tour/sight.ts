@@ -2,7 +2,7 @@
  * What the tour sees of the window: where the ghost lives, where a stop's control is, what that
  * control has opened, and from the two where the ghost and the card stand.
  */
-import { type Box, type Hole, type Pose, place, RING } from "../../lib/tour/stand";
+import { around, type Box, type Hole, type Pose, place, RING } from "../../lib/tour/stand";
 import type { TourStop } from "../../lib/tour/stops";
 import type { Aim } from "./stage";
 import { drawn, PANES } from "./tries";
@@ -146,7 +146,12 @@ function linesBy(own: Element): readonly Box[] {
       });
   };
   const visit = (parent: Element, clip: Edges) => {
-    for (const node of parent.childNodes) {
+    // A closed details can keep the panel's layout box even while only its summary paints.
+    const children =
+      parent instanceof HTMLDetailsElement && !parent.open
+        ? parent.querySelectorAll(":scope > summary")
+        : parent.childNodes;
+    for (const node of children) {
       if (node instanceof Text) {
         if (!node.data.trim()) continue;
         range.selectNodeContents(node);
@@ -192,8 +197,9 @@ function opened({ id }: TourStop, control: HTMLElement): Element | null {
 /** The list a stop asks you to open, as large as it can get (new-chat.css). */
 function toOpen({ id }: TourStop, control: HTMLElement): Box | null {
   if (id !== "agents") return null;
-  const { left, bottom } = control.getBoundingClientRect();
-  return { left, top: bottom + 8, width: 280, height: Math.min(340, innerHeight - bottom - 24) };
+  // The list hangs from the right of the message box, not from the agent pill within it.
+  const { right, bottom } = (wholeOf(control) ?? control).getBoundingClientRect();
+  return { left: right - 280, top: bottom + 8, width: 280, height: 340 };
 }
 
 /** The clear place for an element, `out` px around it, with the corners it has. */
@@ -223,12 +229,18 @@ export function aimAt(stop: TourStop, card: HTMLElement, { lines }: Words): Aim 
   const lit = shown ? holeOf(shown, 0) : null;
   // Of a pane that is only words, those are what the card keeps off.
   const said = shown?.querySelector(".terminal-rehearsal-words")?.getBoundingClientRect();
-  const whole = wholeOf(node)?.getBoundingClientRect();
+  const box = wholeOf(node);
+  const bounds = box?.getBoundingClientRect();
+  // The folder and view choices are part of the same box. Leave them visible when
+  // the list opens and give the ghost space on the clear side of the list too.
+  const context =
+    stop.id === "agents" ? box?.parentElement?.querySelector(".new-chat-context") : null;
+  const open = said ?? lit ?? toOpen(stop, node);
   const company = {
-    whole,
+    whole: context && bounds ? around(bounds, context.getBoundingClientRect()) : bounds,
     pane: node.closest(PANE)?.getBoundingClientRect(),
-    open: said ?? lit ?? toOpen(stop, node),
-    words: lines,
+    open,
+    words: open && context ? [...lines, open] : lines,
   };
   const room = { width: window.innerWidth, height: window.innerHeight };
   const without = card.hasAttribute("data-compact");
