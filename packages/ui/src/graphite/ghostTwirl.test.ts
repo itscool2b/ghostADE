@@ -40,10 +40,13 @@ const TURNS = Array.from({ length: 48 }, (_, i) => (i / 48) * 2 * Math.PI);
 describe("the ghost turning round", () => {
   it("is the logo, within half a hundredth of its width, when nothing has turned it", () => {
     const logo = along(LOGO_OUTLINE_PATH, 300);
+    let off = 0;
     for (const [x, y] of along(twirledOutline(0, 0, still))) {
-      const near = Math.min(...logo.map(([a, b]) => Math.hypot(a - x, b - y)));
-      expect(near).toBeLessThan(5);
+      let near = Number.POSITIVE_INFINITY;
+      for (const [a, b] of logo) near = Math.min(near, (a - x) ** 2 + (b - y) ** 2);
+      off = Math.max(off, Math.sqrt(near));
     }
+    expect(off).toBeLessThan(5);
   });
 
   it("stays one body all the way round: as tall, near as wide, and in one place", () => {
@@ -73,14 +76,18 @@ describe("the ghost turning round", () => {
 
   it("never jumps as it turns", () => {
     const step = 0.05;
-    for (const flare of [0, 0.5, 1])
-      for (let turn = 0; turn < 2 * Math.PI; turn += step) {
-        const next = pairs(twirledOutline(turn + step, flare, still));
-        pairs(twirledOutline(turn, flare, still)).forEach(([x, y], i) => {
-          const [a, b] = next[i] as Pair;
-          expect(Math.hypot(a - x, b - y)).toBeLessThan(40);
+    for (const flare of [0, 0.5, 1]) {
+      let before = pairs(twirledOutline(0, flare, still));
+      for (let turn = step; turn < 2 * Math.PI + step; turn += step) {
+        const now = pairs(twirledOutline(turn, flare, still));
+        const gone = now.map(([x, y], i) => {
+          const [a, b] = before[i] as Pair;
+          return Math.hypot(a - x, b - y);
         });
+        expect(Math.max(...gone), `${flare} at ${turn}`).toBeLessThan(40);
+        before = now;
       }
+    }
   });
 
   it("takes its eyes round the side and back, inside its body", () => {

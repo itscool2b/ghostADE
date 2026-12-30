@@ -45,17 +45,19 @@ const covers = (shape: readonly Pair[]) =>
     return sum + (x * b - a * y) / 2;
   }, 0);
 
-/** Whether a point is painted: how often what is drawn goes round it, as a drawing fills. */
-const painted = (drawn: readonly (readonly Pair[])[], [x, y]: Pair) =>
-  drawn.reduce(
-    (round, shape) =>
-      shape.reduce((sum, [ax, ay], i) => {
-        const [bx, by] = shape[(i + 1) % shape.length] as Pair;
-        if (ay > y === by > y || x >= ax + ((y - ay) / (by - ay)) * (bx - ax)) return sum;
-        return sum + (by > ay ? 1 : -1);
-      }, round),
-    0,
-  ) !== 0;
+/** Where the edges of what is drawn cross a height, and whether each goes down (1) or up (-1) there. */
+const crossed = (drawn: readonly (readonly Pair[])[], y: number) =>
+  drawn.flatMap((shape) =>
+    shape.flatMap(([ax, ay], i): Pair[] => {
+      const [bx, by] = shape[(i + 1) % shape.length] as Pair;
+      if (ay > y === by > y) return [];
+      return [[ax + ((y - ay) / (by - ay)) * (bx - ax), by > ay ? 1 : -1]];
+    }),
+  );
+/** Whether a place at that height is painted: how often what is drawn goes round it, as it fills. */
+const filled = (edges: readonly Pair[], x: number) =>
+  edges.reduce((round, [at, way]) => (x < at ? round + way : round), 0) !== 0;
+const painted = (drawn: readonly (readonly Pair[])[], [x, y]: Pair) => filled(crossed(drawn, y), x);
 
 const box = (points: readonly Pair[]) => {
   const [x, y] = [points.map(([value]) => value), points.map(([, value]) => value)];
@@ -159,19 +161,22 @@ describe("the cap in a turn", () => {
 
   it("never jumps, wherever it is", () => {
     // The whole of it, sampled: how much of the picture is another colour a hundredth of a turn on.
-    const spots: Pair[] = [];
-    for (let x = 100; x <= 1160; x += 20) for (let y = 0; y <= 360; y += 20) spots.push([x, y]);
+    const across = Array.from({ length: 54 }, (_, i) => 100 + 20 * i);
+    const down = Array.from({ length: 19 }, (_, i) => 20 * i);
     const seen = (turn: number) => {
       const { back, under, cap } = turnedCap(turn);
       const body = twirledOutline(turn, 1, () => [0, 0]);
       const layers = [cap, body, under, back].map(shapes);
-      // The back is the cap's colour too.
-      return spots.map((spot) => layers.findIndex((layer) => painted(layer, spot)) % 3);
+      return down.flatMap((y) => {
+        const edges = layers.map((layer) => crossed(layer, y));
+        // The back is the cap's colour too.
+        return across.map((x) => edges.findIndex((layer) => filled(layer, x)) % 3);
+      });
     };
     let before = seen(0);
     for (let step = 1; step <= 100; step += 1) {
       const now = seen((step / 100) * 2 * Math.PI);
-      const changed = now.filter((what, i) => what !== before[i]).length / spots.length;
+      const changed = now.filter((what, i) => what !== before[i]).length / now.length;
       expect(changed, `step ${step}`).toBeLessThan(0.05);
       before = now;
     }
