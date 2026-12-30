@@ -29,7 +29,7 @@ h1{font-size:17px;line-height:23px;font-weight:500;text-wrap:balance}
 p{color:var(--soft);font-size:13px}
 #last{white-space:pre-wrap;max-height:10em;overflow:auto}
 img{display:block;max-width:100%;height:auto}
-footer,form{display:flex;gap:8px;align-items:center}
+footer,#steer{display:flex;gap:8px;align-items:center}
 footer{flex-wrap:wrap}
 input,button{font:inherit;color:inherit;background:none;border:0}
 button{flex:none;cursor:pointer;border-radius:999px;padding:6px 12px;transition:background .12s ease}
@@ -44,7 +44,7 @@ input{flex:1;border:1px solid var(--line);border-radius:10px;padding:8px 12px}
 </style></head><body><main>
 <header><h1 id="title">Chat in Ghost</h1><p id="state" role="status">Waiting for the chat…</p></header>
 <div id="last"></div><img hidden id="picture" alt="Work shown in Ghost">
-<form hidden id="steer"><input id="words" aria-label="Steer this turn" placeholder="Steer this turn" maxlength="4000" required><button>Send</button></form>
+<div hidden id="steer"><input id="words" aria-label="Steer this turn" placeholder="Steer this turn" maxlength="4000" required><button id="send">Send</button></div>
 <footer><button hidden id="stop">Stop</button><button hidden id="refresh">Refresh</button><button hidden id="open">Open in Ghost</button></footer>
 <p id="notice" role="status"></p></main>
 <script>
@@ -88,8 +88,8 @@ function tool(name,args,done) {
 }
 el("refresh").onclick=()=>tool("read",{});
 el("stop").onclick=()=>tool("stop",{},()=>notice("Stop requested."));
-el("steer").onsubmit=event=>{
-  event.preventDefault();
+el("words").onkeydown=event=>{if(event.key==="Enter"&&!event.isComposing){event.preventDefault();el("send").click()}};
+el("send").onclick=()=>{
   const text=el("words").value.trim();
   if(text)tool("send",{text,now:true,wait:0},()=>{el("words").value="";notice("Sent.")});
 };

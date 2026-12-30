@@ -22,6 +22,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { built } from "./built.mjs";
+import { chatCard } from "./chat-card.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const { values } = parseArgs({
@@ -780,6 +781,14 @@ async function withHost(work) {
 try {
   await withHost(async (_host, _first, bot, fullBot) => {
     await botFlow(bot);
+    for (const engine of values.engines.split(",")) {
+      await chatCard(
+        bot.replace(SITE, "http://127.0.0.1:" + RELAY_PORT),
+        engine,
+        engine === "webkit" ? webkit : chromium,
+        values.shots,
+      );
+    }
     console.log("bot: MCP tools drove a chat through the relay");
     await lookFlow(fullBot);
     console.log("bot: a full-control link was shown a chat's page as a picture");
