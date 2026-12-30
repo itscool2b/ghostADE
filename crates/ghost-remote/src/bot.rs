@@ -7,6 +7,7 @@
 //! each answers the other's set.
 
 mod lean;
+mod place;
 
 pub(crate) use lean::{HandedBy, Handover, NIGHT_BUDGET, NIGHT_HOURS, queue_task, start_task};
 

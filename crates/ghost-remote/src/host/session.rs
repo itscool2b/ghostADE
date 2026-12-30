@@ -777,7 +777,9 @@ async fn perform(
             "paired",
             "This browser is already paired.",
         )),
-        Op::Overview => done(Data::Overview(Box::new(backend.overview().await?))),
+        Op::Overview => done(Data::Overview(Box::new(crate::loose::seen(
+            backend.overview().await?,
+        )))),
         Op::Open { chat_id } => {
             let (sender, to, following) = (out.clone(), cid.to_owned(), chat_id.clone());
             let frames: Frames = Arc::new(move |batch| {
