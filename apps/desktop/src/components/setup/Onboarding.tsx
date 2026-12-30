@@ -1,15 +1,5 @@
 import { usePrefersReducedMotion } from "@ghost/ui";
-import { BotMark } from "@ghost/ui/bot-mark";
-import {
-  BOTS,
-  type BotId,
-  botNamed,
-  type GhostHandle,
-  Keycap,
-  LOCKUP,
-  LOGO_VIEWBOX,
-  Wordmark,
-} from "@ghost/ui/graphite";
+import { type GhostHandle, Keycap, LOCKUP, LOGO_VIEWBOX, Wordmark } from "@ghost/ui/graphite";
 import { listen } from "@tauri-apps/api/event";
 import {
   ArrowLeft,
@@ -41,7 +31,9 @@ import type {
   SetupSnapshot,
   SetupStep,
 } from "../../bindings";
+import { type AccountApi, accountApi } from "../../lib/account";
 import { type ResolvedAppearance, returnToLook, setLook } from "../../lib/appearance";
+import { type BotChoice, botOf } from "../../lib/botCard";
 import { realAgents } from "../../lib/chat/agentLineup";
 import type { AppStore } from "../../lib/chat/appStore";
 import type { Transport } from "../../lib/chat/transport";
@@ -58,7 +50,8 @@ import { projectName } from "../chat/ChatList";
 import { phoneReady, SetupPhone } from "../mobile/SetupPhone";
 import { Select } from "../Select";
 import { AppearanceModes } from "../settings/AppearanceModes";
-import { type BotChoice, BotDialog } from "../settings/RemoteBotDialog";
+import { LinkBot } from "../settings/RemoteBotCard";
+import { RemoteBotPicks } from "../settings/RemoteBotPicks";
 import { Notice } from "../settings/SettingsRow";
 import { AgentRoster } from "./AgentsScreen";
 import { CloneBody, cloneHeading, useClone } from "./CloneProject";
@@ -112,6 +105,7 @@ export function Onboarding({
   onDemo,
   api = setupApi,
   remote = remoteApi,
+  account = accountApi,
   clone,
 }: {
   readonly app: AppStore;
@@ -121,8 +115,9 @@ export function Onboarding({
   readonly onDone: () => void;
   readonly onDemo: () => void;
   readonly api?: SetupApi;
-  /** Remote access, for the page that links an assistant. */
+  /** Remote access and the Ghost account it asks for, for the page that links a bot. */
   readonly remote?: RemoteApi;
+  readonly account?: AccountApi;
   /** The clone's commands, and a form to open the project step on (previews). */
   readonly clone?: { readonly api?: CloneApi; readonly draft?: CloneDraft };
 }) {
@@ -167,10 +162,9 @@ export function Onboarding({
   const lock = useRef(false);
   const [extras, setExtras] = useState(false);
   const [expanded, setExpanded] = useState<Extra | null>(null);
+  /** The bot whose card is open, and the bots that are linked. */
   const [linking, setLinking] = useState<BotChoice | null>(null);
-  const [links, setLinks] = useState<readonly string[]>([]);
-  /** Made in the dialog that is open. They join the page as it closes, where the line can be seen. */
-  const made = useRef<readonly string[]>([]);
+  const [links, setLinks] = useState<readonly BotChoice[]>([]);
   const agents = agentsState.agents ?? [];
   const saving = current(saved?.preferences.step);
   const step: Page = saving === "project" && extras ? "extras" : saving;
@@ -213,21 +207,22 @@ export function Onboarding({
     setMotionPreference(value.preferences.motion);
   };
   useEffect(() => {
-    if (!readingSetup) return;
+    // One linked while its card is open joins the page as that closes, where its line can be seen.
+    if (!readingSetup || linking) return;
     let live = true;
     // A setup that is run again shows the links it already has. Nothing is turned on by looking.
     void remote.status().then(
       (status) => {
-        if (live) setLinks(status.bots.map((bot) => bot.name));
+        if (live) setLinks(status.bots.map(botOf));
       },
       () => {
-        // Remote access cannot be read (a preview without it): the page still offers the four.
+        // Remote access cannot be read (a preview without it): the page still offers every bot.
       },
     );
     return () => {
       live = false;
     };
-  }, [readingSetup, remote]);
+  }, [readingSetup, linking, remote]);
   useEffect(() => {
     app.start();
     return () => app.stop();
@@ -742,7 +737,7 @@ export function Onboarding({
                       </p>
                       <div className="g-card setup-extras">
                         <OptionalTool
-                          title="Link an assistant"
+                          title="Link a bot"
                           detail={
                             links.length
                               ? `${links.length} linked`
@@ -752,47 +747,12 @@ export function Onboarding({
                           open={expanded === "bots"}
                           onToggle={() => setExpanded(expanded === "bots" ? null : "bots")}
                         >
-                          <ul className="remote-bot-picks setup-bots">
-                            {BOTS.map((bot) => {
-                              const linked = links.some((name) => botNamed(name) === bot.id);
-                              return (
-                                <li key={bot.id} data-hint={`bot-${bot.id}`}>
-                                  <button
-                                    className="remote-bot-pick"
-                                    type="button"
-                                    data-testid={`setup-link-${bot.id}`}
-                                    disabled={late}
-                                    onClick={free(() => setLinking(bot.id))}
-                                  >
-                                    <BotMark bot={bot.id} size={28} />
-                                    <span>
-                                      <strong>{bot.name}</strong>
-                                      {linked || bot.maker !== bot.name ? (
-                                        <span>{linked ? "Linked" : bot.maker}</span>
-                                      ) : null}
-                                    </span>
-                                    {linked ? (
-                                      <Check
-                                        className="setup-bot-linked"
-                                        size={16}
-                                        aria-hidden="true"
-                                      />
-                                    ) : null}
-                                  </button>
-                                </li>
-                              );
-                            })}
-                          </ul>
-                          <div className="setup-inline">
-                            <button
-                              type="button"
-                              className="g-button g-button-ghost g-button-28 setup-refresh"
-                              disabled={late}
-                              onClick={free(() => setLinking("other"))}
-                            >
-                              Link another assistant
-                            </button>
-                          </div>
+                          <RemoteBotPicks
+                            testId="setup-link"
+                            linked={links.filter((bot) => bot !== "other")}
+                            disabled={late}
+                            onPick={(bot) => free(() => setLinking(bot))()}
+                          />
                         </OptionalTool>
                         <OptionalTool
                           title="Test mobile apps"
@@ -985,9 +945,7 @@ export function Onboarding({
               focus={focus}
               reached={furthest === "extras" || furthest === "project" ? furthest : "agents"}
               agents={roster}
-              linked={links
-                .map((name) => botNamed(name))
-                .filter((bot): bot is BotId => bot !== null)}
+              linked={links}
               phone={phone}
               project={chosen?.name ?? null}
               adding={adding ? name.trim() || projectName(folder) : cloning ? copying : null}
@@ -1009,22 +967,7 @@ export function Onboarding({
         onThere={there}
       />
       {linking ? (
-        <BotDialog
-          initial={linking}
-          create={async (name, rights) => {
-            // Remote access turns on when the link is made, as in Settings.
-            if (!(await remote.status()).enabled) await remote.setEnabled(true);
-            const link = await remote.createBot(name, rights);
-            made.current = [...made.current, link.name];
-            return link;
-          }}
-          onClose={() => {
-            const names = made.current;
-            made.current = [];
-            setLinking(null);
-            if (names.length > 0) setLinks((before) => [...before, ...names]);
-          }}
-        />
+        <LinkBot api={remote} account={account} start={linking} onClose={() => setLinking(null)} />
       ) : null}
       {drawing ? (
         <button

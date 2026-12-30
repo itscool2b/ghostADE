@@ -25,10 +25,6 @@ const then =
 /** A tab of Remote access (Devices, Bots, Automations), by its name. */
 const tab = (name) => (page) => page.getByRole("tab", { name: new RegExp(`^${name}`) }).click();
 
-/** A button inside the open dialog, by its name. */
-const inDialog = (name) => (page) =>
-  page.getByRole("dialog").getByRole("button", { name, exact: true }).click();
-
 /** A row that opens, by the name it wears. */
 const open = (name) => (page) =>
   page
@@ -199,6 +195,86 @@ const OTHER_MODES = [
 ];
 
 const REMOTE = "preview=settings&page=remote&remote=on";
+
+/** What the other side of a remote access preview does: its relay, or a bot (remoteFixture.ts). */
+const plays =
+  (name, ...values) =>
+  (page) =>
+    page.evaluate(([name, values]) => void window.remoteFixture[name](...values), [name, values]);
+
+/** The card that links a bot: opened from the Bots tab, and where links are there from its button. */
+const link = (bot, ...steps) =>
+  then(
+    tab("Bots"),
+    (page) => page.context().grantPermissions(["clipboard-read", "clipboard-write"]),
+    (page) => page.getByTestId(`remote-link-${bot}`).click(),
+    ...steps,
+  );
+const linkChoice = then(tab("Bots"), press("Link a bot"), (page) =>
+  page.waitForFunction(() =>
+    [...document.querySelectorAll("dialog[open] img")].every((mark) => mark.complete),
+  ),
+);
+const pickBot = (bot) => (page) => page.getByTestId(`bot-pick-${bot}`).click();
+const onCard = (id) => (page) => page.getByTestId(`bot-${id}`).click();
+/** A question takes no yes in its first moment, in case the press was meant for something else. */
+const approve = async (page) => {
+  await page.waitForTimeout(800);
+  await onCard("approve")(page);
+};
+
+/** Every state of that card for a computer nothing reaches yet: its name, the bot, how it comes. */
+const LINK_A_BOT = [
+  ["grok", "grok"],
+  ["copied", "grok", onCard("give")],
+  ["last-minutes", "grok", plays("cardLasts", 125_000)],
+  ["by-hand", "grok", (page) => page.getByTestId("bot-by-hand").locator("summary").click()],
+  ["over", "grok", plays("cardEnds")],
+  ["offline", "grok", plays("offline", "The relay cannot be reached.")],
+  ["failed", "grok", plays("cardFails", "The relay is busy. Try again in a minute.")],
+  ["muse", "muse"],
+  ["instinct", "instinct"],
+  ["hermes", "hermes"],
+  ["hermes-here", "hermes", onCard("where-here")],
+  ["hermes-made", "hermes", onCard("where-here"), onCard("give")],
+  ["openclaw-here", "openclaw", onCard("where-here")],
+  ["poke", "poke"],
+  ["dots", "dots"],
+  ["claude", "claude"],
+  ["other", "other"],
+  ["asked", "grok", plays("asks")],
+  ["asked-unproven", "muse", plays("asks")],
+  ["asked-by-code", "openclaw", onCard("where-away"), plays("asks", { by_code: true })],
+  [
+    "asked-stranger",
+    "grok",
+    plays("asks", { client: { name: "Grok", site: "grok-bots.example.com", proven: true } }),
+  ],
+  ["different", "grok", plays("asks"), onCard("different")],
+  ["refused", "grok", plays("asks"), onCard("refuse")],
+  ["approved", "grok", plays("asks"), approve],
+  ["linked", "grok", onCard("give"), plays("asks"), approve, plays("callsFirst")],
+  [
+    "key",
+    "other",
+    (page) => page.getByTestId("bot-by-hand").locator("summary").click(),
+    onCard("use-key"),
+  ],
+  [
+    "key-made",
+    "other",
+    (page) => page.getByTestId("bot-by-hand").locator("summary").click(),
+    onCard("use-key"),
+    onCard("make-key"),
+  ],
+  [
+    "helper",
+    "other",
+    (page) => page.getByTestId("bot-by-hand").locator("summary").click(),
+    onCard("use-helper"),
+    onCard("make-command"),
+  ],
+];
 
 export const SURFACES = [
   ...CHAT_MODES.map((mode) => ({ name: `chat-${mode}`, query: `preview=${mode}` })),
@@ -417,45 +493,40 @@ export const SURFACES = [
     query: `${REMOTE}&account=plus`,
     steps: then(tab("Automations"), open("CI failures")),
   },
+  { name: "remote-link-a-bot", query: `${REMOTE}&account=plus`, steps: linkChoice },
+  ...LINK_A_BOT.map(([name, bot, ...steps]) => ({
+    name: `remote-link-${name}`,
+    query: "preview=settings&page=remote&account=plus",
+    steps: link(bot, ...steps),
+  })),
   {
-    name: "remote-link-a-bot",
-    query: `${REMOTE}&account=plus`,
-    steps: then(tab("Bots"), press("Link a bot")),
+    name: "remote-link-getting",
+    query: "preview=settings&page=remote&account=plus",
+    steps: then(plays("holdsCard", true), link("openclaw"), (page) => page.waitForTimeout(400)),
   },
   {
-    name: "remote-link-a-bot-2",
+    name: "remote-link-again",
     query: `${REMOTE}&account=plus`,
-    steps: then(tab("Bots"), press("Link a bot"), inDialog("Next")),
+    steps: then(linkChoice, pickBot("grok"), plays("asks")),
   },
   {
-    name: "remote-link-a-bot-3",
-    query: `${REMOTE}&account=plus`,
-    steps: then(tab("Bots"), press("Link a bot"), inDialog("Next"), inDialog("Next")),
-  },
-  {
-    name: "remote-link-a-bot-4",
+    name: "remote-link-off",
     query: `${REMOTE}&account=plus`,
     steps: then(
-      tab("Bots"),
-      press("Link a bot"),
-      inDialog("Next"),
-      inDialog("Next"),
-      inDialog("Create link"),
-      (page) => page.getByRole("textbox", { name: "Bot address" }).waitFor(),
+      (page) => page.getByRole("switch", { name: "Remote access", exact: true }).click(),
+      linkChoice,
+      pickBot("muse"),
     ),
   },
   {
-    name: "remote-link-hermes",
-    query: `${REMOTE}&account=plus`,
-    steps: then(
-      tab("Bots"),
-      press("Link a bot"),
-      (page) => page.getByRole("dialog").getByRole("radio", { name: "Hermes" }).check(),
-      inDialog("Next"),
-      inDialog("Next"),
-      inDialog("Create link"),
-      (page) => page.getByRole("textbox", { name: "Command for Hermes" }).waitFor(),
-    ),
+    name: "remote-link-full",
+    query: `${REMOTE}&account=full&plan=full`,
+    steps: then(linkChoice, pickBot("muse")),
+  },
+  {
+    name: "remote-link-signed-out",
+    query: "preview=settings&page=remote&account=out",
+    steps: link("grok"),
   },
   {
     name: "remote-call-back",

@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { asked, hermesCommand } from "./RemoteBotDialog";
 import { newSecret } from "./RemoteCallback";
 import { deviceApp, deviceNotifications, told, usage } from "./RemotePanel";
 
@@ -55,48 +54,7 @@ describe("Ghost for iPhone, as its row says it", () => {
   });
 });
 
-describe("what a bot link asks for", () => {
-  it("asks for nothing that was not chosen", () => {
-    expect(asked("chats", false, false)).toEqual({
-      level: "chats",
-      approve: false,
-      fullAccess: false,
-    });
-    expect(asked("full", false, false)).toEqual({
-      level: "full",
-      approve: false,
-      fullAccess: false,
-    });
-  });
-  it("never asks a read-only link to approve or to have full access, whatever was ticked", () => {
-    expect(asked("read", true, true)).toEqual({ level: "read", approve: false, fullAccess: false });
-  });
-  it("keeps full access for full control alone", () => {
-    expect(asked("chats", true, true)).toEqual({
-      level: "chats",
-      approve: true,
-      fullAccess: false,
-    });
-    expect(asked("full", true, true)).toEqual({ level: "full", approve: true, fullAccess: true });
-    // The two are separate choices, as the service keeps them.
-    expect(asked("full", false, true)).toEqual({ level: "full", approve: false, fullAccess: true });
-  });
-});
-
-describe("Hermes on this computer", () => {
-  it("gets one command that names the link's file and never the address", () => {
-    const program = String.raw`C:\Program Files\Ghost\ghost.exe`;
-    const file = String.raw`C:\Users\you\AppData\Local\Ghost\links\b1.link`;
-    expect(hermesCommand(program, file)).toBe(
-      `hermes mcp add ghost --command "${program}" --args --ghost-bot-helper --link-file "${file}"`,
-    );
-    // The address is a secret, and this command is pasted into a terminal: it names only the file.
-    expect(hermesCommand(program, file)).not.toMatch(/https?:/);
-    // What follows --args is the helper's whole command line, so it comes last.
-    expect(hermesCommand("/usr/bin/ghost", "/home/you/links/b1.link")).toMatch(
-      / --args --ghost-bot-helper --link-file "\/home\/you\/links\/b1\.link"$/,
-    );
-  });
+describe("Hermes' own webhook", () => {
   it("makes a call-back secret that is new each time", () => {
     const [first, second] = [newSecret(), newSecret()];
     expect(first).toMatch(/^[0-9a-f]{48}$/);

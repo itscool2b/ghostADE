@@ -135,20 +135,6 @@ export function DevicesDrawing() {
   );
 }
 
-/** A list of bots with none linked: the ghost, and a bot it could talk to. */
-export function BotsDrawing() {
-  return (
-    <Drawing ghost={{ x: 14, y: 28, width: 48 }}>
-      <Line d="M68 52h14" i={0} className="dash" />
-      <Sheet d={boxPath(90, 30, 50, 44, 12)} i={1} />
-      <Line d="M115 30v-9" i={2} />
-      <Line d={ringPath(115, 17, 3.4)} i={3} />
-      <Line d="M106 47v7M124 47v7" i={4} className="ink" />
-      <Line d="M109 64h12" i={5} className="faded" />
-    </Drawing>
-  );
-}
-
 /** Automations with none made: a clock, and the ghost waiting behind it for the hour. */
 export function AutomationsDrawing() {
   return (

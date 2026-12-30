@@ -1,0 +1,359 @@
+import { type BotId, type BotKind, botKind, botNamed } from "@ghost/ui/graphite";
+import type {
+  RemoteBot,
+  RemoteBotAsk,
+  RemoteBotCard,
+  RemoteBotCardState,
+  RemoteStatus,
+} from "../bindings";
+import type { AccountStanding } from "./account";
+
+/*
+ * The card that links a bot, read into words (docs/remote-sessions.md, "Linking a bot"). The window
+ * and the remote page both show the question, so what is said of who asks is worked out here once,
+ * from nothing but what the sign-in saw.
+ */
+
+/** A bot of Ghost's list, or any other that takes an MCP server. */
+export type BotChoice = BotId | "other";
+
+/** The word the computer keeps for a choice: its id, and nothing for a bot Ghost does not name. */
+export const kindOf = (choice: BotChoice): string => (choice === "other" ? "" : choice);
+
+/** The choice behind that word. One from a newer Ghost is a bot this one does not name. */
+export const choiceOf = (kind: string | null | undefined): BotChoice =>
+  botKind(kind)?.id ?? "other";
+
+/**
+ * The bot a link is of. One from before the card records none, and is known by the name its person
+ * gave it.
+ */
+export const botOf = (bot: Pick<RemoteBot, "kind" | "name">): BotChoice =>
+  bot.kind ? choiceOf(bot.kind) : (botNamed(bot.name) ?? "other");
+
+/** What the words call a bot: its name, or whose it is. */
+export const calledBot = (choice: BotChoice): string =>
+  choice === "other" ? "your bot" : (botKind(choice)?.name ?? "your bot");
+
+/**
+ * What the words call the bot of a link. One that nobody signed in for and that is of no bot Ghost
+ * names has only the name the computer gave it, which says nothing: it is "your bot" still.
+ */
+export function calledLink(bot: Pick<RemoteBot, "kind" | "name" | "client">): string {
+  const choice = botOf(bot);
+  const bare = choice === "other" && !bot.client?.name;
+  return (bare ? "" : saidName(bot.name)) || calledBot(choice);
+}
+
+/** A name as a sentence begins with it: "Your bot". */
+export const atStart = (name: string): string => `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+
+/** The longest name of its own a program is shown with. */
+const NAME = 48;
+
+/**
+ * What a program calls itself, for a line of words: one line, with nothing in it that hides, turns
+ * or breaks text, and not longer than a name is. It is what the program says and proves nothing.
+ */
+export function saidName(name: string): string {
+  const plain = name
+    .normalize("NFC")
+    .replace(/[\p{C}\p{Z}\s]+/gu, " ")
+    .trim();
+  const letters = [...plain];
+  return letters.length > NAME
+    ? `${letters
+        .slice(0, NAME - 1)
+        .join("")
+        .trimEnd()}…`
+    : plain;
+}
+
+/**
+ * A web address's host as it may be shown, with its port where it names one: letters, digits, dots
+ * and dashes, or the numbers of an address without a name. Nothing for anything else.
+ */
+function host(site: string): string {
+  const name = site
+    .trim()
+    .toLowerCase()
+    .replace(/\.(?=$|:\d+$)/, "");
+  return /^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?|\[[0-9a-f:.]{2,45}\])(:\d{1,5})?$/.test(name)
+    ? name
+    : "";
+}
+
+/** The longest address that is shown whole. */
+const SITE = 40;
+
+/** An address as it is shown. Of a long one its end: that is the part that says whose it is. */
+const shownSite = (site: string): string =>
+  site.length > SITE ? `…${site.slice(1 - SITE)}` : site;
+
+/**
+ * Where each bot's own service is. A sign-in ends at an address of the one who asked for it, so one
+ * that ends elsewhere was not asked for by that bot. Hermes and OpenClaw run on a computer of their
+ * person's and have no such place.
+ */
+const SITES: Partial<Record<BotId, readonly string[]>> = {
+  grok: ["grok.com", "x.ai"],
+  muse: ["muse.ai", "meta.ai", "meta.com", "facebook.com"],
+  instinct: ["instinct.com"],
+  poke: ["poke.com", "interaction.co"],
+  dots: ["chatgpt.com", "openai.com"],
+  claude: ["claude.ai", "claude.com", "anthropic.com"],
+};
+
+/** The bot a web address belongs to, as far as Ghost knows them. */
+function botAt(site: string): BotId | null {
+  // Whoever has a name has every port under it.
+  const name = site.replace(/:\d+$/, "");
+  for (const [bot, homes] of Object.entries(SITES) as [BotId, readonly string[]][])
+    if (homes.some((home) => name === home || name.endsWith(`.${home}`))) return bot;
+  return null;
+}
+
+/** Who asks to be linked, as it is told. */
+export interface Asker {
+  /** The one the title names: the bot, where what asks fits it, and else what asks. */
+  readonly name: string;
+  /** The bot it is, as far as anything says so: for its mark, and for where its words go. */
+  readonly bot: BotKind | null;
+  /** Where its person finds the same number. */
+  readonly number: string;
+  /** What is known of it. */
+  readonly known: string;
+  /** It does not fit the bot the card was opened for: both, by name. */
+  readonly warning: string | null;
+}
+
+/** Whether what asks can be the bot the card is for: by where its answer goes, else by its name. */
+function fits(bot: BotKind, site: string, said: string, somewhere: boolean): boolean {
+  const owner = somewhere ? botAt(site) : botNamed(said);
+  if (owner) return owner === bot.id;
+  // An address of nobody Ghost knows: right for a bot that runs wherever its person put it, and
+  // wrong for one whose own service is known.
+  return !(somewhere && SITES[bot.id]);
+}
+
+/**
+ * Reads who asks. A program proves an address or nothing: a proven one is said without a word of
+ * doubt, and a name it gives itself never is. Where the two do not fit the bot the card is for, the
+ * warning names both, and the title no longer calls it by the bot's name.
+ *
+ * `site` is empty where the sign-in ends on a computer and not at a service: on the one whose
+ * browser shows the page, which need not be this one. So nothing here says "on this computer".
+ */
+export function whoAsks(kind: string, ask: Pick<RemoteBotAsk, "client" | "by_code">): Asker {
+  const bot = botKind(kind);
+  const site = host(ask.client.site);
+  /** Its answer goes to a service, also where the address of that is nothing to show. */
+  const somewhere = ask.client.site.trim() !== "";
+  const said = saidName(ask.client.name);
+  const proven = ask.client.proven && site !== "";
+  const right = bot !== null && fits(bot, site, said, somewhere);
+  const itself = said ? `It calls itself "${said}". That name is not proven.` : "It gives no name.";
+  const is = right ? bot : proven ? botKind(botAt(site)) : null;
+  const place = shownSite(site);
+  return {
+    name: is?.name ?? (place || (said ? `"${said}"` : "A program")),
+    bot: is,
+    number: ask.by_code
+      ? "The bot shows the same number."
+      : "The sign-in page shows the same number.",
+    known: proven
+      ? `It was opened by ${place}.`
+      : ask.by_code
+        ? `${itself} It signs in with a code, from a computer without a browser.`
+        : somewhere
+          ? `${itself} Your answer goes to ${place || "an address Ghost cannot read"}.`
+          : `${itself} It runs on the computer that shows that page.`,
+    warning:
+      bot === null || right
+        ? null
+        : `This card is for ${bot.name}, and ${
+            place || (said ? `a program called "${said}"` : "another program")
+          } asks. Approve only if you gave it this address yourself.`,
+  };
+}
+
+/**
+ * Where a link's calls and what it reads go, for the one line under every approval. A bot that
+ * runs on its person's own computer sends what it reads to whoever makes its model.
+ */
+export function whereItGoes(bot: BotKind | null, here = false): string {
+  const own = bot === null || !SITES[bot.id];
+  const reads = `What it reads goes to ${own ? "its model's maker" : bot.maker}.`;
+  return here
+    ? `Its calls stay on this computer. ${reads}`
+    : `What it does passes Ghost's relay readable, and w${reads.slice(1)}`;
+}
+
+/** A number as a screen reader is to say it: digit by digit, as it stands on the page. */
+export const digits = (number: string): string => [...number.replace(/\s+/g, "")].join(" ");
+
+/**
+ * Where a card stands now. The computer ends a card on its own clock; a window that slept through
+ * it does not go on showing an address that is over.
+ */
+export function cardState(
+  card: RemoteBotCard | null | undefined,
+  now: number,
+): RemoteBotCardState | null {
+  if (!card) return null;
+  const open = card.state.state === "opening" || card.state.state === "waiting";
+  return open && card.expires_at <= now ? { state: "expired" } : card.state;
+}
+
+/** A card somebody still has to do something about: it is shown again instead of drawn anew. */
+export function alive(card: RemoteBotCard | null | undefined, now: number): boolean {
+  const state = cardState(card, now)?.state;
+  return state === "opening" || state === "waiting" || state === "asked" || state === "approved";
+}
+
+/** The last minutes of an address, in which its time is worth a word. */
+const LAST_MS = 180_000;
+
+/** How long the card's address still lives, once that is soon over; else nothing. */
+export function soonOver(card: RemoteBotCard, now: number): number | null {
+  const left = card.expires_at - now;
+  return left > 0 && left <= LAST_MS ? left : null;
+}
+
+/** The question a program asks now, for everything that says so outside the card. */
+export function askOf(card: RemoteBotCard | null | undefined): RemoteBotAsk | null {
+  return card?.state.state === "asked" ? card.state.ask : null;
+}
+
+/** "Grok Bot wants to link", for the light, the bell and the card's own title. */
+export const wantsToLink = (kind: string, ask: RemoteBotAsk): string =>
+  `${whoAsks(kind, ask).name} wants to link`;
+
+/** The link a new one of the same bot can take the place of: the one made last. */
+export function linkedBefore(
+  kind: string,
+  bots: readonly Pick<RemoteBot, "id" | "name" | "kind" | "created_at">[],
+): Pick<RemoteBot, "id" | "name" | "created_at"> | null {
+  if (!botKind(kind)) return null;
+  const same = bots.filter((bot) => botOf(bot) === kind);
+  return same.reduce<(typeof same)[number] | null>(
+    (last, bot) => (last === null || bot.created_at > last.created_at ? bot : last),
+    null,
+  );
+}
+
+/** What has to be there before a link can be made: an account, remote access, or a free place. */
+export type Missing = "account" | "remote-access" | "room";
+
+type Standing = Pick<AccountStanding, "available" | "signed_in"> | null;
+
+/**
+ * What stands between a person and a link for `kind`, the first of it, or nothing. Remote access
+ * that is off is no question where nothing was ever added to this computer: asking for an address
+ * turns it on, as pairing a device does. Where something was, turning it on lets that back in too,
+ * and the person decides it. A bot on this computer (`here`) reaches Ghost without the relay, and
+ * without the account the relay asks for.
+ */
+export function missingFirst(
+  status: Pick<RemoteStatus, "enabled" | "devices" | "bots" | "automations" | "plan">,
+  standing: Standing,
+  kind: string,
+  here = false,
+): Missing | null {
+  const accounts = standing?.available === true;
+  if (accounts && !standing.signed_in && !here) return "account";
+  const added = status.devices.length + status.bots.length + status.automations.length;
+  if (!status.enabled && added > 0) return "remote-access";
+  const { plan } = status;
+  // One that takes the place of another needs no place of its own.
+  if (accounts && plan?.settled === true && plan.used >= plan.limit)
+    return linkedBefore(kind, status.bots) ? null : "room";
+  return null;
+}
+
+/** What turning remote access on lets back in, counted: "2 devices, 1 bot and 1 automation". */
+export function letIn(status: Pick<RemoteStatus, "devices" | "bots" | "automations">): string {
+  const counts: readonly (readonly [number, string])[] = [
+    [status.devices.length, "device"],
+    [status.bots.length, "bot"],
+    [status.automations.length, "automation"],
+  ];
+  const all = counts
+    .filter(([count]) => count > 0)
+    .map(([count, what]) => `${count} ${what}${count === 1 ? "" : "s"}`);
+  const last = all.pop() ?? "";
+  return all.length > 0 ? `${all.join(", ")} and ${last}` : last;
+}
+
+/** What the card shows. */
+export type CardView =
+  /** What the computer has to say is still being read. */
+  | "reading"
+  | Missing
+  /** What the bot is to be given, with its address or while that is on its way. */
+  | "send"
+  /** The address is over, and nothing came of it. */
+  | "ended"
+  | "asked"
+  | "approved"
+  | "linked"
+  | "refused"
+  | "failed";
+
+/**
+ * What the card shows, from what the computer says and what was done in it.
+ *
+ * A question comes first, whatever it was opened for: somebody waits, and not for long. Then the
+ * link that was made (`link`), told from the link itself: the card behind it may be over by then.
+ * Then the card that is up, once it is this one's (`mine`: opened, found up or answered here); one
+ * that was left from before says nothing about this bot. Then what is missing.
+ */
+export function cardView({
+  status,
+  account,
+  kind,
+  mine,
+  link,
+  here,
+  now,
+}: {
+  readonly status: RemoteStatus | null;
+  readonly account: Standing;
+  readonly kind: string;
+  readonly mine: boolean;
+  readonly link: string | null;
+  readonly here: boolean;
+  readonly now: number;
+}): CardView {
+  if (!status) return "reading";
+  const state = cardState(status.card, now);
+  if (state?.state === "asked") return "asked";
+  const card = mine ? state : null;
+  const made = link ?? (card?.state === "approved" || card?.state === "linked" ? card.bot : null);
+  if (made) {
+    const bot = status.bots.find((one) => one.id === made);
+    const called = bot ? bot.last_used_at !== null : false;
+    if (called || (card?.state === "linked" && card.bot === made)) return "linked";
+    if (bot || (card?.state === "approved" && card.bot === made)) return "approved";
+    return "ended";
+  }
+  if (card?.state === "refused" || card?.state === "failed") return card.state;
+  const missing = missingFirst(status, account, kind, here);
+  if (missing) return missing;
+  // A bot on this computer is given no address that could be over.
+  return mine && !here && (!card || card.state === "expired") ? "ended" : "send";
+}
+
+/** The day a link was made, as a row names it: "today", "yesterday", "12 December". */
+export function linkDay(at: number, now: number): string {
+  const day = (time: number) => new Date(time).setHours(0, 0, 0, 0);
+  const days = Math.round((day(now) - day(at)) / 86_400_000);
+  if (days <= 0) return "today";
+  if (days === 1) return "yesterday";
+  const date = new Date(at);
+  return date.toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "long",
+    year: date.getFullYear() === new Date(now).getFullYear() ? undefined : "numeric",
+  });
+}
