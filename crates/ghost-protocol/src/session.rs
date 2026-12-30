@@ -376,6 +376,10 @@ pub struct ErrorInfo {
 pub struct AuthPrompt {
     pub message: String,
     pub commands: Vec<AuthCommand>,
+    /// For an agent the person added: the ways it lets them sign in. Ghost's own agents sign in
+    /// the way Ghost knows, and say none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub methods: Vec<crate::added::AgentSignIn>,
 }
 
 /// A sign-in command the user runs in a terminal with their own binary.
@@ -662,6 +666,7 @@ mod tests {
                     detail: None,
                 }),
                 auth: Some(AuthPrompt {
+                    methods: Vec::new(),
                     message: "Hermes needs you to sign in.".into(),
                     commands: vec![AuthCommand {
                         label: "Sign in".into(),

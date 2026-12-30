@@ -182,6 +182,7 @@ fn auth_prompt(launch: &ghost_process::LaunchSpec, provider: Option<&str>) -> Au
         env,
     });
     AuthPrompt {
+        methods: Vec::new(),
         message: match provider {
             Some(provider) => format!(
                 "Pi has no API key or sign-in for {provider}. Sign in, then try again."

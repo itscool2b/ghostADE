@@ -18,6 +18,7 @@
 
 pub mod callbacks;
 pub mod dialect;
+pub mod errand;
 pub mod map;
 pub mod options;
 pub mod permissions;
@@ -92,6 +93,9 @@ pub const EXIT_AFTER_EOF_GRACE: Duration = Duration::from_secs(2);
 /// `MODE_RETRY_WAIT` times the attempt before each.
 pub const MODE_RETRIES: u32 = 3;
 pub const MODE_RETRY_WAIT: Duration = Duration::from_millis(250);
+
+/// How long an agent has to sign in again on a chat's own connection (`Session::sign_in_here`).
+pub const SIGN_IN_HERE: Duration = Duration::from_secs(3 * 60);
 
 /// The reason a resume falls back to a new session when the agent can continue none.
 pub const CANNOT_CONTINUE: &str = "this agent can't continue earlier sessions";
@@ -365,6 +369,8 @@ enum End {
 enum Purpose {
     Initialize,
     Open(OpenKind),
+    /// The sign-in the open waits for.
+    SignIn(OpenKind),
     Prompt,
     SetOption(SetOptionOp),
     /// An autonomy candidate's mode change; `in_effect` when its policy already applies.
@@ -1281,6 +1287,10 @@ impl Session {
         match purpose {
             Purpose::Initialize => self.on_initialized(result),
             Purpose::Open(kind) => self.on_opened(kind, result),
+            Purpose::SignIn(kind) => match result {
+                Ok(_) => self.send_open(kind),
+                Err(_) => self.needs_sign_in(),
+            },
             Purpose::Prompt => self.on_prompt_reply(request_id, result),
             Purpose::SetOption(op) => {
                 self.op_busy = false;
@@ -1455,15 +1465,11 @@ impl Session {
                     fresh: Some(reason),
                 });
             }
-            (_, Err(Failure::Rpc(error))) if error.code == codes::AUTH_REQUIRED => {
-                let prompt = self.auth_prompt();
-                self.outbox.push(DriverEvent::AuthRequired(prompt));
-                let error = DriverError {
-                    kind: ErrorKind::AuthRequired,
-                    message: format!("{} needs you to sign in.", self.agent_label()),
-                    detail: None,
-                };
-                self.fail_start(error, false, ShutdownPlan::STANDARD);
+            (kind, Err(Failure::Rpc(error))) if error.code == codes::AUTH_REQUIRED => {
+                match self.last_sign_in() {
+                    Some(method) => self.sign_in_here(&method, kind),
+                    None => self.needs_sign_in(),
+                }
             }
             (_, Err(Failure::Rpc(error))) => {
                 self.fail_start(agent_error(&error), true, ShutdownPlan::STANDARD);
@@ -1480,6 +1486,50 @@ impl Session {
                 self.fail_start(protocol_error(message), false, ShutdownPlan::STANDARD);
             }
         }
+    }
+
+    /// The way the person last signed in, when the agent still offers it. Once per start.
+    fn last_sign_in(&mut self) -> Option<String> {
+        let method = self.setup.native_start.sign_in.take()?;
+        self.init
+            .auth_methods
+            .iter()
+            .any(|offered| offered.id == method && offered.kind == wire::AuthMethodKind::Agent)
+            .then_some(method)
+    }
+
+    /// The agent asks for a sign-in although the person signed in to it: it keeps one only for
+    /// the connection it was made on. It is asked for here too, then the session is opened.
+    fn sign_in_here(&mut self, method: &str, open: OpenKind) {
+        let notice = format!(
+            "{} signs in again for this chat. It may open a page in your browser.",
+            self.agent_label()
+        );
+        self.push_notice(NoticeLevel::Info, notice);
+        // A failed write means the agent is gone; its exit ends the start.
+        if let Ok(id) = self
+            .rpc
+            .request(methods::AUTHENTICATE, requests::authenticate(method))
+        {
+            self.pending.insert(
+                id,
+                Request {
+                    purpose: Purpose::SignIn(open),
+                    deadline: Some(Instant::now() + SIGN_IN_HERE),
+                },
+            );
+        }
+    }
+
+    fn needs_sign_in(&mut self) {
+        let prompt = self.auth_prompt();
+        self.outbox.push(DriverEvent::AuthRequired(prompt));
+        let error = DriverError {
+            kind: ErrorKind::AuthRequired,
+            message: format!("{} needs you to sign in.", self.agent_label()),
+            detail: None,
+        };
+        self.fail_start(error, false, ShutdownPlan::STANDARD);
     }
 
     /// When an error answer to a resume or load means the session does not exist (spec 5.3.2):
@@ -1681,9 +1731,16 @@ impl Session {
         if commands.is_empty() {
             commands = self.dialect.fallback_auth_commands(launch, env);
         }
+        // Ghost's own agents have a dialect of their own and a sign-in Ghost knows.
+        let methods = if self.dialect.id() == "generic" {
+            errand::answer(&self.init, 0).sign_in
+        } else {
+            Vec::new()
+        };
         AuthPrompt {
             message: format!("{} needs you to sign in.", self.agent_label()),
             commands,
+            methods,
         }
     }
 

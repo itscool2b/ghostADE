@@ -232,6 +232,7 @@ impl Session {
     }
     fn authentication_required(&mut self) {
         self.outbox.push_back(DriverEvent::AuthRequired(AuthPrompt {
+            methods: Vec::new(),
             message: "Codex needs you to sign in again.".into(),
             commands: vec![AuthCommand {
                 label: "Sign in to Codex".into(),
