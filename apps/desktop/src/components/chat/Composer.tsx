@@ -26,6 +26,7 @@ import { Kept } from "../Kept";
 import { MakeRoom } from "../MakeRoom";
 import { VariableDialog, type VariableDraft } from "../project/VariableForm";
 import { type PromptActions, usePromptBox } from "../prompts/usePromptBox";
+import { FromIssue, IssueChip } from "../pulls/FromIssue";
 import type { CanvasBridge } from "./CanvasPane";
 import { ContextChips, MentionMenu, useComposerContext } from "./ComposerContext";
 import {
@@ -280,7 +281,8 @@ ${value}`
     text.trim() === "" &&
     !context.attachments.length &&
     !context.mentions.length &&
-    !context.annotations.length;
+    !context.annotations.length &&
+    !context.issues.length;
   const working = status === "running" || status === "starting";
   /** What stands at the row's end: Send, Stop in its place, or Stop beside Send and its other way. */
   const ends =
@@ -300,11 +302,15 @@ ${value}`
         text: outgoing,
         attachments: context.attachments.map((item) => item.id),
         mentions: [...context.mentions],
+        ...(context.issues.length ? { issues: [...context.issues] } : {}),
         ...(context.annotations.length ? { annotations: [...context.annotations] } : {}),
       };
       const submit = redirect && onRedirect ? onRedirect : steer && onSteer ? onSteer : onSend;
       const accepted =
-        context.attachments.length || context.mentions.length || context.annotations.length
+        context.attachments.length ||
+        context.mentions.length ||
+        context.annotations.length ||
+        context.issues.length
           ? await submit(outgoing, sent)
           : await submit(outgoing);
       if (accepted) {
@@ -331,6 +337,13 @@ ${value}`
       data-working={working ? "" : undefined}
       data-received={received ? "" : undefined}
     >
+      {context.issues.map((issue) => (
+        <IssueChip
+          key={issue.key}
+          pick={issue}
+          remove={() => context.setIssues(context.issues.filter((item) => item !== issue))}
+        />
+      ))}
       <ContextChips context={context} />
       {keyShown && variables ? (
         <div className="chat-composer-notice" role="status" data-testid="composer-secret">
@@ -451,6 +464,14 @@ ${value}`
       <Kept className="chat-composer-controls" list={row} away={dictation?.open ?? false}>
         {contextApi || canvas || variables || prompts.actions ? (
           <AddMenu
+            onIssue={
+              contextApi
+                ? (pick) => {
+                    context.setIssues([pick]);
+                    if (!text.trim()) setText("Work on this issue");
+                  }
+                : undefined
+            }
             prompts={prompts.actions}
             onAttach={contextApi ? () => void context.pick() : null}
             attachDisabled={context.busy || sending}
@@ -536,6 +557,7 @@ ${value}`
  * pasting an image and typing @ for a project file still work without it, and the menu says so.
  */
 export function AddMenu({
+  onIssue,
   prompts,
   onAttach,
   attachDisabled,
@@ -543,6 +565,7 @@ export function AddMenu({
   variables = null,
   tour = "attachments",
 }: {
+  readonly onIssue?: (pick: import("../../bindings").IssuePick) => void;
   readonly prompts?: PromptActions;
   readonly onAttach: (() => void) | null;
   readonly attachDisabled: boolean;
@@ -593,6 +616,7 @@ export function AddMenu({
             </span>
           </button>
         ) : null}
+        <FromIssue choose={onIssue} disabled={attachDisabled} />
         {prompts ? (
           <button
             type="button"

@@ -155,7 +155,9 @@ pub(crate) async fn resolve(
                 result.notices.push(format!("{} is unavailable and is not included.", folder.display_name));
                 continue;
             }
-            let Ok(path) = std::fs::canonicalize(path) else { continue };
+            let Ok(canonical) = std::fs::canonicalize(&path) else { continue };
+            if restricted && crate::fsutil::plain_path(&path)!=crate::fsutil::plain_path(&canonical) {result.notices.push("An additional folder now points elsewhere and was not shared.".into());continue;}
+            let path=canonical;
             let normalized=super::live::normalize_path(path.clone());
             if restricted && seen.iter().any(|other|other.starts_with(&normalized)||normalized.starts_with(other)){result.notices.push("An overlapping folder is no longer included.".into());continue;}
             if seen.insert(normalized) {

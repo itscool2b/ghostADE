@@ -223,12 +223,17 @@ export const ChatView = steady(function ChatView({
     if (first === null) return;
     setFirstPending(true);
     void first
-      .then(async ({ text, attachments, error }) => {
-        const context = attachments.length
-          ? { attachments: attachments.map((file) => file.id), mentions: [] }
-          : undefined;
+      .then(async ({ text, attachments, issues, error }) => {
+        const context =
+          attachments.length || issues?.length
+            ? {
+                ...(issues ? { issues } : {}),
+                attachments: attachments.map((file) => file.id),
+                mentions: [],
+              }
+            : undefined;
         if (!error && (await store.send(text, context))) return;
-        composerDraft(chatId, transport.composer).recoverFirst(text, attachments);
+        composerDraft(chatId, transport.composer).recoverFirst(text, attachments, issues);
         if (error) setFirstError(error);
       })
       .finally(() => setFirstPending(false));

@@ -1045,7 +1045,8 @@ export class ChatStore {
 
   /** Native controls keep their requested value visible until the same session acknowledges it. */
   async setControl(change: SessionControlChange): Promise<boolean> {
-    if (!this.#transport.setControl) {
+    const setControl = this.#transport.setControl;
+    if (!setControl) {
       this.#set({
         ...this.#state,
         listsError: "Native session controls are unavailable on this connection.",
@@ -1058,7 +1059,9 @@ export class ChatStore {
     const agentId = this.#state.chat?.agent_id;
     this.#controlRequest = request;
     this.#set({ ...this.#state, controlSaving: change, listsError: null });
-    const answer = await this.#listsAnswer(() => this.#transport.setControl!(this.chatId, change));
+    const answer = await this.#listsAnswer(() =>
+      setControl.call(this.#transport, this.chatId, change),
+    );
     if (this.#closed || generation !== this.#generation) return false;
     if (
       nativeId !== this.#state.session?.native_session_id ||
@@ -1117,13 +1120,17 @@ export class ChatStore {
       text.trim() === "" &&
       !context?.attachments.length &&
       !context?.mentions.length &&
-      !context?.annotations?.length
+      !context?.annotations?.length &&
+      !context?.issues?.length
     )
       return false;
     try {
       if (
         context &&
-        (context.attachments.length || context.mentions.length || context.annotations?.length)
+        (context.attachments.length ||
+          context.mentions.length ||
+          context.annotations?.length ||
+          context.issues?.length)
       ) {
         if (!this.#transport.composer)
           throw new Error("Attachments are unavailable in this session.");
@@ -1179,7 +1186,8 @@ export class ChatStore {
       !text.trim() &&
       !context?.attachments.length &&
       !context?.mentions.length &&
-      !context?.annotations?.length
+      !context?.annotations?.length &&
+      !context?.issues?.length
     )
       return false;
     this.#set({ ...this.#state, steeringPending: true, sendError: null });
@@ -1188,6 +1196,7 @@ export class ChatStore {
         text,
         attachments: [...(context?.attachments ?? [])],
         mentions: [...(context?.mentions ?? [])],
+        ...(context?.issues?.length ? { issues: context.issues } : {}),
         ...(context?.annotations?.length ? { annotations: context.annotations } : {}),
       });
       const accepted = answer.state === "accepted";
