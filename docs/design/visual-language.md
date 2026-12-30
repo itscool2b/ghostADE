@@ -4,7 +4,7 @@ This file is the authority for how Ghost looks: the desktop app, the website, th
 
 - Who decided what, and when, is one line each in [The owner's rulings](#the-owners-rulings).
 - What was read in other products, and what was taken from each, is in [reference-audit.md](reference-audit.md); what no longer sets anything is in [reference-history.md](reference-history.md).
-- The current review records cover [the clean look](checkpoint-2026-12-29-clean.md), [the website](checkpoint-2026-12-28-site.md) and [the rebrand](checkpoint-2026-12-24-rebrand.md).
+- The current review records cover [chats, controls and bots](checkpoint-2026-12-30-work.md), [the clean look](checkpoint-2026-12-29-clean.md), [the website](checkpoint-2026-12-28-site.md) and [the rebrand](checkpoint-2026-12-24-rebrand.md).
 - The checklist for something new is in [developing-in-ghost.md](../developing-in-ghost.md), "Looks".
 
 ## The look in short
@@ -24,6 +24,7 @@ Each holds until a newer one replaces it. All dates are 2026, newest first.
 
 | The look | |
 | --- | --- |
+| 30 December | Link a bot with one card and a message to paste. Let a person start without a folder, ask a read-only question beside the work and choose Fast where the agent offers it. |
 | 29 December | The picture the owner chose is the logo, everywhere: the ghost in a navy cap worn backwards, with white eyes. |
 | 29 December | What is chosen is a soft grey and what is on is ink. The blue stays on the ghost, Send, links, focus, progress and the dot of what needs you. |
 | 29 December | Five corners, two shadows, one hairline. A fill or a hairline, never both. |
@@ -328,6 +329,10 @@ What each surface is and the rules that make it. How a feature works is in its o
 
 **A chat's header** says its title, its folder and what it is doing. What it is doing is never cut: a long title gives way to it, and in the narrowest header the agent's mark says it alone. The folder is the one that goes: it is read, or it is gone, never a sliver of a letter. The keyboard still reaches it, and brings it back for as long as it is there. A reason that came with the status may end in dots, and is whole in its tooltip.
 
+**Side chat** opens from the header. A person can ask about the work and choose the reader, model and thinking level. The pane shows that the reader cannot edit. A second working chat has its own controls.
+
+**Speed** belongs with the model wherever the agent offers it. The bolt shows when a faster choice is on. The model menu names the speeds and the cost of going faster, in New chat and in the open chat.
+
 **Chat or Terminal.** The switch in a chat's header puts the agent's own interface in place of the transcript, in the person's own shell and font, in Ghost's terminal colours on the pane's own ground. Every key a terminal can send is the agent's ([agent-terminal.md](../agent-terminal.md)).
 
 **The browser, the device and the game** stand beside the chat in one frame, `.ui-pane`, and opening one closes the others. What they have to say is a pill bar between the toolbar and the picture, so the picture never moves. Where there is nothing to show yet, the stage holds a heading, a sentence and one button ([mobile.md](../mobile.md), [game.md](../game.md)).
@@ -355,7 +360,7 @@ What each surface is and the rules that make it. How a feature works is in its o
 - **Appearance** shows Light and Dark as two small windows painted from each look's own tokens (`ThemeWindow`), and under them one switch, Follow my computer. Motion and Text size come after them.
 - **Ghost's own tools** (Browser, Mobile, Game, Terminal) share one template, `ToolPage`: a card with the tool, how it stands and its switch, then what agents get.
 - **Agents** is a list, those installed first, beside the one agent open: how it stands, its account, its one action and its details. In a narrow pane the agent follows the list. **Customize** is one card of the agents on this computer, and opens the agent's own program under its row.
-- **Remote access** ([remote-sessions.md](../remote-sessions.md)) is a drawing of how it stands beside its switch, then Devices, Bots and Automations as tabs with one action, then the account ([accounts.md](../accounts.md)). Linking a bot is four steps, and its address is shown once.
+- **Remote access** ([remote-sessions.md](../remote-sessions.md)) is a drawing of how it stands beside its switch, then tabs for Devices, Bots, Automations and Computers, then the account ([accounts.md](../accounts.md)). One card links a bot. It shows a message to paste, the permissions to check and how it went. A key is shown only once.
 
 ## Website composition
 

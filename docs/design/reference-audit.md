@@ -1,7 +1,8 @@
 # Reference audit
 
 [Visual language](visual-language.md) sets the rules for Ghost. This audit records where the design
-decisions came from. See the [website review](checkpoint-2026-12-28-site.md) for the redesign,
+decisions came from. See the [review of chats, controls and bots](checkpoint-2026-12-30-work.md),
+the [website review](checkpoint-2026-12-28-site.md) for the redesign,
 the [rebrand review](checkpoint-2026-12-24-rebrand.md) for the app and the
 [reference history](reference-history.md) for earlier work.
 

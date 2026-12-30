@@ -476,7 +476,10 @@ also provides these optional features.
   checks the pending request and the option against the current choices.
 - **Chat cards.** An [MCP Apps](https://apps.extensions.modelcontextprotocol.io/api/documents/Overview.html)
   host can display `ui://ghost/chat`. The document receives the title, status
-  and latest message as data. It cannot fetch network resources. Refresh,
+  and latest message as data. When available it shows a count of distinct files
+  in completed edits from the latest turn and the last check state for the chat.
+  The check may be from an earlier turn. Neither field carries paths or command
+  output. The card cannot fetch network resources. Refresh,
   Stop and Send call the normal tools through the host. Open in Ghost goes
   to the paired remote page. A chat URL conveys no credentials.
 
