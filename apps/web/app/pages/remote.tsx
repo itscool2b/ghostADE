@@ -98,7 +98,7 @@ import {
 } from "../remote/images";
 import { CopyForApp, HomeOffer, PairByLink } from "../remote/install";
 import { keptLook, LOOK_SCRIPT } from "../remote/lastLook";
-import { takePairingLink } from "../remote/link";
+import { chatShortcut, takePairingLink } from "../remote/link";
 import { Markdown } from "../remote/markdown";
 import { type Draft, draftFor } from "../remote/messages";
 import { Notice } from "../remote/notice";
@@ -249,9 +249,10 @@ export default function RemotePage() {
     const home = new Home();
     const push = new Push(next, home);
     const link = takePairingLink(window);
-    if (link === "") {
+    const shortcut = chatShortcut(link);
+    if (link === "" || shortcut) {
       started.current = true;
-      void next.start("");
+      void next.start("", shortcut);
     } else setAsking(link);
     setPage({ client: next, home, push });
     // A link can also arrive while the page is open: a scanned code or a pasted link changes only
@@ -259,7 +260,12 @@ export default function RemotePage() {
     // screen.
     const arrived = () => {
       const fresh = takePairingLink(window);
-      if (fresh !== "") setAsking(fresh);
+      const chat = chatShortcut(fresh);
+      if (chat) {
+        if (next.getState().hosts.some((entry) => entry.hostId === chat.computer)) {
+          next.show(chat.computer, chat.chat);
+        }
+      } else if (fresh !== "") setAsking(fresh);
     };
     // Back in front, the network back or gone, or restored from the back-forward cache: check the
     // session, and see whether a notification was pressed.

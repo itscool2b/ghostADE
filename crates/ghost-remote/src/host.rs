@@ -727,8 +727,19 @@ fn note_told(shared: &Shared, id: &str, ok: bool, detail: String) {
 }
 
 /// Where the person opens `chat` from anywhere.
-fn chat_address(_shared: &Shared, _chat: &str) -> Option<String> {
-    None
+fn chat_address(shared: &Shared, chat: &str) -> Option<String> {
+    // No pairing material or chat title. The browser still needs a saved device for this host.
+    if chat.is_empty()
+        || chat.len() > 128
+        || !chat
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+    {
+        return None;
+    }
+    let host = lock(&shared.registry).host_id().to_owned();
+    let site = shared.config.site.trim_end_matches('/');
+    Some(format!("{site}/remote#chat={host}.{chat}"))
 }
 
 /// How a chat stands, as far as telling somebody goes.
@@ -2506,6 +2517,12 @@ async fn linked_call(
     };
     let running = bot::call(&app, &owner, &call.tool, &call.args, reach.rights, &later);
     let mut answer = bots::run(shared, &link, &owner, running).await;
+    if let Some(task) = &answer.task
+        && let Some(address) = chat_address(shared, &task.builder)
+    {
+        answer.text.push('\n');
+        answer.text.push_str(&address);
+    }
     if let Some(ticket) = ticket {
         ticket.over(&answer, link.acted(), now());
     }
