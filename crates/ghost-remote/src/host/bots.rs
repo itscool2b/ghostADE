@@ -165,6 +165,7 @@ fn spent(limit: u32, minute: u16) -> String {
 
 /// How a call came by its link. By default it is Ghost's own, which does for the link what its
 /// owner set up.
+#[derive(Clone)]
 pub(super) struct Came {
     /// Who makes the call: it may narrow what the link may do ([`command::reach`]).
     pub from: Caller,

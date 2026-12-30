@@ -311,6 +311,7 @@ mod tests {
     fn ended(turn: &str, stop_reason: StopReason) -> GhostEvent {
         GhostEvent::TurnEnded {
             turn_id: turn.into(),
+            speed: None,
             stop_reason,
             usage: None,
             duration_ms: None,
@@ -409,6 +410,7 @@ mod tests {
     fn a_bots_words_are_not_passed_off_as_the_persons() {
         let steering = |sender| GhostEvent::SteeringStatus {
             message_id: "s1".into(),
+            step: None,
             state: ghost_protocol::composer::SteeringState::Pending,
             detail: None,
             sender,

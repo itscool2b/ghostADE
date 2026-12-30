@@ -103,7 +103,10 @@ impl Registry {
     /// The task `chat` does the work of, when its review has not begun.
     pub fn review_due(&self, chat: &str) -> Option<Task> {
         self.task_of(chat).filter(|task| {
-            task.builder == chat && task.review_agent.is_some() && task.reviewer.is_none()
+            self.goes_on(task.here)
+                && task.builder == chat
+                && task.review_agent.is_some()
+                && task.reviewer.is_none()
         })
     }
 
@@ -115,6 +118,7 @@ impl Registry {
             .filter(|task| {
                 task.review_agent.is_some()
                     && task.reviewer.is_none()
+                    && self.goes_on(task.here)
                     && self.owner_open(task.by, &task.bot)
             })
             .cloned()
@@ -183,6 +187,7 @@ mod tests {
             created_at: 1,
             by: By::Bot,
             asks: false,
+            here: false,
             access: None,
         }
     }
@@ -251,6 +256,7 @@ mod tests {
     #[test]
     fn a_task_waits_for_its_review_until_it_has_one() {
         let (_folder, mut registry) = fresh();
+        registry.set_enabled(true).expect("on");
         let bot = registry.add_bot("Grok", Rights::CHATS, 1).unwrap().id;
         registry.add_task(task(&bot, "c1"));
         registry.add_task(Task {

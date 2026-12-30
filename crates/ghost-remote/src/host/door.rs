@@ -273,7 +273,12 @@ async fn handle(
     use crate::acp::Link;
     // A marker can only narrow a caller's rights. Never take an unmarked local
     // socket for proof that the person, rather than an agent, made the request.
-    let from = Caller::Unknown.marked(req.chat.clone());
+    use std::net::SocketAddr::V4;
+    let from = match (write.local_addr(), write.peer_addr()) {
+        (Ok(V4(local)), Ok(V4(peer))) => shared.config.backend.command_caller(local, peer).await,
+        _ => Caller::Unknown,
+    }
+    .marked(req.chat.clone());
     if matches!(req.op.as_str(), "open" | "command") {
         tell(&mut write, plain(&shared, &req, &from, proven)).await;
         return;

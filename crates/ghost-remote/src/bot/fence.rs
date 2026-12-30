@@ -733,6 +733,19 @@ impl Backend for Fence {
         Box::pin(self.deliver(chat_id, text, attachments))
     }
 
+    fn set_speed<'a>(
+        &'a self,
+        chat_id: &'a str,
+        speed: &'a str,
+    ) -> BoxFuture<'a, Result<(), BackendError>> {
+        Box::pin(async move {
+            self.enter_to(chat_id, Needs::Full).await?;
+            self.inner.set_speed(chat_id, speed).await?;
+            self.did();
+            Ok(())
+        })
+    }
+
     fn interrupt<'a>(&'a self, chat_id: &'a str) -> BoxFuture<'a, Result<(), BackendError>> {
         Box::pin(async move {
             self.enter_to(chat_id, Needs::Chats).await?;
@@ -803,6 +816,23 @@ impl Backend for Fence {
             self.enter_folder(folder_id).await?.may(Needs::Chats)?;
             let start = Start::count(&*self.gate)?;
             let made = self.inner.create(folder_id, agent_id).await?;
+            self.keep(&made, start).await;
+            Ok(made)
+        })
+    }
+
+    fn create_loose<'a>(
+        &'a self,
+        agent_id: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<WorkspaceChat, BackendError>> {
+        Box::pin(async move {
+            let stands = self.gate.stands()?;
+            stands.may(Needs::Chats)?;
+            if !stands.everywhere() {
+                return Err(refused(NO_NEW_PROJECT));
+            }
+            let start = Start::count(&*self.gate)?;
+            let made = self.inner.create_loose(agent_id).await?;
             self.keep(&made, start).await;
             Ok(made)
         })

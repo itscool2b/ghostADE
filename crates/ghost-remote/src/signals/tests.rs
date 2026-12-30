@@ -22,6 +22,7 @@ fn started() -> GhostEvent {
 fn ended(recovered: bool) -> GhostEvent {
     GhostEvent::TurnEnded {
         turn_id: "t".into(),
+        speed: None,
         stop_reason: if recovered {
             StopReason::Interrupted
         } else {
