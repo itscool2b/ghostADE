@@ -132,6 +132,13 @@ Tool set 7 checks the selected project or chat on each call. A desktop-only
 control is unavailable on a server without that capability. Where a tool accepts
 `once`, reuse it only for a retry of the same operation.
 
+- **Start and send.** `task` can start in a fresh empty folder with `no_folder`.
+  The link needs access to all projects. An existing project remains the default
+  when available. A saved `prompt` with `values` supplies words only. Its agent,
+  model and access choices do not transfer. `send` accepts up to eight inline
+  files, at most 1 MiB decoded in total. Text files must be UTF-8 and at most
+  256 KiB each. The same attachment checks run as in the composer. Steering
+  accepts text only.
 - **Usage.** `usage` shows the agent's limits for this chat. With full control,
   `switch` takes a handle for a saved Claude sign-in offered to this chat. It
   changes just this chat. It reveals no account name, underlying ID or credential.
@@ -157,16 +164,17 @@ control is unavailable on a server without that capability. Where a tool accepts
 
 ### Seeing the work (`look`)
 
-A full-control link may see what a chat's browser tab shows now, or with `of: "device"` its
-emulator's screen (tool set 5, 23 November 2026). The answer is the text and a picture, as MCP
-carries one (`{ "type": "image", "mimeType": "image/jpeg", "data": ... }`), so a bot can check
-that a change looks right without the person.
+A full-control link can inspect the page served by a chat's saved Run command
+or its own emulator. For a picture, supply `chat`, optionally `of: "device"`,
+and leave out `action`. A physical phone is always off limits.
 
-- **What is taken.** The browser's picture is the one the chat's agent gets from
-  `browser_screenshot` (the visible part of the page). The device's is the screen of an
-  emulator Ghost runs for that chat; a phone on a cable, or an emulator another program started,
-  is never shown, because it is the person's own and can show anything else on it. A chat with
-  no page or no running emulator says so.
+- **Browser.** The live server must be on localhost at this chat's Run port.
+  `open` takes a path beginning with `/`. `click` takes screenshot coordinates
+  and `scroll` takes signed distances. `type` accepts one line. `press` accepts
+  Enter, Escape, arrows, Home, End, PageUp and PageDown. Ghost refuses other
+  origins, frames and sensitive fields.
+- **Device.** `tap` takes screenshot coordinates. `type` sends a single line.
+  Only the running simulator or emulator controlled by Ghost is eligible.
 - **Size.** The computer makes every picture a JPEG of at most 1600 pixels on its longer side
   (quality 75): a page is a few tens of kilobytes. The relay passes on only a PNG or a JPEG in
   base64 of at most 1.5 MiB, and only with `look`'s answer.
@@ -438,7 +446,20 @@ also provides these optional features.
 - **Activity.** Use `events/list` and `events/poll` with the activity cursor.
   Save the returned cursor after processing the page. The computer applies
   the link's project and chat permissions. A polling client must call back
-  to hear about finished work. Callbacks are configured separately.
+  to hear about finished work. An empty initial cursor starts at the present.
+  Supply a previous cursor to resume after a disconnect.
+- **Webhooks.** A desktop link with chat rights and a verified client can
+  use `events/subscribe` for `activity`. Only an HTTPS address on the exact
+  host used to complete that client's sign-in is eligible. The receiver must
+  verify the Standard Webhooks signature and echo the challenge in JSON.
+  Every attempt resolves and pins public addresses again, without a proxy
+  or redirects. A manual callback takes precedence. A callback the person
+  turned off cannot be re-enabled by a client.
+  Ghost keeps one address and signing key per link in memory for one minute
+  to one hour. Refresh before `refreshBefore`. On restart, subscribe again
+  with the last saved cursor. Delivery is sequential and retries use the same
+  message ID. Six failed attempts end delivery. `events/unsubscribe`, pausing,
+  changing permissions, switching profiles or removing the link also end it.
 - **Tasks.** A client that declares the [tasks extension](https://tasks.extensions.modelcontextprotocol.io/specification/2026-07-28/tasks)
   can receive a handle to a running turn from `task` or `wait`. Poll
   `tasks/get` at the suggested interval. The computer supplies the answer
@@ -1358,9 +1379,6 @@ Security, from the review of 10 November 2026 (each is a known limit, not a surp
 
 Features:
 
-- **MCP event subscriptions by webhook.** Clients can poll for activity
-  through MCP. Push delivery uses the assistant's own callback, configured
-  in Ghost or verified with `wake_me`.
 - A read-only level for a paired device (bot links have one).
 - New chats in a worktree, queue controls and access-level changes from the page. Worktree
   tasks and changing a chat's access level are available in Ghost for iPhone.

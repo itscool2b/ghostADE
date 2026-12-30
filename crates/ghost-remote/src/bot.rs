@@ -22,8 +22,8 @@ pub(crate) mod once;
 mod place;
 mod plan;
 pub mod preview;
-pub mod resources;
 pub mod project;
+pub mod resources;
 pub mod rules;
 mod ship;
 mod uploads;
@@ -519,6 +519,19 @@ pub struct Wake {
     pub proof: Option<String>,
 }
 
+// Events subscriptions carry a verified callback address and a short-lived key.
+// Never derive Debug or Serialize for them.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Subscription {
+    pub url: String,
+    pub secret: Option<String>,
+    pub cursor: Option<String>,
+    pub ttl_ms: Option<u64>,
+    pub max_age_ms: Option<i64>,
+    #[serde(default)]
+    pub remove: bool,
+}
 /// A stateless page of MCP activity for the link itself.
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -568,6 +581,9 @@ pub trait Later: std::marker::Send + Sync {
         &self,
     ) -> crate::backend::BoxFuture<'_, Result<Answer, crate::backend::BackendError>> {
         Box::pin(async { Ok(Answer::failed("Daily briefs need a bot link.")) })
+    }
+    fn subscription(&self, _request: Subscription) -> crate::backend::BoxFuture<'_, Answer> {
+        Box::pin(async { Answer::failed("unavailable") })
     }
     fn wake(&self, _request: Wake) -> crate::backend::BoxFuture<'_, Answer> {
         Box::pin(async { Answer::failed("Settings on the computer manage callbacks.") })

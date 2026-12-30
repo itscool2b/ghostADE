@@ -933,6 +933,7 @@ impl Service {
             .set_bot_rights(id, set)?
             .is_some();
         if found {
+            self.shared.events.stop(Some(id));
             self.moved();
             // The relay lists the tools the link has now.
             self.refresh();
@@ -948,6 +949,9 @@ impl Service {
         let changed = !lock(&self.shared.registry)
             .set_paused(id, paused)?
             .is_empty();
+        if paused {
+            self.shared.events.stop(id);
+        }
         if changed {
             self.moved();
             (self.shared.config.changed)();
@@ -1034,6 +1038,7 @@ impl Service {
     /// What a removed link leaves behind on this computer goes with it.
     pub(super) fn forget_bot(&self, id: &str, scope: &str) {
         self.shared.wake_tests.cancel(id);
+        self.shared.events.stop(Some(id));
         lock(&self.shared.bots.outcomes).remove(id);
         if let Some(books) = self.shared.config.backend.clone().bound(scope).books() {
             books.forget(id);

@@ -674,6 +674,13 @@ pub trait Backend: Send + Sync + 'static {
             self.send_input(chat_id, text, attachments)
         }
     }
+    /// Sends an already scoped event to the verified client's HTTPS host.
+    fn post_event(
+        &self,
+        _post: crate::callback::EventPost,
+    ) -> BoxFuture<'_, Result<(), &'static str>> {
+        Box::pin(async { Err("unavailable") })
+    }
     /// Send a challenge only, with no chat data. The address is validated and pinned per attempt.
     fn probe_wake(
         &self,

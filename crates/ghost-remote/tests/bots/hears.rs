@@ -714,3 +714,68 @@ async fn full_access_does_not_send_assistant_questions_without_the_person() {
             .all(|event| event.event != CallbackEvent::Question)
     );
 }
+
+#[tokio::test]
+async fn subscriptions_require_the_signin_host_and_end_when_the_link_pauses() {
+    let rig = Rig::new().await;
+    let link = rig.bot("Assistant", Rights::CHATS);
+    let (folder, app, told) = rig.quits().await;
+    // Restore the verified site just as it stood after a successful OAuth sign-in.
+    let path = folder.path().join("remote.json");
+    let mut registry: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let bot = registry["bots"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|b| b["id"] == link.id)
+        .unwrap();
+    bot["client"] = json!({"proven":true,"site":"assistant.example","name":"Assistant"});
+    std::fs::write(&path, serde_json::to_vec(&registry).unwrap()).unwrap();
+    let rig = Rig::on(folder, app, told).await;
+    let (socket, _) = rig.listener.accept().await.unwrap();
+    let mut relay = tokio_tungstenite::accept_async(socket).await.unwrap();
+    macro_rules! subscribe {
+        ($rid:literal,$request:expr)=>{{
+            let call=json!({"rid":$rid,"bot":link.id,"token":link.token,"tool":"wake_me",
+                "args":{"subscription":$request}});
+            relay.send(Message::text(format!("b{call}"))).await.unwrap();
+            loop {
+                let frame=tokio::time::timeout(Duration::from_secs(10),relay.next()).await.unwrap().unwrap().unwrap();
+                let Message::Text(text)=frame else{continue};
+                if text=="ping"{relay.send(Message::text("pong")).await.unwrap();}
+                if let Some(answer)=text.strip_prefix('b'){
+                    let value:Value=serde_json::from_str(answer).unwrap();
+                    if value["rid"]==$rid{break value;}
+                }
+            }
+        }};
+    }
+    let endpoint = "https://assistant.example/notify";
+    let request = |url: &str| json!({"url":url,"secret":format!("whsec_{}","s".repeat(32))});
+    let refused = subscribe!("wrong", request("https://other.example/notify"));
+    assert_eq!(refused["error"], true);
+    assert!(lock(&rig.app.deliveries).is_empty());
+    let accepted = subscribe!("start", request(endpoint));
+    assert_eq!(accepted["error"], false, "{accepted}");
+    let registration: Value = serde_json::from_str(accepted["text"].as_str().unwrap()).unwrap();
+    assert_eq!(registration["cursor"], "0");
+    assert_eq!(lock(&rig.app.deliveries)[0]["type"], "verification");
+    let chat = rig.begun(&link).await;
+    watched(&rig).await;
+    rig.app.finishes(&chat, "Sent over a scoped webhook.");
+    until("the event", || lock(&rig.app.deliveries).len() == 2).await;
+    let event = lock(&rig.app.deliveries)[1].clone();
+    assert_eq!(event["data"]["chat"], chat);
+    assert_eq!(event["data"]["kind"], "finished");
+    assert_eq!(event["cursor"], "0");
+    let wrong = subscribe!(
+        "other",
+        json!({"remove":true,"url":"https://assistant.example/not-it"})
+    );
+    assert_eq!(wrong["text"], "missing");
+    rig.service.pause_bots(Some(&link.id), true).unwrap();
+    rig.service.pause_bots(Some(&link.id), false).unwrap();
+    let gone = subscribe!("after", json!({"remove":true,"url":endpoint}));
+    assert_eq!(gone["text"], "missing");
+    rig.service.shutdown();
+}

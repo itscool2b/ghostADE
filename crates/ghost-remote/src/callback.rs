@@ -1352,3 +1352,13 @@ mod bot_destinations {
         assert!(public_destination("2606:4700:4700::1111".parse().unwrap()));
     }
 }
+
+/// A signed activity delivery for a verified OAuth client. Only in memory.
+pub struct EventPost {
+    pub url: String,
+    pub subscription: String,
+    pub id: String,
+    pub key: zeroize::Zeroizing<Vec<u8>>,
+    pub body: String,
+    pub challenge: Option<String>,
+}

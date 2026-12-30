@@ -271,8 +271,86 @@ export async function respond(
     }
     case "events/list":
       return version >= 7
-        ? complete(id, { events: [activity] }, true)
+        ? complete(
+            id,
+            {
+              events: [
+                names.includes("wake_me")
+                  ? { ...activity, delivery: ["poll", "webhook"] }
+                  : activity,
+              ],
+            },
+            true,
+          )
         : failure(id, -32601, "Method not found");
+    case "events/subscribe":
+    case "events/unsubscribe": {
+      if (version < 7) return failure(id, -32601, "Method not found");
+      if (params.name !== "activity")
+        return failure(id, -32023, "Unknown event", { kind: "event" });
+      if (!names.includes("wake_me"))
+        return failure(id, -32024, "This link cannot register callbacks");
+      const { cursor, ttlMs, maxAgeMs, delivery } = params;
+      const remove = method === "events/unsubscribe";
+      if (
+        (params.arguments !== undefined &&
+          (!record(params.arguments) || Object.keys(params.arguments).length !== 0)) ||
+        !record(delivery) ||
+        typeof delivery.url !== "string" ||
+        delivery.url.length > 2048 ||
+        !delivery.url.startsWith("https://") ||
+        (!remove &&
+          (delivery.mode !== "webhook" ||
+            typeof delivery.secret !== "string" ||
+            !/^whsec_[a-zA-Z0-9+/]{32,86}={0,2}$/.test(delivery.secret) ||
+            (cursor != null && (typeof cursor !== "string" || !/^\d{1,19}$/.test(cursor))) ||
+            (ttlMs != null && (!Number.isSafeInteger(ttlMs) || Number(ttlMs) < 1)) ||
+            (maxAgeMs !== undefined && (!Number.isSafeInteger(maxAgeMs) || Number(maxAgeMs) < 0))))
+      )
+        return failure(id, -32602, "Invalid webhook request");
+      // The computer proves the address against the sign-in and sends every delivery.
+      // Never store a callback URL, secret or challenge in the relay.
+      const subscription = remove
+        ? { url: delivery.url, remove: true }
+        : { url: delivery.url, secret: delivery.secret, cursor, ttlMs, maxAgeMs };
+      const answer = resultOf(await tool("wake_me", { subscription }));
+      const item: unknown = answer && Array.isArray(answer.content) ? answer.content[0] : undefined;
+      if (!answer || !record(item) || typeof item.text !== "string")
+        return failure(id, -32603, "The computer is unavailable");
+      if (answer.isError) {
+        switch (item.text) {
+          case "invalid":
+            return failure(id, -32602, "Invalid webhook request");
+          case "missing":
+            return failure(id, -32023, "Unknown subscription", { kind: "subscription" });
+          case "busy":
+            return failure(id, -32025, "Try again later");
+          case "challenge_failed":
+          case "connection_refused":
+          case "timeout":
+          case "http_4xx":
+          case "http_5xx":
+            return failure(id, -32027, "Callback verification failed", { reason: item.text });
+          default:
+            return failure(id, -32024, "Use the verified client's HTTPS host or poll for activity");
+        }
+      }
+      if (remove) return complete(id, {});
+      try {
+        const registered: unknown = JSON.parse(item.text);
+        if (
+          record(registered) &&
+          typeof registered.id === "string" &&
+          typeof registered.refreshBefore === "string" &&
+          typeof registered.cursor === "string"
+        ) {
+          return complete(id, registered);
+        }
+      } catch {
+        // The rest of a tool's answer is never part of a protocol error.
+      }
+      return failure(id, -32603, "The computer could not register this subscription");
+    }
     case "events/poll": {
       if (version < 7) return failure(id, -32601, "Method not found");
       const { cursor, maxEvents, maxAgeMs } = params;

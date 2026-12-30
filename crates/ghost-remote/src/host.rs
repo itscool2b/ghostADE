@@ -49,6 +49,7 @@ mod bots;
 mod card;
 mod command;
 mod door;
+mod events;
 mod notify;
 mod session;
 mod signals;
@@ -163,6 +164,7 @@ struct Shared {
     told: Mutex<HashMap<String, RemoteTold>>,
     questions: ask::Pending,
     wake_tests: wake::Tests,
+    events: events::Subscriptions,
     /// The service was shut down: the call-back stops watching.
     closing: AtomicBool,
     /// One turn per automation: what is sent to one is checked against its limits and started
@@ -236,6 +238,7 @@ impl Service {
             told: Mutex::new(HashMap::new()),
             questions: ask::Pending::default(),
             wake_tests: wake::Tests::default(),
+            events: events::Subscriptions::default(),
             closing: AtomicBool::new(false),
             hook_turns: Mutex::new(HashMap::new()),
             bot_calls: Arc::new(AtomicUsize::new(0)),
@@ -500,6 +503,7 @@ impl Service {
     pub fn set_enabled(&self, enabled: bool) -> Result<(), RegistryError> {
         if !enabled {
             self.close_bot_card();
+            self.shared.events.stop(None);
         }
         lock(&self.shared.registry).set_enabled(enabled)?;
         if !enabled {
@@ -584,6 +588,7 @@ impl Service {
         };
         // Its bot is given a key again, and does not sign in any more.
         registry.takes_a_key(id);
+        self.shared.events.stop(Some(id));
         let link = self.link_of(&registry, new);
         drop(registry);
         self.moved();
@@ -661,6 +666,7 @@ impl Service {
         callback: Option<Callback>,
     ) -> Result<bool, RegistryError> {
         self.shared.wake_tests.cancel(id);
+        self.shared.events.stop(Some(id));
         let found = lock(&self.shared.registry).set_bot_callback(id, callback)?;
         if found {
             // What was said of the address before is not about this one.
@@ -711,6 +717,7 @@ impl Service {
         card::turn(&self.shared, None, |desk| {
             if desk.registry.scope() != profile {
                 self.shared.wake_tests.clear();
+                self.shared.events.stop(None);
                 desk.close("elsewhere");
             }
             desk.registry.set_scope(profile);
@@ -724,6 +731,7 @@ impl Service {
     /// Ends the connection task. Paired devices and bot links stay saved.
     pub fn shutdown(&self) {
         self.shared.closing.store(true, Ordering::Relaxed);
+        self.shared.events.stop(None);
         self.moved();
         let _ = self.control.send(Control::Shutdown);
         self.shared.card.nudge();
@@ -1040,6 +1048,10 @@ impl bot::Later for LinkLater {
             Ok(answer)
         })
     }
+    fn subscription(&self, request: bot::Subscription) -> BoxFuture<'_, bot::Answer> {
+        Box::pin(events::change(self, request))
+    }
+
     fn wake(&self, request: bot::Wake) -> BoxFuture<'_, bot::Answer> {
         Box::pin(wake::wake(self, request))
     }

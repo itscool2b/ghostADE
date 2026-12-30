@@ -1126,6 +1126,18 @@ impl Backend for AppBackend {
         Ok(())
     }
 
+    fn post_event(
+        &self,
+        post: ghost_remote::callback::EventPost,
+    ) -> BoxFuture<'_, Result<(), &'static str>> {
+        Box::pin(async move {
+            if self.sessions().is_err() {
+                return Err("unavailable");
+            }
+            crate::remote_callback::post_event(post).await
+        })
+    }
+
     fn probe_wake(
         &self,
         test: ghost_remote::Delivery,

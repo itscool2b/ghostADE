@@ -38,7 +38,7 @@ struct Pending {
 impl Tests {
     // The test must finish successfully before its proof can be used. Serialize
     // assignment of secure keys for a link without blocking any other bot.
-    fn gate(&self, id: &str) -> Arc<tokio::sync::Mutex<()>> {
+    pub(super) fn gate(&self, id: &str) -> Arc<tokio::sync::Mutex<()>> {
         let mut active = lock(&self.active);
         active.retain(|_, gate| gate.strong_count() > 0);
         let slot = active.entry(id.to_owned()).or_default();
@@ -129,6 +129,7 @@ pub(super) async fn wake(link: &LinkLater, request: Wake) -> Answer {
             backend.keep_wake_key(id, None).await;
             return unavailable();
         }
+        shared.events.stop(Some(id));
         note_told(shared, id, true, "Webhook verified.".into());
         signals::new_way(shared, id);
         (shared.config.changed)();

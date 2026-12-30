@@ -1409,9 +1409,10 @@ pub(super) async fn missed(
 
 /// Whether link `bot` is told by itself when something happens.
 pub(super) fn woken(shared: &Shared, bot: &str) -> bool {
-    lock(&shared.registry)
-        .listener(bot, now())
-        .is_some_and(|link| link.reached())
+    shared.events.active(bot)
+        || lock(&shared.registry)
+            .listener(bot, now())
+            .is_some_and(|link| link.reached())
 }
 
 /// Links that go on after a pause hear in one line what they missed: how each chat stands now, and

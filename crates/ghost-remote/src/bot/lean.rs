@@ -246,6 +246,15 @@ async fn run_tool(
             )))
         }
         "wake_me" => {
+            if args.get("subscription").is_some() {
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct EventRequest {
+                    subscription: super::Subscription,
+                }
+                let input: EventRequest = arguments(args).map_err(|_| Answer::failed("invalid"))?;
+                return Ok(later.subscription(input.subscription).await);
+            }
             let request = arguments::<super::Wake>(args)
                 .map_err(|_| Answer::failed("Supply a webhook or its proof."))?;
             Ok(later.wake(request).await)

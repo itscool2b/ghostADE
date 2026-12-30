@@ -1047,6 +1047,51 @@ test("modern discovery validates protocol headers before any call, and serves on
   assert.equal(hello._meta["io.modelcontextprotocol/serverInfo"].name, "ghost");
   const { result: types } = await call("events/list");
   assert.deepEqual(types.events[0].delivery, ["poll"]);
+  {
+    const hook = "https://assistant.example.invalid/notify";
+    const subscribe = (delivery) =>
+      call("events/subscribe", { name: "activity", delivery }, { "Mcp-Name": "activity" });
+    assert.equal((await subscribe({ mode: "webhook", url: hook })).error.code, -32024);
+    const permissions = async (read) => {
+      desk.send("l" + JSON.stringify([{ id: bot, hash: hash(token), v: 7, read }]));
+      await desk.quiet(100);
+    };
+    await permissions(false);
+    assert.deepEqual((await call("events/list")).result.events[0].delivery, ["poll", "webhook"]);
+    assert.equal(
+      (await subscribe({ mode: "webhook", url: "http://localhost" })).error.code,
+      -32602,
+    );
+    const secret = "whsec_" + "s".repeat(32);
+    const request = subscribe({ mode: "webhook", url: hook, secret });
+    const challenge = JSON.parse((await desk.message()).slice(1));
+    assert.equal(challenge.tool, "wake_me");
+    assert.deepEqual(challenge.args, { subscription: { url: hook, secret } });
+    desk.send("b" + JSON.stringify({ rid: challenge.rid, text: "challenge_failed", error: true }));
+    assert.equal((await request).error.code, -32027);
+    const renewal = subscribe({ mode: "webhook", url: hook, secret });
+    const again = JSON.parse((await desk.message()).slice(1));
+    const registered = {
+      id: "one",
+      cursor: "9",
+      refreshBefore: "2027-01-01T00:00:00Z",
+      truncated: false,
+    };
+    desk.send(
+      "b" + JSON.stringify({ rid: again.rid, text: JSON.stringify(registered), error: false }),
+    );
+    assert.equal((await renewal).result.id, "one");
+    const stop = call(
+      "events/unsubscribe",
+      { name: "activity", delivery: { url: hook } },
+      { "Mcp-Name": "activity" },
+    );
+    const last = JSON.parse((await desk.message()).slice(1));
+    assert.deepEqual(last.args, { subscription: { url: hook, remove: true } });
+    desk.send("b" + JSON.stringify({ rid: last.rid, text: "{}", error: false }));
+    assert.equal((await stop).result.resultType, "complete");
+    await permissions(true);
+  }
   const eventRequest = (params) =>
     call("events/poll", { name: "activity", ...params }, { "Mcp-Name": "activity" });
   assert.equal((await eventRequest({ cursor: "bad" })).error.code, -32602);

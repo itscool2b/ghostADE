@@ -214,7 +214,14 @@ async fn checked_client(delivery: &Delivery) -> Option<reqwest::Client> {
         return None;
     }
     let raw = ghost_remote::callback::given_url(&delivery.callback.url).ok()?;
-    let url = reqwest::Url::parse(&raw).ok()?;
+    pinned(&raw).await
+}
+
+async fn pinned(raw: &str) -> Option<reqwest::Client> {
+    let url = reqwest::Url::parse(raw).ok()?;
+    if url.scheme() != "https" || url.port().is_some() {
+        return None;
+    }
     let domain = url.domain()?;
     let addresses: Vec<_> = tokio::time::timeout(ATTEMPT, tokio::net::lookup_host((domain, 443)))
         .await
@@ -237,6 +244,74 @@ async fn checked_client(delivery: &Delivery) -> Option<reqwest::Client> {
         .user_agent("ghost")
         .build()
         .ok()
+}
+
+/// As for routine tests, every request gets a new connection to checked DNS
+/// answers. Redirects, proxy settings and a second lookup cannot change it.
+pub async fn post_event(post: ghost_remote::callback::EventPost) -> Result<(), &'static str> {
+    let client = pinned(&post.url).await.ok_or("connection_refused")?;
+    let when = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| "unavailable")?
+        .as_secs();
+    let sig = hmac_sha256(
+        &post.key,
+        format!("{}.{when}.{}", post.id, post.body).as_bytes(),
+    );
+    let mut reply = client
+        .post(&post.url)
+        .header("Content-Type", "application/json")
+        .header("webhook-id", &post.id)
+        .header("webhook-timestamp", when.to_string())
+        .header("webhook-signature", format!("v1,{}", STANDARD.encode(sig)))
+        .header("X-MCP-Subscription-Id", post.subscription)
+        .body(post.body)
+        .send()
+        .await
+        .map_err(|error| {
+            if error.is_timeout() {
+                "timeout"
+            } else {
+                "connection_refused"
+            }
+        })?;
+    if !reply.status().is_success() {
+        return Err(if reply.status().is_server_error() {
+            "http_5xx"
+        } else {
+            "http_4xx"
+        });
+    }
+    if let Some(nonce) = post.challenge {
+        let mut body = Vec::new();
+        while let Some(bytes) = reply.chunk().await.map_err(|_| "challenge_failed")? {
+            if body.len() + bytes.len() > 512 {
+                return Err("challenge_failed");
+            }
+            body.extend_from_slice(&bytes);
+        }
+        if !echoed(&body, &nonce) {
+            return Err("challenge_failed");
+        }
+    }
+    Ok(())
+}
+
+fn echoed(body: &[u8], nonce: &str) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Echo {
+        challenge: String,
+    }
+    serde_json::from_slice::<Echo>(body)
+        .is_ok_and(|reply| ghost_remote::crypto::same(&reply.challenge, nonce))
+}
+
+#[test]
+fn only_a_correct_json_challenge_activates_a_subscription() {
+    assert!(echoed(br#"{"challenge":"abc"}"#, "abc"));
+    assert!(!echoed(br#"{"challenge":"abc"}"#, "abd"));
+    assert!(!echoed(br#"{"challenge":"abc","challenge":"abc"}"#, "abc"));
+    assert!(!echoed(b"abc", "abc"));
 }
 
 /// Returns no body and sends no workspace information. The routine proves receipt in a

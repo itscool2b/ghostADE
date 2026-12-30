@@ -315,6 +315,7 @@ struct Held {
 }
 
 struct App {
+    deliveries: Mutex<Vec<Value>>,
     world: Mutex<World>,
     statuses: Mutex<HashMap<String, Statuses>>,
     /// Every step a call took in the app that names something, in order: `send c1`.
@@ -342,6 +343,7 @@ const FROM_THE_APP: &str = "The app has no";
 impl App {
     fn new(world: World) -> Arc<Self> {
         Arc::new(Self {
+            deliveries: Mutex::default(),
             world: Mutex::new(world),
             statuses: Mutex::default(),
             reached: Mutex::default(),
@@ -573,6 +575,21 @@ impl App {
 }
 
 impl Backend for App {
+    fn post_event(
+        &self,
+        post: ghost_remote::callback::EventPost,
+    ) -> BoxFuture<'_, Result<(), &'static str>> {
+        Box::pin(async move {
+            assert_eq!(post.url, "https://assistant.example/notify");
+            let value: Value = serde_json::from_str(&post.body).unwrap();
+            if let Some(nonce) = post.challenge {
+                assert_eq!(value, json!({"type":"verification","challenge":nonce}));
+            }
+            lock(&self.deliveries).push(value);
+            Ok(())
+        })
+    }
+
     fn bound(self: Arc<Self>, _profile: &str) -> Arc<dyn Backend> {
         self
     }
