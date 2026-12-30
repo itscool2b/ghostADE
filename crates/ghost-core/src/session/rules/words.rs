@@ -196,7 +196,8 @@ const FILLERS: &[&str] = &[
 ];
 
 static SKIPPED: LazyLock<HashSet<&str>> = LazyLock::new(|| FILLERS.iter().copied().collect());
-static NEGATING: LazyLock<HashSet<&str>> = LazyLock::new(|| NOT.iter().copied().collect());
+pub(super) static NEGATING: LazyLock<HashSet<&str>> =
+    LazyLock::new(|| NOT.iter().copied().collect());
 
 /// Lower case with straight apostrophes and one space between words.
 pub(super) fn plain(text: &str) -> String {
@@ -381,7 +382,7 @@ impl Sense {
 }
 
 /// The parts of a sentence between its commas. A full stop inside a name parts nothing.
-fn clauses(text: &str) -> Vec<&str> {
+pub(super) fn clauses(text: &str) -> Vec<&str> {
     let mut found = Vec::new();
     let mut start = 0;
     let mut marks = text.char_indices().peekable();

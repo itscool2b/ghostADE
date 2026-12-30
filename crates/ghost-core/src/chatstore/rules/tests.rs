@@ -2,7 +2,6 @@ use super::*;
 use crate::chatstore::retention;
 use crate::chatstore::test_support::{TestDb, event_row};
 use crate::chatstore::{EventRow, TurnRow, rows};
-use ghost_protocol::composer::SteeringState;
 
 const DAY: Millis = 86_400_000;
 /// Some day the messages of a test are written on.
@@ -140,12 +139,9 @@ impl Desk {
                 ],
             )
             .unwrap();
-        let mut status = serde_json::to_value(GhostEvent::SteeringStatus {
-            message_id: id.into(),
-            state: SteeringState::Pending,
-            detail: None,
-        })
-        .unwrap();
+        let mut status = serde_json::json!({
+            "type": "steering_status", "message_id": id, "state": "pending"
+        });
         if bot {
             status["sender"] = serde_json::json!({ "id": "link", "name": "My bot" });
         }
@@ -225,6 +221,7 @@ fn found(rule: &str, sources: &[(&str, &str)]) -> Found {
         widens: None,
         against: None,
         opposes: Vec::new(),
+        waiting: Vec::new(),
         sources: sources
             .iter()
             .map(|(chat, message)| Source {
@@ -665,6 +662,40 @@ fn of_two_that_say_the_opposite_only_one_is_ever_chosen() {
     assert_eq!(shelf.open.len(), 1);
     assert_eq!(shelf.open[0].rule, "Be short.");
     assert_eq!(shelf.refused, ["Use tabs."]);
+}
+
+#[test]
+fn a_later_look_ties_a_rule_to_its_opposite_that_waits() {
+    let desk = Desk::new();
+    let chat = desk.chat("/one", TODAY);
+    let turn = desk.says(&chat, TODAY, "Tabs. No, spaces.");
+    let source = [(chat.as_str(), turn.as_str())];
+    desk.look(vec![
+        found("Use tabs.", &source),
+        found("Be short.", &source),
+    ]);
+    let open = desk.shelf().open;
+    let refuse = Command::Change {
+        id: open[1].id.clone(),
+        change: RuleChange::Refused { refused: true },
+    };
+    desk.run(refuse);
+    let mut spaces = found("Use spaces, never tabs.", &source);
+    spaces.chosen = false;
+    // One that was answered while the look ran ties nothing.
+    spaces.waiting = vec![open[0].id.clone(), open[1].id.clone(), "gone".into()];
+    desk.look(vec![spaces]);
+    let mut shelf = desk.shelf();
+    shelf.open.sort_by(|one, two| one.rule.cmp(&two.rule));
+    let ids: Vec<&str> = shelf.open.iter().map(|rule| rule.id.as_str()).collect();
+    assert_eq!(shelf.open[0].opposes, [ids[1]]);
+    assert_eq!(shelf.open[1].opposes, [ids[0]]);
+    desk.run(Command::Change {
+        id: ids[0].into(),
+        change: RuleChange::Chosen { chosen: true },
+    });
+    let chosen = desk.shelf().open;
+    assert_eq!(chosen.iter().filter(|rule| rule.chosen).count(), 1);
 }
 
 #[test]

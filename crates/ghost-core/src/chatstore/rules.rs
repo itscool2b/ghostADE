@@ -85,6 +85,8 @@ pub(crate) struct Found {
     pub against: Option<String>,
     /// Its opposites among the rules found with it, by their place in the list.
     pub opposes: Vec<usize>,
+    /// Its opposites among those that wait already.
+    pub waiting: Vec<String>,
     pub sources: Vec<Source>,
 }
 
@@ -664,9 +666,17 @@ fn keep(
         ])?;
         add_sources(conn, id, &rule.sources)?;
     }
+    // One that waited when the look began may have been answered since.
+    let waits = |id: &String| -> rusqlite::Result<bool> {
+        conn.prepare_cached(
+            "SELECT EXISTS(SELECT 1 FROM rule_proposals WHERE id = ?1 AND state = 'open')",
+        )?
+        .query_row([id], |row| row.get(0))
+    };
     for (id, rule) in ids.iter().zip(&found) {
-        for other in rule.opposes.iter().filter_map(|other| ids.get(*other)) {
-            if other == id {
+        let beside = rule.opposes.iter().filter_map(|other| ids.get(*other));
+        for other in beside.chain(&rule.waiting) {
+            if other == id || !waits(other)? {
                 continue;
             }
             for (one, two) in [(id, other), (other, id)] {
@@ -678,12 +688,7 @@ fn keep(
         }
     }
     for (id, new) in more {
-        let waits: bool = conn
-            .prepare_cached(
-                "SELECT EXISTS(SELECT 1 FROM rule_proposals WHERE id = ?1 AND state = 'open')",
-            )?
-            .query_row([&id], |row| row.get(0))?;
-        if waits {
+        if waits(&id)? {
             add_sources(conn, &id, &new)?;
         }
     }
