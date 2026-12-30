@@ -31,23 +31,20 @@ import type { BotCard } from "./useBotCard";
 
 interface Shows {
   readonly card: BotCard;
-  /** What the words call the bot. */
-  readonly name: string;
 }
 
 /** An address that is not there yet keeps its place in the message. */
 const COMING = "https://onghost.dev/mcp/\u2022\u2022\u2022\u2022-\u2022\u2022\u2022\u2022";
 
-export function Send({ card, name }: Shows) {
+export function Send({ card }: Shows) {
   const { choice } = card;
-  if (card.way === "here" && runsHere(choice))
-    return <SendHere card={card} name={name} bot={choice} />;
-  return <SendAway card={card} name={name} />;
+  if (card.way === "here" && runsHere(choice)) return <SendHere card={card} bot={choice} />;
+  return <SendAway card={card} />;
 }
 
 /** To a bot that reaches this computer through its address: a message, or the steps on its page. */
-function SendAway({ card, name }: Shows) {
-  const { choice, given } = card;
+function SendAway({ card }: Shows) {
+  const { choice, name, given } = card;
   const over = card.view === "ended";
   const page = ownPage(choice);
   const app = opens(choice);
@@ -86,7 +83,6 @@ function SendAway({ card, name }: Shows) {
       <Wrong card={card} />
       <GiveRow
         card={card}
-        name={name}
         over={over}
         first={app ? (page?.filled ? `Open ${app}` : `Copy and open ${app}`) : "Copy"}
         copies={!page?.filled}
@@ -105,7 +101,6 @@ function SendAway({ card, name }: Shows) {
  */
 function GiveRow({
   card,
-  name,
   over,
   first,
   copies = true,
@@ -136,7 +131,7 @@ function GiveRow({
   const act = over ? card.open : given === "opened" || given === "copied" ? onCopy : onGive;
   return (
     <div className="bot-foot">
-      {over ? <State tone="off">Not linked</State> : <Waiting card={card} name={name} />}
+      {over ? <State tone="off">Not linked</State> : <Waiting card={card} />}
       <button
         className={done ? "g-button" : "g-button g-button-primary"}
         type="button"
@@ -212,8 +207,8 @@ function Round({
 }
 
 /** To a bot on this computer: its message carries Ghost's helper, and copying it makes the link. */
-function SendHere({ card, name, bot }: Shows & { readonly bot: BotHere }) {
-  const { made, older } = card;
+function SendHere({ card, bot }: Shows & { readonly bot: BotHere }) {
+  const { made, name, older } = card;
   const over = card.view === "ended";
   const ready = made?.way === "here";
   const at = ready ? made.at : { program: card.program ?? "ghost", file: "\u2026" };
@@ -249,7 +244,7 @@ function SendHere({ card, name, bot }: Shows & { readonly bot: BotHere }) {
       />
       {ready || over ? null : <RightsFold card={card} />}
       <Wrong card={card} />
-      <GiveRow card={card} name={name} over={over} first="Copy" onGive={send} onCopy={send} />
+      <GiveRow card={card} over={over} first="Copy" onGive={send} onCopy={send} />
       {over ? null : (
         <CardFold summary="Set it up by hand" testId="bot-by-hand">
           {ready ? (
@@ -280,7 +275,7 @@ function SendHere({ card, name, bot }: Shows & { readonly bot: BotHere }) {
 }
 
 /** A key, for a bot that cannot sign in: what it may do first, then the key, once. */
-export function KeyInstead({ card, name }: Shows) {
+export function KeyInstead({ card }: Shows) {
   const { made, choice } = card;
   if (made?.way !== "key")
     return (
@@ -315,14 +310,14 @@ export function KeyInstead({ card, name }: Shows) {
         </p>
         <CopyField value={key.url} label="Address with the key in it" />
       </CardFold>
-      <After card={card} name={name} />
+      <After card={card} />
     </>
   );
 }
 
 /** Ghost's helper, for a program on this computer that Ghost does not name. */
-export function HelperInstead({ card, name }: Shows) {
-  const { made } = card;
+export function HelperInstead({ card }: Shows) {
+  const { made, name } = card;
   if (made?.way !== "here")
     return (
       <Before
@@ -340,7 +335,7 @@ export function HelperInstead({ card, name }: Shows) {
         Add this command where {name} keeps its MCP servers, as a local one (stdio).
       </p>
       <CopyField value={helperCommand(made.at)} label="Command" whole />
-      <After card={card} name={name} />
+      <After card={card} />
     </>
   );
 }
@@ -387,11 +382,11 @@ function Before({
 }
 
 /** And after: its first call is what is still to come, and the card need not stay for that. */
-function After({ card, name }: Shows) {
+function After({ card }: Shows) {
   return (
     <div className="g-dialog-actions">
       <span className="bot-stands">
-        <Waiting card={card} name={name} />
+        <Waiting card={card} />
       </span>
       <button className="g-button g-button-primary" type="button" onClick={card.leave}>
         Done

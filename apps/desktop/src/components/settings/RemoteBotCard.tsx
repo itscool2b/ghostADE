@@ -4,13 +4,11 @@ import {
   atStart,
   type BotChoice,
   botOf,
-  calledBot,
   calledLink,
   digits,
   letIn,
   whoAsks,
 } from "../../lib/botCard";
-import { notSo } from "../../lib/botNo";
 import { type RemoteApi, remoteApi } from "../../lib/remote";
 import { Modal } from "../chat/Modal";
 import { SignInForm } from "./RemoteAccount";
@@ -50,15 +48,11 @@ export function LinkBot({
 }) {
   const [picked, setPicked] = useState<BotChoice | "up" | null>(start === "choose" ? null : start);
   const card = useBotCard({ api, account, start: picked, onClose });
-  const { view, bot } = card;
-  // A link that was made says itself what it is; until then it is the bot the card is about. One that
-  // was made here for a bot Ghost does not name has a name that says nothing.
-  const about = bot ? botOf(bot) : card.about;
-  const name = bot && (bot.client || bot.kind) ? calledLink(bot) : calledBot(about);
+  const { view } = card;
   /** A no that is not done yet: nothing but that is to be looked at. */
-  const notYet = view === "refused" && card.no?.stage === "failed";
+  const notYet = view === "refused" && !card.after.done;
   const asker = view === "asked" && card.ask ? whoAsks(card.askedFor, card.ask) : null;
-  const title = asker?.title ?? titleOf(card, name);
+  const title = asker?.title ?? titleOf(card);
   const block = useRef<HTMLDivElement>(null);
 
   // The keyboard goes with what is shown: to its next step, or where that is a yes, a key to be
@@ -75,7 +69,7 @@ export function LinkBot({
 
   return (
     <Modal title={title} className="bot-card" waits={view === "reading"} onClose={card.leave}>
-      {PAIRED.has(view) && !notYet ? <Pair bot={about} linked={view === "linked"} /> : null}
+      {PAIRED.has(view) && !notYet ? <Pair bot={card.about} linked={view === "linked"} /> : null}
       {/* biome-ignore lint/a11y/useSemanticElements: a fieldset has a legend, and this has the title. */}
       <div
         ref={block}
@@ -89,8 +83,8 @@ export function LinkBot({
         tabIndex={-1}
         data-view={view}
       >
-        {WHERE.has(view) ? <WhereSwitch card={card} name={name} /> : null}
-        <View card={card} name={name} account={account} onRemote={onRemote} onPick={setPicked} />
+        {WHERE.has(view) ? <WhereSwitch card={card} /> : null}
+        <View card={card} account={account} onRemote={onRemote} onPick={setPicked} />
       </div>
     </Modal>
   );
@@ -114,7 +108,7 @@ const PAIRED: ReadonlySet<Shown> = new Set<Shown>([
 /** Where it is still asked where the bot runs. */
 const WHERE: ReadonlySet<Shown> = new Set<Shown>(["send", "ended", "failed", "account"]);
 
-function titleOf({ view, no, older, card, now }: BotCard, name: string): string {
+function titleOf({ view, name, after, older }: BotCard): string {
   switch (view) {
     case "choose":
       return "Link a bot";
@@ -123,7 +117,7 @@ function titleOf({ view, no, older, card, now }: BotCard, name: string): string 
     case "linked":
       return `${atStart(name)} is linked`;
     case "refused":
-      if (no?.stage === "failed") return notSo(no, card, name, now).title;
+      if (after.title) return after.title;
       // The link it had before is as good as it was.
       return older
         ? `${atStart(calledLink(older))} is linked as before`
@@ -137,13 +131,11 @@ function titleOf({ view, no, older, card, now }: BotCard, name: string): string 
 
 function View({
   card,
-  name,
   account,
   onRemote,
   onPick,
 }: {
   readonly card: BotCard;
-  readonly name: string;
   readonly account: AccountApi;
   readonly onRemote?: () => void;
   readonly onPick: (bot: BotChoice) => void;
@@ -174,35 +166,35 @@ function View({
     case "account":
       return <SignInForm api={account} focus onChange={card.signedIn} />;
     case "remote-access":
-      return <TurnOn card={card} name={name} />;
+      return <TurnOn card={card} />;
     case "room":
       return <NoRoom card={card} onRemote={onRemote} />;
     case "send":
     case "ended":
-      return <Send card={card} name={name} />;
+      return <Send card={card} />;
     case "key":
-      return <KeyInstead card={card} name={name} />;
+      return <KeyInstead card={card} />;
     case "helper":
-      return <HelperInstead card={card} name={name} />;
+      return <HelperInstead card={card} />;
     case "asked":
       return <Asked card={card} />;
     case "approved":
-      return <Approved card={card} name={name} />;
+      return <Approved card={card} />;
     case "linked":
       return <Linked card={card} />;
     case "refused":
-      return <Refused card={card} name={name} onRemote={onRemote} />;
+      return <Refused card={card} onRemote={onRemote} />;
     case "failed":
       return <Failed card={card} />;
   }
 }
 
 /** Remote access is off, and somebody else would come in with it: the person decides that first. */
-function TurnOn({ card, name }: { readonly card: BotCard; readonly name: string }) {
+function TurnOn({ card }: { readonly card: BotCard }) {
   return (
     <>
       <p className="bot-says">
-        Remote access is off, and {name} needs it.
+        Remote access is off, and {card.name} needs it.
         {card.status ? ` Turning it on also lets back in ${letIn(card.status)}.` : ""}
       </p>
       <Wrong card={card} />

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { RemoteBotRights } from "../bindings";
+import type { RemoteBot, RemoteBotRights } from "../bindings";
 import {
   coherent,
   FIRST_RIGHTS,
@@ -8,6 +8,8 @@ import {
   projectsLabel,
   RIGHTS,
   rightLine,
+  rightsOf,
+  rightsToSee,
   USUAL_RIGHTS,
   withRight,
 } from "./botRights";
@@ -69,6 +71,37 @@ describe("what a bot may do", () => {
     });
     expect(coherent(withRight(reads, "chats", true))).toEqual(all);
     expect(coherent(USUAL_RIGHTS)).toEqual(USUAL_RIGHTS);
+  });
+
+  it("is read from a link as it would be chosen anew", () => {
+    const link = { ...all, id: "bot-1", name: "Grok Bot" } as unknown as RemoteBot;
+    expect(rightsOf(link)).toEqual(all);
+    // A link without a limit has none, and a choice says none with 0: null would give it one.
+    expect(rightsOf({ ...link, day_limit: null }).day_limit).toBe(0);
+    // One from before these rights has none of them, and sees every project.
+    const { ship, ship_unasked, forms, projects, day_limit, ...before } = link;
+    expect(rightsOf(before)).toEqual({
+      ...all,
+      ship: false,
+      ship_unasked: false,
+      forms: false,
+      projects: null,
+      day_limit: 0,
+    });
+  });
+
+  it("is shown whole where a link is approved anew: nothing it has is kept back", () => {
+    expect(rightsToSee(USUAL_RIGHTS)).toEqual(FIRST_RIGHTS);
+    expect(rightsToSee({ ...USUAL_RIGHTS, ship: true, ship_unasked: true })).toEqual([
+      "chats",
+      "full",
+      "ship",
+      "ship_unasked",
+      "approve",
+    ]);
+    expect(rightsToSee(all)).toEqual(RIGHTS.map((right) => right.id));
+    // What is chosen and does not count is nothing it has.
+    expect(rightsToSee(withRight(all, "chats", false))).toEqual(FIRST_RIGHTS);
   });
 
   it("names the projects a link sees", () => {

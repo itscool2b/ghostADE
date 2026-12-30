@@ -1,4 +1,4 @@
-import type { RemoteBotRights } from "../bindings";
+import type { RemoteBot, RemoteBotRights } from "../bindings";
 
 /*
  * What a bot link may do, in one table: the card that links a bot and the bot's own page read their
@@ -89,6 +89,20 @@ export const USUAL_RIGHTS: RemoteBotRights = {
   day_limit: null,
 };
 
+/** What a link may do now, as it is chosen anew. */
+export const rightsOf = (link: RemoteBot): RemoteBotRights => ({
+  read_only: link.read_only,
+  full: link.full,
+  ship: link.ship ?? false,
+  ship_unasked: link.ship_unasked ?? false,
+  approve: link.approve,
+  forms: link.forms ?? false,
+  full_access: link.full_access,
+  projects: link.projects ?? null,
+  // A link without a limit has none. A choice without one takes Ghost's own, and says none with 0.
+  day_limit: link.day_limit ?? 0,
+});
+
 export const right = (id: RightId): Right => RIGHTS.find((one) => one.id === id) as Right;
 
 /** Whether a right was chosen, whatever it needs beside it. */
@@ -109,6 +123,10 @@ export const has = (rights: RemoteBotRights, id: RightId): boolean =>
 /** The same choice with one right turned on or off. The others stay as they were chosen. */
 export const withRight = (rights: RemoteBotRights, id: RightId, on: boolean): RemoteBotRights =>
   id === "chats" ? { ...rights, read_only: !on } : { ...rights, [id]: on };
+
+/** The rights a link is shown with where it is approved anew: the usual ones, and every one it has. */
+export const rightsToSee = (rights: RemoteBotRights): readonly RightId[] =>
+  RIGHTS.map(({ id }) => id).filter((id) => FIRST_RIGHTS.includes(id) || has(rights, id));
 
 /** What the link then has: only rights that have what they need. This is what is sent. */
 export function coherent(rights: RemoteBotRights): RemoteBotRights {

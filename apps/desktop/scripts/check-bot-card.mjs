@@ -378,12 +378,13 @@ async function no(browser, url, out, engine) {
   await page.waitForTimeout(100);
   await dialog("Grok Bot wants to link").waitFor();
   await nothingYet();
-  // Then the computer ends all of it, and only now that is said. The window looks for no link itself.
+  // Then the computer ends all of it, and only now that is said. The window looks for no link itself,
+  // and does not hide that there was one.
   await plays("holdsAnswer", "no", false);
   await dialog("Grok Bot is not linked").waitFor();
   assert.equal(
     await bot("so").textContent(),
-    "Somebody else may have opened this address, so Ghost ended it. Nothing was linked.",
+    "Somebody else may have opened this address. It was approved before Ghost could stop it, so Ghost ended that link as well. Nothing is left of it.",
   );
   assert.deepEqual(await calls(), ["close-card"]);
   assert.equal(await focused(), "bot-again");
@@ -404,6 +405,10 @@ async function no(browser, url, out, engine) {
   await plays("holdsAnswer", "yes", false);
   await page.waitForTimeout(100);
   await dialog("Grok Bot is not linked").waitFor();
+  assert.equal(
+    await bot("so").textContent(),
+    "Somebody else may have opened this address, so Ghost ended it. Nothing was linked.",
+  );
   // What became of a question after a no is not for the yes to say.
   assert.equal(await page.locator("dialog[open] .ui-error").count(), 0);
   assert.deepEqual(await calls(), ["approve:ask-2:chats", "refuse:ask-2", "close-card"]);
@@ -484,6 +489,40 @@ async function no(browser, url, out, engine) {
   // Nothing is on the list: the page is the choice again.
   await page.getByTestId("remote-link-grok").waitFor();
 
+  // Its link is gone here, and the relay has not said yet that the bot's keys are gone too. That is
+  // not done either, and is said with what it waits for. Nobody has to wait for it here.
+  await link("grok");
+  await dialog("Link Grok Bot").waitFor();
+  await plays("asks");
+  await dialog("Grok Bot wants to link").waitFor();
+  await plays("keepsKeys", AWAY);
+  await plays("holdsAnswer", "no", true);
+  await approve();
+  await dialog("Linking Grok Bot").waitFor();
+  await plays("asks");
+  await dialog("Grok Bot wants to link").waitFor();
+  await plays("holdsAnswer", "yes", true);
+  await approve();
+  await bot("different").click();
+  await plays("holdsAnswer", "yes", false);
+  await plays("holdsAnswer", "no", false);
+  await dialog("Ghost is still ending the link").waitFor();
+  await says(
+    "Nothing can be done with the link any more, and Ghost goes on until all of it is ended.",
+  );
+  await says(AWAY);
+  await nothingYet();
+  await calls();
+  await bot("end-again").click();
+  await dialog("Ghost is still ending the link").waitFor();
+  assert.deepEqual(await calls(), ["refuse:ask-6"]);
+  // The computer goes on by itself, and what it says then is drawn.
+  await plays("keepsKeys");
+  await dialog("Grok Bot is not linked").waitFor();
+  await says("Nothing is left of it.");
+  await bot("done").click();
+  await closed();
+
   // Refuse says the same with less: nobody else is said to have the address.
   await link("grok");
   await dialog("Link Grok Bot").waitFor();
@@ -492,6 +531,13 @@ async function no(browser, url, out, engine) {
   await dialog("Grok Bot is not linked").waitFor();
   assert.equal(await bot("so").textContent(), "You refused it. Nothing was linked.");
   assert.equal(await focused(), "bot-done");
+  await bot("again").click();
+  await dialog("Link Grok Bot").waitFor();
+  await plays("asks");
+  await dialog("Grok Bot wants to link").waitFor();
+  await plays("refusesOnPhone");
+  await dialog("Grok Bot is not linked").waitFor();
+  assert.equal(await bot("so").textContent(), "It was refused. Nothing was linked.");
   await on.close();
 }
 
@@ -566,7 +612,41 @@ async function yes(browser, url, _out, engine) {
   await bot("done").click();
   assert.equal(await page.locator(".settings-row.remote-item", { hasText: "Grok Bot" }).count(), 2);
 
-  // Approved on the phone, the card here goes on by itself. Refused by nobody, a question ends.
+  // Its bot was signed out and signs in again at the address it had: a yes renews that very link,
+  // and it may do afterwards what stands there, which is what it had until somebody changes it.
+  const [first] = await page.evaluate(() => window.remoteFixture.links());
+  await plays("signsOut", first, "An old key of this bot was used again.", {
+    full: true,
+    ship: true,
+    ship_unasked: true,
+    day_limit: null,
+  });
+  await calls();
+  await link("grok");
+  await plays("asks", { kind: "grok", renews: first });
+  await dialog("Grok Bot wants to link").waitFor();
+  await says("Renews the link from today");
+  await says("An old key of this bot was used again.");
+  assert.equal(await bot("replace").count(), 0);
+  for (const [id, on] of [
+    ["chats", true],
+    ["full", true],
+    ["ship", true],
+    ["ship_unasked", true],
+    ["approve", false],
+  ])
+    assert.equal(await bot(`right-${id}`).isChecked(), on, id);
+  await bot("right-ship_unasked").click();
+  // One that was turned off can be turned on again: it does not leave the card.
+  assert.equal(await bot("right-ship_unasked").isChecked(), false);
+  await approve();
+  await dialog("Linking Grok Bot").waitFor();
+  assert.equal((await calls()).at(-1), "approve:ask-5:chats full ship");
+  await plays("callsFirst");
+  await bot("done").click();
+  assert.equal(await page.locator(".settings-row.remote-item", { hasText: "Grok Bot" }).count(), 2);
+
+  // Approved on the phone, the card here goes on by itself.
   await calls();
   await link("muse");
   await bot("give").click();
@@ -786,7 +866,10 @@ async function ends(browser, url, _out, engine) {
   // Its time is told only once that is soon over. Then it is over, and one press makes another.
   assert.doesNotMatch(await on.words(), /left/);
   await plays("cardLasts", 125_000);
-  await says("Waiting · 2 min left");
+  await page
+    .locator("dialog[open]")
+    .getByText(/^Waiting · 2:0\d left$/)
+    .waitFor();
   await plays("cardLasts", 900);
   await says("This address ended. Make another.");
   assert.equal(await focused(), "bot-again");
@@ -908,7 +991,61 @@ async function low(browser, url, _out, engine) {
   await plays("asks");
   await bot("replace").waitFor();
   await fits("a question with a link from before");
+  // One whose link has every right there is signs in again, and then somebody else at its address.
+  const [first] = await page.evaluate(() => window.remoteFixture.links());
+  await plays(
+    "signsOut",
+    first,
+    "An old key of this bot was used again, so somebody may have a copy of it. Ghost ended all its keys.",
+    { full: true, ship: true, ship_unasked: true, approve: true, forms: true, full_access: true },
+  );
+  await plays("asks", { kind: "grok", renews: first });
+  await bot("rights-fold").waitFor();
+  await on.says("A yes renews the link from today.");
+  await fits("a link that is renewed");
+  await plays("asks", { client: { name: NAME, site: SITE, proven: true } });
+  await fits("a link somebody else would renew");
+  // Its link is gone here, and the relay has not said yet that its keys are.
+  await plays("keepsKeys", AWAY);
+  await plays("holdsAnswer", "yes", true);
+  await approve();
+  await plays("holdsAnswer", "no", true);
+  await bot("different").click();
+  await plays("holdsAnswer", "yes", false);
+  await plays("holdsAnswer", "no", false);
+  await dialog("Ghost is still ending the link").waitFor();
+  await fits("a link that is still ending");
+  await shut();
+  // The ways round, before and after.
+  for (const way of ["use-key", "use-helper"]) {
+    await link("other");
+    await bot("give").waitFor();
+    await fits("another");
+    await bot("by-hand").locator("summary").click();
+    await bot(way).click();
+    await fits(way);
+    await bot(way === "use-key" ? "make-key" : "make-command").click();
+    await page.locator("dialog[open] .bot-stands").waitFor();
+    await fits(`${way}, made`);
+    await shut();
+  }
   await on.close();
+  // What is missing first.
+  for (const given of [
+    { query: "account=out" },
+    { query: "account=full&plan=full", remote: true },
+    { query: "account=plus", remote: true, off: true },
+  ]) {
+    const one = await tab(browser, url, engine, { size: [960, 640], ...given });
+    if (given.off)
+      await one.page.getByRole("switch", { name: "Remote access", exact: true }).click();
+    await one.link("instinct");
+    await one.page.locator('dialog[open] [data-view]:not([data-view="reading"])').waitFor();
+    const body = one.page.locator("dialog[open] .g-dialog-body");
+    const more = await body.evaluate((node) => node.scrollHeight - node.clientHeight);
+    assert.ok(more <= 0, `${given.query}: ${more}px more than fits the window`);
+    await one.close();
+  }
 }
 
 /** Where motion is reduced nothing is drawn, and in no card does anything start again by itself. */
@@ -932,7 +1069,8 @@ async function still(browser, url, _out, engine) {
     await approve();
     await dialog("Linking Grok Bot").waitFor();
     await plays("callsFirst");
-    await page.locator(".bot-pair-whole").waitFor();
+    // A straight line has no height, which counts as nothing to be seen.
+    await page.locator(".bot-pair-whole").waitFor({ state: "attached" });
     const runs = await moving();
     if (reducedMotion === "reduce") assert.deepEqual(runs, [], "the line is drawn");
     assert.ok(

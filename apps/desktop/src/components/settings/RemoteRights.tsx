@@ -22,7 +22,7 @@ export function RightRow({
 }: {
   readonly name: string;
   readonly line: string;
-  readonly children: ReactNode;
+  readonly children?: ReactNode;
 }) {
   return (
     <div className="g-card-row">

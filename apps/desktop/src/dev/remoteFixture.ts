@@ -123,6 +123,8 @@ export function remoteFixture(): RemoteApi {
     remoteFixture: {
       ...card.play,
       calls: () => [...calls],
+      /** The bot links there are, by id, as they stand on the page. */
+      links: () => status.bots.map((bot) => bot.id),
       /** A device opens the pairing link. */
       pairDevice: (name: string) =>
         publish({

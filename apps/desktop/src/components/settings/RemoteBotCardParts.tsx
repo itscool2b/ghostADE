@@ -2,6 +2,7 @@ import { Ghost, type GhostHandle } from "@ghost/ui/graphite";
 import { Check, Copy } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type BotChoice, linkDay } from "../../lib/botCard";
+import { rightsOf, rightsToSee } from "../../lib/botRights";
 import { copyText } from "../../lib/clipboard";
 import { bringIntoView } from "../../lib/hooks";
 import { remaining } from "../../lib/remote";
@@ -138,11 +139,11 @@ const WAYS: readonly (readonly [Way, string])[] = [
 ];
 
 /** Where a bot runs that can run anywhere: a quiet switch, set to where Ghost found it. */
-export function WhereSwitch({ card, name }: { readonly card: BotCard; readonly name: string }) {
+export function WhereSwitch({ card }: { readonly card: BotCard }) {
   if (!runsHere(card.choice) || !card.way) return null;
   return (
     <fieldset className="g-segmented bot-where">
-      <legend className="sr-only">Where {name} runs</legend>
+      <legend className="sr-only">Where {card.name} runs</legend>
       {WAYS.map(([way, label]) => (
         <label key={way} className="g-segment">
           <input
@@ -159,12 +160,26 @@ export function WhereSwitch({ card, name }: { readonly card: BotCard; readonly n
   );
 }
 
-/** What the link may do, and under it the link that was there before. */
+/**
+ * What the link may do, and under it the link that was there before. One that is renewed stands here
+ * with everything it has: what its person sees is what it may do from then on.
+ */
 export function Rights({ card }: { readonly card: BotCard }) {
-  const { older } = card;
+  const { older, renews } = card;
   const replaces = older ? `Replace the link from ${linkDay(older.created_at, card.now)}` : "";
   return (
-    <RemoteRights rights={card.rights} projects={card.projects} onChange={card.setRights}>
+    <RemoteRights
+      rights={card.rights}
+      projects={card.projects}
+      ids={renews ? rightsToSee(rightsOf(renews)) : undefined}
+      onChange={card.setRights}
+    >
+      {renews ? (
+        <RightRow
+          name={`Renews the link from ${linkDay(renews.created_at, card.now)}`}
+          line={renews.signed_out?.reason ?? "Its bot signs in again at the address it had."}
+        />
+      ) : null}
       {older ? (
         <RightRow
           name={replaces}
@@ -183,10 +198,13 @@ export function Rights({ card }: { readonly card: BotCard }) {
   );
 }
 
-/** The same folded, where a link is made without a question. */
+/** The same folded, where a link is made without a question, or where there is no room for it. */
 export function RightsFold({ card }: { readonly card: BotCard }) {
   return (
-    <CardFold summary="What it can do" testId="bot-rights-fold">
+    <CardFold
+      summary={card.renews ? "What it can do, as before" : "What it can do"}
+      testId="bot-rights-fold"
+    >
       <Rights card={card} />
     </CardFold>
   );
@@ -225,7 +243,7 @@ export function CardFold({
 }
 
 /** How the card stands while the next step is the bot's, at the other end of the button's line. */
-export function Waiting({ card, name }: { readonly card: BotCard; readonly name: string }) {
+export function Waiting({ card }: { readonly card: BotCard }) {
   if (card.status?.link.state === "offline")
     return <State tone="amber">Not connected. Trying again.</State>;
   if (card.way === "away" && !card.made && !card.address)
@@ -237,7 +255,7 @@ export function Waiting({ card, name }: { readonly card: BotCard; readonly name:
   return (
     <State tone="amber">
       {card.soon === null ? (
-        `Waiting for ${name}`
+        `Waiting for ${card.name}`
       ) : (
         <span className="bot-left">Waiting · {remaining(card.now + card.soon, card.now)} left</span>
       )}

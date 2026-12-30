@@ -919,15 +919,7 @@ export function RemotePanel({
         <ReaddressedDialog link={readdressed} onClose={() => setReaddressed(null)} />
       ) : null}
       {linking ? (
-        <LinkBot
-          api={api}
-          account={account}
-          start={linking}
-          onClose={() => {
-            setLinking(null);
-            void run(() => api.status());
-          }}
-        />
+        <LinkBot api={api} account={account} start={linking} onClose={() => setLinking(null)} />
       ) : null}
     </>
   );

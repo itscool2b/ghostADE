@@ -5,6 +5,8 @@ import type {
   RemoteBotCard,
   RemoteBotCardState,
   RemoteBotClient,
+  RemoteBotQuestion,
+  RemoteBotQuestionState,
   RemoteStatus,
 } from "../bindings";
 import type { AccountStanding } from "./account";
@@ -284,10 +286,14 @@ export function cardState(
   return open && card.expires_at <= now ? { state: "expired" } : card.state;
 }
 
-/** A card somebody still has to do something about: it is shown again instead of drawn anew. */
+/**
+ * A card that something still comes of: it is shown again instead of drawn anew. One whose link was
+ * made here, without a question, gave its person everything with that press: the next one is new.
+ */
 export function alive(card: RemoteBotCard | null | undefined, now: number): boolean {
   const state = cardState(card, now)?.state;
-  return state === "opening" || state === "waiting" || state === "asked" || state === "approved";
+  if (state === "approved") return Boolean(card?.question);
+  return state === "opening" || state === "waiting" || state === "asked";
 }
 
 /** The last minutes of an address, in which its time is worth a word. */
@@ -304,58 +310,30 @@ export function askOf(card: RemoteBotCard | null | undefined): RemoteBotAsk | nu
   return card?.state.state === "asked" ? card.state.ask : null;
 }
 
-/** Where a question stands. */
-export type AskState =
-  /** It is up, or the computer does not say that it is over. */
-  | { readonly state: "open" }
-  /** A yes made this link for it. */
-  | { readonly state: "approved"; readonly bot: string }
-  | { readonly state: "refused" }
-  /** Its time was over before anybody answered. */
-  | { readonly state: "expired" };
-
-/** A question as it stood on the screen: which one, and the code of the card it came on. */
-export interface AskedOn {
-  readonly ask: Pick<RemoteBotAsk, "id">;
-  /** Empty where it came by the address everybody has. */
-  readonly code: string;
-}
-
 /**
- * Where a question stands, in the computer's own words, and nothing where they say nothing of it.
+ * What became of a question, in the computer's own words, and nothing where they say nothing of it.
  *
- * The computer alone decides that and remembers it: which link was made for a question, and whether
- * anything of it is left. The window reads it here and nowhere else, and never works it out. A word
- * it does not know, from a newer Ghost, says nothing of the question's being over.
+ * The computer alone decides that, and remembers it for as long as the question's address or its link
+ * can live: which link was made for it, and whether anything of it is left. The window looks it up by
+ * the question's id, here and nowhere else, and never works it out.
  */
-export function askState(
-  card: RemoteBotCard | null | undefined,
-  { ask, code }: AskedOn,
-): AskState | null {
-  if (!card) return null;
-  const { state } = card;
-  if (state.state === "asked") return state.ask.id === ask.id ? { state: "open" } : null;
-  // A card has one question at a time, so what it says now is said of the one it had.
-  if (code === "" || card.code !== code) return null;
-  switch (state.state) {
-    case "approved":
-    case "linked":
-      return { state: "approved", bot: state.bot };
-    case "refused":
-      return { state: "refused" };
-    case "expired":
-      return { state: "expired" };
-    default:
-      return { state: "open" };
-  }
+export function becameOf(
+  status: Pick<RemoteStatus, "card" | "questions"> | null | undefined,
+  ask: string,
+): RemoteBotQuestion | null {
+  const said = [status?.card?.question, ...(status?.questions ?? [])];
+  return said.find((one) => one?.ask === ask) ?? null;
 }
 
+/** The words for a question that is over with nothing of it left: no link, and none to come. */
+const OVER: ReadonlySet<RemoteBotQuestionState> = new Set(["refused", "expired", "ended"]);
+
 /**
- * Whether the computer says that a question is over and nothing came of it. Only its own word for
- * that counts: a question it says nothing of may still have a link.
+ * Whether nothing of a question is left. Only the computer's own word for that counts: one it says
+ * nothing of, or says a word of that this Ghost does not know, may still have a link.
  */
-export const nothingCame = (state: AskState | null): boolean =>
-  state?.state === "refused" || state?.state === "expired";
+export const nothingLeft = (question: RemoteBotQuestion | null): boolean =>
+  question !== null && OVER.has(question.state);
 
 /**
  * The link a new one for the bot `kind` can take the place of: the one made last. This is an offer
@@ -466,7 +444,7 @@ export function cardView({
   const state = cardState(status.card, now);
   if (state?.state === "asked") return "asked";
   const card = mine ? state : null;
-  const made = link ?? (card?.state === "approved" || card?.state === "linked" ? card.bot : null);
+  const made = card?.state === "approved" || card?.state === "linked" ? card.bot : link;
   if (made) {
     const bot = status.bots.find((one) => one.id === made);
     const called = bot ? bot.last_used_at !== null : false;

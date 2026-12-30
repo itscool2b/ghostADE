@@ -5,13 +5,14 @@ import type {
   RemoteBotAsk,
   RemoteBotCard,
   RemoteBotCardState,
+  RemoteBotQuestion,
   RemoteStatus,
 } from "../bindings";
 import {
   alive,
   askOf,
-  askState,
   atStart,
+  becameOf,
   botOf,
   calledBot,
   calledLink,
@@ -24,7 +25,7 @@ import {
   linkDay,
   linkedBefore,
   missingFirst,
-  nothingCame,
+  nothingLeft,
   saidName,
   soonOver,
   whereItGoes,
@@ -568,7 +569,6 @@ describe("where a card stands", () => {
       [{ state: "waiting" }, 1000, true],
       [{ state: "waiting" }, -1000, false],
       [{ state: "asked", ask: asks({}) }, 1000, true],
-      [{ state: "approved", bot: "bot-2" }, 1000, true],
       [{ state: "linked", bot: "bot-2" }, 1000, false],
       [{ state: "refused" }, 1000, false],
       [{ state: "expired" }, 1000, false],
@@ -576,6 +576,10 @@ describe("where a card stands", () => {
     ] as const)
       expect(alive(card(state as RemoteBotCardState, left), NOW), state.state).toBe(on);
     expect(alive(null, NOW)).toBe(false);
+    // An approved one is on its way in only where somebody signs in. A key was handed over.
+    const made = card({ state: "approved", bot: "bot-2" });
+    expect(alive({ ...made, question: { ask: "ask-1", state: "approved" } }, NOW)).toBe(true);
+    expect(alive({ ...made, question: null }, NOW)).toBe(false);
   });
 
   it("counts its time only in its last three minutes", () => {
@@ -591,39 +595,36 @@ describe("where a card stands", () => {
     expect(askOf(null)).toBeNull();
   });
 
-  it("tells where a question stands as the computer says it, and nothing it does not say", () => {
-    const mine = { ask: { id: "ask-1" }, code: "k7m2-9qd4" };
-    const says = (state: RemoteBotCardState) => askState(card(state), mine);
-    expect(says({ state: "asked", ask: asks({}) })).toEqual({ state: "open" });
-    expect(says({ state: "approved", bot: "bot-2" })).toEqual({ state: "approved", bot: "bot-2" });
-    expect(says({ state: "linked", bot: "bot-2" })).toEqual({ state: "approved", bot: "bot-2" });
-    expect(says({ state: "refused" })).toEqual({ state: "refused" });
-    expect(says({ state: "expired" })).toEqual({ state: "expired" });
-    // Any other word is none that it is over, also one from a newer Ghost.
-    for (const state of [
-      { state: "waiting" },
-      { state: "opening" },
-      { state: "failed", reason: "No." },
-      { state: "something newer" } as unknown as RemoteBotCardState,
-    ] as const)
-      expect(says(state), state.state).toEqual({ state: "open" });
-    // Another question, another card, or none.
-    expect(says({ state: "asked", ask: asks({}, { id: "ask-2" }) })).toBeNull();
-    const other = { ...card({ state: "approved", bot: "bot-2" }), code: "x4f8-t2hv" };
-    expect(askState(other, mine)).toBeNull();
-    expect(askState(null, mine)).toBeNull();
-    // The address everybody has names no card: only the question itself is known there.
-    const open = { ask: { id: "ask-1" }, code: "" };
-    expect(askState({ ...card({ state: "refused" }), code: "" }, open)).toBeNull();
-    const asked = { ...card({ state: "asked", ask: asks({}) }), code: "" };
-    expect(askState(asked, open)).toEqual({ state: "open" });
+  it("reads what became of a question by its id, and nothing the computer does not say of it", () => {
+    const became = (
+      ask: string,
+      state: RemoteBotQuestion["state"],
+      bot: string | null = null,
+    ): RemoteBotQuestion => ({ ask, state, bot });
+    const before = became("ask-1", "approved", "bot-2");
+    const last = became("ask-2", "refused");
+    const up = { ...card({ state: "refused" }), question: last };
+    // On the card it came on, and among the ones before it, also once that card is closed.
+    expect(becameOf({ card: up }, "ask-2")).toBe(last);
+    expect(becameOf({ card: up, questions: [last, before] }, "ask-1")).toBe(before);
+    expect(becameOf({ card: null, questions: [last, before] }, "ask-2")).toBe(last);
+    // What a card says of its own question is no word of another one, whatever it stands at.
+    expect(becameOf({ card: up }, "ask-1")).toBeNull();
+    expect(becameOf({ card: { ...up, question: null } }, "ask-2")).toBeNull();
+    expect(becameOf({ card: up, questions: [last] }, "")).toBeNull();
+    expect(becameOf({ card: null, questions: [] }, "ask-1")).toBeNull();
+    expect(becameOf(null, "ask-1")).toBeNull();
   });
 
-  it("has nothing left of a question only where the computer says that of it", () => {
-    expect(nothingCame({ state: "refused" })).toBe(true);
-    expect(nothingCame({ state: "expired" })).toBe(true);
-    for (const state of [{ state: "open" }, { state: "approved", bot: "bot-2" }, null] as const)
-      expect(nothingCame(state)).toBe(false);
+  it("has nothing left of a question only where the computer says so", () => {
+    const left = (state: string, bot: string | null = null) =>
+      nothingLeft({ ask: "ask-1", state, bot } as RemoteBotQuestion);
+    for (const state of ["refused", "expired", "ended"]) expect(left(state), state).toBe(true);
+    // It ended one that had a link: that stays named, and is gone.
+    expect(left("ended", "bot-2")).toBe(true);
+    for (const state of ["open", "approved", "ending", "something newer", ""])
+      expect(left(state), state).toBe(false);
+    expect(nothingLeft(null)).toBe(false);
   });
 
   it("reads its number digit by digit", () => {

@@ -1,6 +1,21 @@
 import { describe, expect, it } from "vitest";
-import type { RemoteBotAsk, RemoteBotCard, RemoteBotCardState, RemoteStatus } from "../bindings";
-import { type Drawn, drawnOn, type No, type NoApi, Noes, noStage, notSo } from "./botNo";
+import type {
+  RemoteBotAsk,
+  RemoteBotCard,
+  RemoteBotCardState,
+  RemoteBotQuestion,
+  RemoteStatus,
+} from "../bindings";
+import {
+  afterNo,
+  type Drawn,
+  drawnOn,
+  type No,
+  type NoApi,
+  Noes,
+  noStage,
+  stillOpen,
+} from "./botNo";
 
 const NOW = new Date(2026, 11, 30, 14, 22).getTime();
 const AWAY = "The relay did not answer.";
@@ -13,16 +28,24 @@ const asks = (id = "ask-1"): RemoteBotAsk => ({
   asked_at: NOW,
 });
 
-const card = (state: RemoteBotCardState, code = "k7m2-9qd4"): RemoteBotCard => ({
+const card = (state: RemoteBotCardState): RemoteBotCard => ({
   kind: "grok",
-  address: `https://onghost.dev/mcp/${code}`,
-  code,
+  address: "https://onghost.dev/mcp/k7m2-9qd4",
+  code: "k7m2-9qd4",
   expires_at: NOW + 600_000,
   state,
 });
 
-const has = (up: RemoteBotCard | null) => ({ card: up }) as RemoteStatus;
-const REFUSED = has(card({ state: "refused" }));
+/** What the computer says of the question, or of another one. */
+const became = (state: string, more: Partial<RemoteBotQuestion> = {}): RemoteBotQuestion => ({
+  ask: "ask-1",
+  ...more,
+  state: state as RemoteBotQuestion["state"],
+});
+
+const has = (...questions: RemoteBotQuestion[]) =>
+  ({ card: null, questions }) as unknown as RemoteStatus;
+const REFUSED = has(became("refused"));
 
 /** The question as it stands on the screen. */
 const drawn = (id = "ask-1"): Drawn => drawnOn(card({ state: "asked", ask: asks(id) })) as Drawn;
@@ -47,10 +70,10 @@ function computer() {
     await expect.poll(() => asked.length).toBeGreaterThan(at);
     return asked[at] as (typeof asked)[number];
   };
-  /** The computer does all of it: from the call number `at` on. */
-  const does = async (at: number) => {
-    (await call(at)).give(REFUSED);
-    (await call(at + 1)).give(has(null));
+  /** The computer does all of it: from the call number `at` on, for the question `ask`. */
+  const does = async (at: number, ask = "ask-1") => {
+    (await call(at)).give(has(became("refused", { ask })));
+    (await call(at + 1)).give(REFUSED);
   };
   return { api, call, does, calls: () => asked.map((one) => one.what) };
 }
@@ -99,45 +122,41 @@ describe("a no to a question", () => {
     const close = await call(1);
     // Refused, and its address still works: nothing is said to be over yet.
     expect(stages).toEqual(["ending"]);
-    close.give(has(null));
+    close.give(has());
     expect(await done).toBe(true);
     expect(stages).toEqual(["ending", "ended"]);
-    expect(heard).toEqual([REFUSED, has(null)]);
+    expect(heard).toEqual([REFUSED, has()]);
     expect(calls()).toEqual(["no to ask-1", "close"]);
   });
 
-  it("is done by no other word than that it was refused, or that its time was over", async () => {
-    const link = { bot: "bot-2" };
-    const newer = { state: "something newer" } as unknown as RemoteBotCardState;
-    for (const [up, done] of [
-      [card({ state: "refused" }), true],
-      [card({ state: "expired" }), true],
-      // It has the question still, its address or a link.
-      [card({ state: "asked", ask: asks() }), false],
-      [card({ state: "waiting" }), false],
-      [card({ state: "opening" }), false],
-      [card({ state: "approved", ...link }), false],
-      [card({ state: "linked", ...link }), false],
-      // It says something else, or nothing of this question: that is no word of its being over.
-      [card({ state: "failed", reason: "No." }), false],
-      [card(newer), false],
-      [null, false],
-      [card({ state: "refused" }, "x4f8-t2hv"), false],
-      [card({ state: "asked", ask: asks("ask-2") }), false],
+  it("is done by no other word than the computer's that nothing of that question is left", async () => {
+    for (const [said, done] of [
+      [[became("refused")], true],
+      [[became("expired")], true],
+      [[became("ended", { bot: "bot-2" })], true],
+      // It has the question still, or a link, or is not through with that.
+      [[became("open")], false],
+      [[became("approved", { bot: "bot-2" })], false],
+      [[became("ending", { bot: "bot-2", reason: AWAY })], false],
+      // It says something this window does not know, or nothing of this question at all.
+      [[became("something newer")], false],
+      [[], false],
+      [[became("refused", { ask: "ask-2" })], false],
+      [[became("refused", { ask: "ask-2" }), became("approved")], false],
     ] as const) {
       const { api, call, calls } = computer();
       const noes = new Noes();
-      const said = noes.say(api, drawn(), false, nobody);
-      (await call(0)).give(has(up));
-      if (done) (await call(1)).give(has(null));
-      const what = up ? `${up.state.state} on ${up.code}` : "no card";
-      expect(await said, what).toBe(done);
+      const no = noes.say(api, drawn(), false, nobody);
+      (await call(0)).give(has(...said));
+      if (done) (await call(1)).give(has());
+      const what = said.map((one) => `${one.ask} ${one.state}`).join(", ") || "nothing";
+      expect(await no, what).toBe(done);
       expect(only(noes), what).toMatchObject({ stage: done ? "ended" : "failed", address: false });
       expect(calls(), what).toHaveLength(done ? 2 : 1);
     }
   });
 
-  it("is not done while its address could not be ended, whatever the card says of the question", async () => {
+  it("is not done while its address could not be ended, whatever is said of the question", async () => {
     const { api, call, does, calls } = computer();
     const noes = new Noes();
     const said = noes.say(api, drawn(), false, nobody);
@@ -145,8 +164,12 @@ describe("a no to a question", () => {
     (await call(1)).fail(new Error(AWAY));
     expect(await said).toBe(false);
     expect(only(noes)).toMatchObject({ stage: "failed", why: AWAY, address: true });
-    expect(noStage(only(noes), REFUSED.card)).toBe("failed");
-    expect(notSo(only(noes), REFUSED.card, "Grok Bot", NOW).title).toBe("This address still works");
+    expect(noStage(only(noes), became("refused"))).toBe("failed");
+    expect(afterNo(only(noes), became("refused"), "Grok Bot", NOW)).toMatchObject({
+      done: false,
+      open: true,
+      title: "This address still works",
+    });
     // Once more it is all of it, from the no on.
     noes.again(api, "ask-1", nobody);
     await does(2);
@@ -202,7 +225,7 @@ describe("a no to a question", () => {
     void noes.say(api, drawn("ask-1"), false, nobody);
     const second = noes.say(api, drawn("ask-2"), true, nobody);
     expect(calls()).toEqual(["no to ask-1", "no to ask-2"]);
-    await does(1);
+    await does(1, "ask-2");
     await second;
     expect(noes.all().map((no) => [no.ask.id, no.stage])).toEqual([
       ["ask-2", "ended"],
@@ -229,46 +252,202 @@ describe("what is so after a no", () => {
     ...drawn(),
     strange: true,
     stage: "failed",
-    why: AWAY,
+    why: null,
     address: false,
     again: false,
     ...more,
   });
 
   it("is what the computer says by now, where it could not do it before", () => {
-    const refused = card({ state: "refused" });
-    expect(noStage(no(), refused)).toBe("ended");
-    expect(noStage(no(), card({ state: "expired" }))).toBe("ended");
-    // Another card, or none, says nothing of it: that alone is no answer.
-    expect(noStage(no(), card({ state: "refused" }, "x4f8-t2hv"))).toBe("failed");
+    for (const state of ["refused", "expired", "ended"])
+      expect(noStage(no(), became(state)), state).toBe("ended");
+    for (const state of ["open", "approved", "ending", "something newer"])
+      expect(noStage(no(), became(state)), state).toBe("failed");
+    // Silence is no answer.
     expect(noStage(no(), null)).toBe("failed");
-    expect(noStage(no({ code: "" }), card({ state: "refused" }, ""))).toBe("failed");
-    expect(noStage(no(), card({ state: "asked", ask: asks() }))).toBe("failed");
-    expect(noStage(no(), card({ state: "failed", reason: "No." }))).toBe("failed");
-    // One that is on its way is not done before its own answer.
-    expect(noStage(no({ stage: "ending" }), refused)).toBe("ending");
+    // One that is on its way is not done before its own answer, and one that is done stays done.
+    expect(noStage(no({ stage: "ending" }), became("refused"))).toBe("ending");
     expect(noStage(no({ stage: "ended" }), null)).toBe("ended");
   });
 
-  it("is said as it is: a link, an address with its time, or a question", () => {
-    const open = card({ state: "asked", ask: asks() });
-    const until = new Date(NOW + 600_000).toLocaleTimeString(undefined, {
-      hour: "numeric",
-      minute: "2-digit",
-    });
-    const says = (one: No, up: RemoteBotCard | null, now = NOW) => notSo(one, up, "Grok Bot", now);
-    expect(says(no(), open)).toEqual({
-      title: "This address still works",
-      words: `Ghost could not end it. This address works until ${until}. Nothing is linked unless you approve it.`,
-    });
-    for (const state of ["approved", "linked"] as const)
-      expect(says(no(), card({ state, bot: "bot-2" })).title).toBe("Grok Bot is still linked");
-    // Its time is over, it came by the address everybody has, or nobody said anything of another number.
-    for (const said of [
-      says(no(), open, NOW + 600_000),
-      says(no({ code: "" }), open),
-      says(no({ strange: false }), open),
-    ])
-      expect(said.title).toBe("It is not refused yet");
+  it("is something to be looked at while somebody could still come in by it", () => {
+    for (const [one, question, open] of [
+      [no({ stage: "ending" }), became("open"), true],
+      [no({ stage: "ending" }), null, true],
+      [no(), became("approved"), true],
+      [no(), became("open"), true],
+      [no(), null, true],
+      // Nothing can be done with a link that is ending, and Ghost goes on by itself.
+      [no(), became("ending"), false],
+      [no(), became("ended"), false],
+      [no({ stage: "ended" }), became("refused"), false],
+    ] as const)
+      expect(stillOpen(one, question), `${one.stage} ${question?.state}`).toBe(open);
+  });
+
+  const until = new Date(NOW + 600_000).toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  const ENDED = { stage: "ended" } as const;
+  const STOP = "It was approved before Ghost could stop it";
+
+  /*
+   * What this window knows of the no, or nothing where it was said somewhere else; what the computer
+   * says of the question; and what comes of it: whether it is done, whether somebody could still come
+   * in, the title while it is not done, and how the words begin.
+   */
+  const SAID: readonly (readonly [
+    No | null,
+    RemoteBotQuestion | null,
+    done: boolean,
+    open: boolean,
+    title: string | null,
+    words: string,
+  ])[] = [
+    // Done, by the computer's own word.
+    [
+      no(ENDED),
+      became("refused"),
+      true,
+      false,
+      null,
+      "Somebody else may have opened this address, so Ghost ended it. Nothing was linked.",
+    ],
+    [
+      no({ ...ENDED, strange: false }),
+      became("refused"),
+      true,
+      false,
+      null,
+      "You refused it. Nothing was linked.",
+    ],
+    [
+      no({ strange: false }),
+      became("expired"),
+      true,
+      false,
+      null,
+      "You refused it. Nothing was linked.",
+    ],
+    [null, became("refused"), true, false, null, "It was refused. Nothing was linked."],
+    // A link was there for a moment, and that is not hidden.
+    [
+      no(ENDED),
+      became("ended"),
+      true,
+      false,
+      null,
+      `Somebody else may have opened this address. ${STOP}, so Ghost ended that link as well.`,
+    ],
+    [
+      no({ ...ENDED, strange: false }),
+      became("ended"),
+      true,
+      false,
+      null,
+      "You refused it after it was approved, so Ghost ended the link.",
+    ],
+    [
+      null,
+      became("ended"),
+      true,
+      false,
+      null,
+      "It was refused after it was approved, so Ghost ended the link.",
+    ],
+    // Not done. Its link works, or is gone here and not yet all over.
+    [
+      no(),
+      became("approved"),
+      false,
+      true,
+      "Grok Bot is still linked",
+      `${STOP}, and the link could not be taken back.`,
+    ],
+    [
+      no(),
+      became("ending"),
+      false,
+      false,
+      "Ghost is still ending the link",
+      `${STOP}. Nothing can be done with the link any more`,
+    ],
+    [
+      null,
+      became("ending"),
+      false,
+      false,
+      "Ghost is still ending the link",
+      `${STOP}. Nothing can be done with the link any more`,
+    ],
+    // The address still brings a question, as far as anybody knows.
+    [
+      no(),
+      became("open"),
+      false,
+      true,
+      "This address still works",
+      `Ghost could not end it. This address works until ${until}. Nothing is linked unless you approve it.`,
+    ],
+    [no(), null, false, true, "This address still works", "Ghost could not end it."],
+    [
+      no(),
+      became("something newer"),
+      false,
+      true,
+      "This address still works",
+      "Ghost could not end it.",
+    ],
+    // Nobody spoke of another number, it came by the address everybody has, or its time is over.
+    [
+      no({ strange: false }),
+      became("open"),
+      false,
+      true,
+      "It is not refused yet",
+      "Ghost could not refuse it.",
+    ],
+    [
+      no({ code: "" }),
+      became("open"),
+      false,
+      true,
+      "It is not refused yet",
+      "Ghost could not refuse it.",
+    ],
+    [
+      no({ until: NOW }),
+      became("open"),
+      false,
+      true,
+      "It is not refused yet",
+      "Ghost could not refuse it.",
+    ],
+  ];
+
+  it("is told as it is, and as done only where it is", () => {
+    for (const [one, question, done, open, title, words] of SAID) {
+      const what = `${one ? `${one.stage}${one.strange ? ", strange" : ""}` : "elsewhere"}, ${question?.state}`;
+      const after = afterNo(one, question, "Grok Bot", NOW);
+      expect(after, what).toMatchObject({ done, open, title });
+      expect(after.words, what).toContain(words);
+      // Nothing that is not done reads as if it were.
+      if (!done)
+        expect(after.words, what).not.toMatch(/Nothing was linked|Ghost ended|is left of it/);
+    }
+  });
+
+  it("says what it waits for, in the computer's words before the call's own", () => {
+    const why = (one: No | null, question: RemoteBotQuestion | null) =>
+      afterNo(one, question, "Grok Bot", NOW).why;
+    expect(why(no({ why: AWAY }), became("approved"))).toBe(AWAY);
+    expect(why(no({ why: AWAY }), became("ending", { reason: "The relay is asleep." }))).toBe(
+      "The relay is asleep.",
+    );
+    expect(why(null, became("ending", { reason: AWAY }))).toBe(AWAY);
+    expect(why(no(), null)).toBeNull();
+    // What is done has no reason any more.
+    expect(why(no({ ...ENDED, why: AWAY }), became("refused", { reason: AWAY }))).toBeNull();
   });
 });

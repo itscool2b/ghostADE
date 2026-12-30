@@ -302,6 +302,13 @@ const LINK_A_BOT = [
     ...tooLate(plays("failsAnswer", "no", AWAY)),
     (page) => page.getByTestId("bot-not-so").waitFor(),
   ],
+  // Its link is gone here, and the relay has not said yet that the bot's keys are.
+  [
+    "still-ending",
+    "grok",
+    ...tooLate(plays("keepsKeys", AWAY)),
+    (page) => page.getByTestId("bot-not-so").waitFor(),
+  ],
   ["undone", "grok", ...tooLate(), (page) => page.getByTestId("bot-so").waitFor()],
   ["refused", "grok", plays("asks"), onCard("refuse")],
   ["approved", "grok", plays("asks"), approve],
@@ -578,6 +585,22 @@ export const SURFACES = [
     name: "remote-link-getting",
     query: "preview=settings&page=remote&account=plus",
     steps: then(plays("holdsCard", true), link("openclaw"), (page) => page.waitForTimeout(400)),
+  },
+  {
+    // A bot that was signed out signs in again, at the address its link has.
+    name: "remote-link-renews",
+    query: `${REMOTE}&account=plus`,
+    steps: then(
+      linkChoice,
+      pickBot("grok"),
+      plays(
+        "signsOut",
+        "bot-grok",
+        "An old key of this bot was used again, so somebody may have a copy of it. Ghost ended all its keys.",
+        { full: true, ship: true, ship_unasked: true },
+      ),
+      plays("asks", { kind: "grok", renews: "bot-grok" }),
+    ),
   },
   {
     name: "remote-link-again",

@@ -4,6 +4,7 @@ import type {
   RemoteBotAsk,
   RemoteBotCard,
   RemoteBotCardState,
+  RemoteBotQuestion,
   RemoteBotRights,
   RemoteStatus,
 } from "../bindings";
@@ -28,13 +29,6 @@ const SIGNS_IN: Readonly<Record<string, RemoteBotAsk["client"]>> = {
 /** The person's answer to a question, as the checks hold it back or let it fail. */
 type Answer = "yes" | "no";
 
-/** A question as the computer remembers it: the code it came by, and the link a yes made for it. */
-interface Question {
-  readonly code: string;
-  state: "open" | "approved" | "refused";
-  bot: string | null;
-}
-
 /** What the computer says to a yes for a question that is not open any more. */
 const OVER = "That question is over. Ask your bot to sign in again.";
 
@@ -42,13 +36,13 @@ const OVER = "That question is over. Ask your bot to sign in again.";
  * The card that links a bot, for development previews: what the computer and the relay would do
  * with it. The computer remembers every question and decides alone what becomes of it: a yes counts
  * only for the open question it names, and a no ends the question it names, its address and the link
- * a yes made for it, as often as it is said. `play` is the other side, on `window.remoteFixture`: the
- * address that takes its time, the program that asks, its first call, an address whose time runs
- * out, an answer that takes its time or does not get through.
+ * a yes made or renewed for it, as often as it is said. `play` is the other side, on
+ * `window.remoteFixture`: the address that takes its time, the program that asks, its first call, an
+ * address whose time runs out, an answer that takes its time or does not get through.
  */
 export function botCardFixture({
   status,
-  publish,
+  publish: tell,
   calls,
 }: {
   readonly status: () => RemoteStatus;
@@ -76,7 +70,9 @@ export function botCardFixture({
   /** The bots that are found on this computer, and whether one can be opened. */
   let here: readonly string[] = [];
   let opens = true;
-  const questions = new Map<string, Question>();
+  /** Why the relay still has the keys of a link that was ended, until it says that they are gone. */
+  let waits: string | null = null;
+  const questions = new Map<string, RemoteBotQuestion>();
   /** The answers that are still on their way, and the ones that fail, with why. */
   const kept = new Map<Answer, { readonly until: Promise<void>; readonly go: () => void }>();
   const broken = new Map<Answer, string>();
@@ -85,6 +81,20 @@ export function botCardFixture({
     await kept.get(answer)?.until;
     const why = broken.get(answer);
     if (why !== undefined) throw new Error(why);
+  };
+
+  /** Says what is so now, with what became of every question, also on the card it came on. */
+  const publish = (next: RemoteStatus): RemoteStatus => {
+    const on = next.card?.question?.ask;
+    return tell({
+      ...next,
+      card: next.card && { ...next.card, question: (on && questions.get(on)) || null },
+      questions: [...questions.values()].reverse(),
+    });
+  };
+  const becomes = (ask: string, more: Partial<RemoteBotQuestion>) => {
+    const before = questions.get(ask);
+    if (before) questions.set(ask, { ...before, ...more });
   };
 
   const move = (state: RemoteBotCardState, more: Partial<RemoteBotCard> = {}) => {
@@ -106,16 +116,19 @@ export function botCardFixture({
     };
   };
 
+  /** Makes a link, or renews the one it `renews`, which keeps its place and what it calls back. */
   const link = (
     kind: string,
     rights: RemoteBotRights,
     replaces: string | null,
     client: RemoteBotAsk["client"] | null,
     card: RemoteBotCard,
+    ask: string | null = null,
   ): RemoteBot => {
-    made += 1;
+    const before = status().bots.find((one) => one.id === card.renews);
+    if (!before) made += 1;
     const bot: RemoteBot = {
-      id: `bot-${made}`,
+      id: before?.id ?? `bot-${made}`,
       name: botKind(kind)?.name ?? (client?.name || "Bot"),
       created_at: Date.now(),
       last_used_at: null,
@@ -133,13 +146,15 @@ export function botCardFixture({
       kind,
       client,
       expires_at: Date.now() + 90 * 86_400_000,
-      calls: 0,
-      failed: 0,
-      callback: null,
+      calls: before?.calls ?? 0,
+      failed: before?.failed ?? 0,
+      callback: before?.callback ?? null,
     };
+    if (ask) becomes(ask, { state: "approved", bot: bot.id });
+    const bots = status().bots.filter((one) => one.id !== replaces);
     publish({
       ...status(),
-      bots: [...status().bots.filter((one) => one.id !== replaces), bot],
+      bots: before ? bots.map((one) => (one.id === bot.id ? bot : one)) : [...bots, bot],
       card: { ...card, state: { state: "approved", bot: bot.id } },
     });
     return bot;
@@ -165,10 +180,8 @@ export function botCardFixture({
     if (card?.state.state !== "asked" || (ask !== null && card.state.ask.id !== ask))
       throw new Error(OVER);
     const { id, client } = card.state.ask;
-    const question = questions.get(id);
-    if (question?.state !== "open") throw new Error(OVER);
-    question.state = "approved";
-    question.bot = link(card.kind, rights, replaces, client, card).id;
+    if (questions.get(id)?.state !== "open") throw new Error(OVER);
+    link(card.kind, rights, replaces, client, card, id);
     return structuredClone(status());
   };
 
@@ -176,14 +189,19 @@ export function botCardFixture({
   const no = (ask: string) => {
     const question = questions.get(ask);
     if (!question) return structuredClone(status());
-    const { bot, code } = question;
-    question.state = "refused";
-    question.bot = null;
+    const { bot, state } = question;
+    if (state === "open") becomes(ask, { state: "refused" });
+    // The link goes from this computer at once, and its keys once the relay says so.
+    else if (bot && state !== "ended")
+      becomes(
+        ask,
+        waits === null ? { state: "ended", reason: null } : { state: "ending", reason: waits },
+      );
     const { bots, card } = status();
     return publish({
       ...status(),
       bots: bots.filter((one) => one.id !== bot),
-      card: card?.code === code ? { ...card, state: { state: "refused" } } : card,
+      card: card?.question?.ask === ask ? { ...card, state: { state: "refused" } } : card,
     });
   };
 
@@ -278,11 +296,21 @@ export function botCardFixture({
           readonly client?: Partial<RemoteBotAsk["client"]>;
           readonly number?: string;
           readonly by_code?: boolean;
+          /** The link whose bot signs in again, at the address it has. */
+          readonly renews?: string;
         } = {},
       ) => {
         if (status().card?.state.state === "refused") return structuredClone(status());
         asked += 1;
-        const card = status().card ?? newCard(more.kind ?? "grok", { state: "waiting" });
+        const up = status().card;
+        // An address whose bot was let in already: a yes renews its link, and makes no second one.
+        const stands = up?.state;
+        const has = stands?.state === "approved" || stands?.state === "linked" ? stands.bot : null;
+        const renews = more.renews ?? has;
+        const old = status().bots.find((one) => one.id === renews);
+        const card =
+          (more.renews ? null : up) ??
+          newCard(more.kind ?? old?.kind ?? "grok", { state: "waiting" });
         const known = SIGNS_IN[card.kind] ?? { name: "Research bot", site: "", proven: false };
         const ask: RemoteBotAsk = {
           id: `ask-${asked}`,
@@ -291,8 +319,45 @@ export function botCardFixture({
           by_code: more.by_code ?? false,
           asked_at: Date.now(),
         };
-        questions.set(ask.id, { code: card.code, state: "open", bot: null });
-        return publish({ ...status(), card: { ...card, state: { state: "asked", ask } } });
+        // The newest question takes the place of the one before it, which nobody answered.
+        const last = card.question?.ask;
+        if (last && questions.get(last)?.state === "open") becomes(last, { state: "expired" });
+        questions.set(ask.id, { ask: ask.id, state: "open", bot: null, reason: null });
+        return publish({
+          ...status(),
+          card: {
+            ...card,
+            state: { state: "asked", ask },
+            question: questions.get(ask.id),
+            renews: old?.id ?? null,
+          },
+        });
+      },
+      /** Nobody answered in time. The address is still up, and brings the next question. */
+      askEnds: () => {
+        const card = status().card;
+        if (card?.state.state !== "asked") return structuredClone(status());
+        becomes(card.state.ask.id, { state: "expired" });
+        return move({ state: "waiting" });
+      },
+      /** The bot of a link was signed out, and has to sign in again; `more` is what it may do. */
+      signsOut: (id: string, reason: string, more: Partial<RemoteBot> = {}) =>
+        publish({
+          ...status(),
+          bots: status().bots.map((one) =>
+            one.id === id ? { ...one, ...more, signed_out: { at: Date.now(), reason } } : one,
+          ),
+        }),
+      /**
+       * The relay does not say that the keys of an ended link are gone, and why; with nothing it says
+       * so, for the ones it kept waiting as well.
+       */
+      keepsKeys: (why?: string) => {
+        waits = why ?? null;
+        if (waits !== null) return structuredClone(status());
+        for (const [ask, { state }] of questions)
+          if (state === "ending") becomes(ask, { state: "ended", reason: null });
+        return publish(status());
       },
       /** What is answered is still on its way, until it is let go with `false`. */
       holdsAnswer: (answer: Answer, on: boolean) => {
@@ -312,8 +377,9 @@ export function botCardFixture({
         if (why === undefined) broken.delete(answer);
         else broken.set(answer, why);
       },
-      /** The question that is up is approved on the phone, with the usual rights. */
+      /** The question that is up is answered on the phone: a yes there gives the usual rights. */
       approvesOnPhone: () => yes(null, USUAL_RIGHTS, null),
+      refusesOnPhone: () => no(status().card?.question?.ask ?? ""),
       /** The bot that was approved calls for the first time. */
       callsFirst: () => {
         const card = status().card;
@@ -332,7 +398,11 @@ export function botCardFixture({
         const card = status().card;
         if (card) move(card.state, { expires_at: Date.now() + ms });
       },
-      cardEnds: () => move({ state: "expired" }),
+      cardEnds: () => {
+        const card = status().card;
+        if (card?.state.state === "asked") becomes(card.state.ask.id, { state: "expired" });
+        return move({ state: "expired" });
+      },
       cardFails: (reason: string) => move({ state: "failed", reason }),
       /** The card is closed from somewhere else, or remote access goes off under it. */
       cardGoes: () => publish({ ...status(), card: null }),

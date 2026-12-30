@@ -1,5 +1,5 @@
-import { atStart, digits, whereItGoes, whoAsks } from "../../lib/botCard";
-import { type No, notSo } from "../../lib/botNo";
+import { atStart, digits, linkDay, whereItGoes, whoAsks } from "../../lib/botCard";
+import { FIRST_RIGHTS, rightsOf, rightsToSee } from "../../lib/botRights";
 import { useLasting, useMediaQuery } from "../../lib/hooks";
 import { FIRST_WORDS } from "./botMessages";
 import { Rights, RightsFold, SayThis, Wrong } from "./RemoteBotCardParts";
@@ -11,7 +11,10 @@ import type { BotCard } from "./useBotCard";
  * about who asks is worked out in lib/botCard.ts, from nothing but what the sign-in saw.
  */
 
-/** Where a question that says a word of doubt still has room for the rows of what it would be let do. */
+/**
+ * Where a question that says a word of doubt still has room for the rows of what it would be let do,
+ * or one for a link that has more than the usual for a row each.
+ */
 const ROOM = "(min-height: 760px)";
 
 /**
@@ -27,6 +30,9 @@ export function Asked({ card }: { readonly card: BotCard }) {
   if (!ask) return null;
   const asker = whoAsks(card.askedFor, ask);
   const { prepared } = asker;
+  const { renews } = card;
+  const more = renews !== null && rightsToSee(rightsOf(renews)).length > FIRST_RIGHTS.length;
+  const rows = prepared === "approve" ? room || !more : prepared === null && room;
   // Nothing keeps a no back, not a yes that is under way either. The keyboard stays on it.
   const refuse = (
     <button
@@ -71,7 +77,7 @@ export function Asked({ card }: { readonly card: BotCard }) {
           {asker.warning}
         </Notice>
       ) : null}
-      {prepared === "approve" || (prepared === null && room) ? (
+      {rows ? (
         <div>
           <h3>What it can do</h3>
           <Rights card={card} />
@@ -79,7 +85,13 @@ export function Asked({ card }: { readonly card: BotCard }) {
       ) : (
         <RightsFold card={card} />
       )}
-      <p className="remote-fine">{whereItGoes(asker.bot)}</p>
+      <p className="remote-fine">
+        {/* With the rows it stands among them. */}
+        {renews && !rows
+          ? `A yes renews the link from ${linkDay(renews.created_at, card.now)}. `
+          : ""}
+        {whereItGoes(asker.bot)}
+      </p>
       <Wrong card={card} />
       <div className="g-dialog-actions">
         <button
@@ -104,7 +116,8 @@ export function Asked({ card }: { readonly card: BotCard }) {
 const SLOW_MS = 30_000;
 
 /** It is approved, or its link was made: its first call is what is still to come. */
-export function Approved({ card, name }: { readonly card: BotCard; readonly name: string }) {
+export function Approved({ card }: { readonly card: BotCard }) {
+  const { name } = card;
   const slow = useLasting(true, SLOW_MS);
   // A link that was made without a question has nobody who signed in for it.
   const asked = !card.bot || (card.bot.client ?? null) !== null;
@@ -180,25 +193,28 @@ export function Linked({ card }: { readonly card: BotCard }) {
   );
 }
 
-/** The no is not done: what is still there, why, and the same once more. */
-function NotSo({
-  card,
-  no,
-  name,
-  onRemote,
-}: {
-  readonly card: BotCard;
-  readonly no: No;
-  readonly name: string;
-  readonly onRemote?: () => void;
-}) {
+/**
+ * The no is not done: what is still there, why, and the same once more. While somebody could still
+ * come in by it there is nothing else to do here; one that Ghost ends by itself is not waited for.
+ */
+function NotYet({ card, onRemote }: { readonly card: BotCard; readonly onRemote?: () => void }) {
+  const { after, no } = card;
   return (
     <>
-      <Notice tone="danger" role="alert" testId="bot-not-so">
-        {notSo(no, card.card, name, card.now).words}
+      <Notice
+        tone={after.open ? "danger" : "warning"}
+        role={after.open ? "alert" : "status"}
+        testId="bot-not-so"
+      >
+        {after.words}
       </Notice>
-      {no.why ? <p className="remote-fine">{no.why}</p> : null}
+      {after.why ? <p className="remote-fine">{after.why}</p> : null}
       <div className="g-dialog-actions">
+        {after.open ? null : (
+          <button className="g-button" type="button" data-testid="bot-again" onClick={card.open}>
+            Make a new address
+          </button>
+        )}
         {card.bot && onRemote ? (
           <button
             className="g-button"
@@ -215,11 +231,11 @@ function NotSo({
           className="g-button g-button-primary"
           type="button"
           data-autofocus=""
-          data-testid="bot-end-again"
-          aria-disabled={no.again || undefined}
-          onClick={card.endAgain}
+          data-testid={no ? "bot-end-again" : "bot-done"}
+          aria-disabled={no?.again || undefined}
+          onClick={no ? card.endAgain : card.leave}
         >
-          {no.again ? "Trying…" : "Try again"}
+          {no ? (no.again ? "Trying…" : "Try again") : "Done"}
         </button>
       </div>
     </>
@@ -227,21 +243,18 @@ function NotSo({
 }
 
 /**
- * No link came of it: refused, or the number was another one. That is said only once the computer
- * said that it is done (lib/botNo.ts); until then what is so instead.
+ * No link came of it, or none is left: refused, or the number was another one. That is said only once
+ * the computer said that it is done (lib/botNo.ts); until then what is so instead.
  */
 export function Refused({
   card,
-  name,
   onRemote,
 }: {
   readonly card: BotCard;
-  readonly name: string;
   readonly onRemote?: () => void;
 }) {
-  const { no } = card;
-  if (no && no.stage !== "ended")
-    return <NotSo card={card} no={no} name={name} onRemote={onRemote} />;
+  const { no, after } = card;
+  if (!after.done) return <NotYet card={card} onRemote={onRemote} />;
   const strange = no?.strange ?? false;
   const again = (
     <button
@@ -271,11 +284,11 @@ export function Refused({
     <>
       {strange ? (
         <Notice tone="warning" testId="bot-so">
-          Somebody else may have opened this address, so Ghost ended it. Nothing was linked.
+          {after.words}
         </Notice>
       ) : (
         <p className="bot-says" data-testid="bot-so">
-          {no ? "You refused it." : "It was refused."} Nothing was linked.
+          {after.words}
         </p>
       )}
       <div className="g-dialog-actions">{strange ? [done, again] : [again, done]}</div>

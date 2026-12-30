@@ -1,12 +1,21 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { AccountStatus, RemoteBotKey, RemoteBotRights, RemoteStatus } from "../../bindings";
+import type {
+  AccountStatus,
+  RemoteBot,
+  RemoteBotKey,
+  RemoteBotRights,
+  RemoteStatus,
+} from "../../bindings";
 import { type AccountApi, NOBODY } from "../../lib/account";
 import {
   alive,
   askOf,
-  askState,
   type BotChoice,
+  becameOf,
+  botOf,
   type CardView,
+  calledBot,
+  calledLink,
   cardState,
   cardView,
   choiceOf,
@@ -15,8 +24,8 @@ import {
   soonOver,
   whoAsks,
 } from "../../lib/botCard";
-import { drawnOn, noes, noStage, useNoes } from "../../lib/botNo";
-import { coherent, USUAL_RIGHTS } from "../../lib/botRights";
+import { afterNo, drawnOn, noes, noStage, stillOpen, useNoes } from "../../lib/botNo";
+import { coherent, rightsOf, USUAL_RIGHTS } from "../../lib/botRights";
 import { copyText } from "../../lib/clipboard";
 import { useClock, useLasting } from "../../lib/hooks";
 import type { RemoteApi, RemoteProject } from "../../lib/remote";
@@ -79,6 +88,10 @@ const DROPPED = Symbol("dropped");
 /** The id of the question that is up, if one is. */
 const askedIn = (status: RemoteStatus | null): string | null => askOf(status?.card)?.id ?? null;
 
+/** The link that a yes to the question on the card renews: its bot had signed in there before. */
+const renewedBy = (status: RemoteStatus | null): RemoteBot | null =>
+  (askOf(status?.card) && status?.bots.find((bot) => bot.id === status.card?.renews)) || null;
+
 function coming(): Coming {
   let keep: Coming["keep"] = () => {};
   let fail: Coming["fail"] = () => {};
@@ -131,7 +144,7 @@ export function useBotCard({
   const [made, setMade] = useState<Made | null>(null);
   const [given, setGiven] = useState<Given | null>(null);
   const [instead, setInstead] = useState<Instead | null>(null);
-  /** The question this card said no to. What the computer made of that is in lib/botNo.ts. */
+  /** The question this card is about after a no to it. What was said is in lib/botNo.ts. */
   const [refused, setRefused] = useState<string | null>(null);
   const said = useNoes();
   /** Why there is no address, in a sentence. */
@@ -230,11 +243,19 @@ export function useBotCard({
   const card = status?.card ?? null;
   const ask = askOf(card);
   const asking = askedIn(status);
-  // Begun with what is up by then: a card for this bot is shown again, and not drawn anew.
+  // Begun with what is up by then: a card for this bot is shown again, and not drawn anew. So is a
+  // no that is not done yet: whichever it is where the bell led here, else the one said on that card.
   if (status && start !== null && start !== begun) {
+    const same = start !== "up" && card?.kind === kindOf(start);
+    const undone = said.find(
+      (one) =>
+        (start === "up" || (same && one.ask.id === card.question?.ask)) &&
+        stillOpen(one, becameOf(status, one.ask.id)),
+    );
     setBegun(start);
     setAsks(card ? choiceOf(card.kind) : null);
-    setMine(start === "up" || (card?.kind === kindOf(start) && alive(card, Date.now())));
+    setRefused(undone?.ask.id ?? null);
+    setMine(start === "up" || undone !== undefined || (same && alive(card, Date.now())));
   }
   const choice = start === "up" ? (asks ?? "other") : (start ?? "other");
   const kind = kindOf(choice);
@@ -273,17 +294,11 @@ export function useBotCard({
   const stands = who ?? before ?? (nothing && !enabled && !unheard ? NOBODY : null);
   const heard = who !== null || before !== null || unheard;
 
-  /**
-   * The no this card is about: to the question that is up, to the one it was said to here, or one
-   * from before that the computer has not done yet.
-   */
-  const no =
-    said.find((one) => one.ask.id === (asking ?? refused)) ??
-    (mine
-      ? said.find((one) => noStage(one, card) !== "ended" && askState(card, one) !== null)
-      : undefined) ??
-    null;
-  const stage = no && noStage(no, card);
+  /** The no this card is about: to the question that is up, or to the one it was said to last. */
+  const no = said.find((one) => one.ask.id === (asking ?? refused)) ?? null;
+  /** What became of that question, or of the one the card had, by the computer's own word. */
+  const question = becameOf(status, no?.ask.id ?? card?.question?.ask ?? "");
+  const stage = no && noStage(no, question);
 
   // The time is read while it changes what the card says, and never once nothing runs out.
   const waits = card?.state.state === "opening" || card?.state.state === "waiting";
@@ -329,8 +344,7 @@ export function useBotCard({
   })();
 
   /** The link that a no has not ended yet, by the computer's own word. */
-  const keeps = no && stage !== "ended" ? askState(card, no) : null;
-  const kept = keeps?.state === "approved" ? keeps.bot : null;
+  const kept = no && question?.state === "approved" ? question.bot : null;
 
   // The link a card leads to is remembered: a card ends sooner than its bot may take to call.
   const state = cardState(card, now);
@@ -368,21 +382,23 @@ export function useBotCard({
   /** A question ended without an answer, and its address is still up. */
   const [lapsed, setLapsed] = useState(false);
   const since = useRef(0);
-  const question = useRef<string | null>(null);
+  const readLast = useRef<string | null>(null);
   /** The question that was answered here, from the press on. */
   const answered = useRef<string | null>(null);
   // Before it can be seen: a press that was on its way comes right with it.
   useLayoutEffect(() => {
-    const read = question.current;
-    question.current = asking;
+    const read = readLast.current;
+    readLast.current = asking;
     if (asking === read) return;
     const unanswered = read !== null && answered.current !== read;
     setAgain(asking !== null && unanswered);
     setLapsed(asking === null && unanswered);
     if (asking === null) return;
     since.current = performance.now();
-    // What was chosen for one is not chosen for the next, and what went wrong before is over.
-    setRights(USUAL_RIGHTS);
+    // What was chosen for one is not chosen for the next, and what went wrong before is over. One
+    // whose bot had a link before stands as that link does: a yes sets all of it.
+    const renews = renewedBy(latest.current);
+    setRights(renews ? rightsOf(renews) : USUAL_RIGHTS);
     setReplace(true);
     setError(null);
     setTrouble(null);
@@ -390,13 +406,15 @@ export function useBotCard({
 
   /** The bot the card is about by now: a question may be another one's than it was opened for. */
   const about = no ? choiceOf(no.kind) : ask || (mine && card) ? choiceOf(card?.kind) : choice;
+  const renews = renewedBy(status);
   /** Somebody asks who does not fit the bot of the card: nothing is given up for that one. */
   const stranger = card && ask ? whoAsks(card.kind, ask).prepared === "refuse" : false;
+  // The link that came of this card is no older one, except for the question that comes after it.
   const older =
-    status && !stranger
+    status && !stranger && !renews
       ? linkedBefore(
           kindOf(about),
-          status.bots.filter((bot) => bot.id !== link),
+          status.bots.filter((bot) => ask !== null || bot.id !== link),
         )
       : null;
   const replaces = replace && older ? older.id : null;
@@ -638,6 +656,12 @@ export function useBotCard({
     onClose();
   };
 
+  /** The link that was made, once it is on the list. */
+  const bot = status?.bots.find((one) => one.id === (kept ?? link)) ?? null;
+  // It says itself what it is; until there is one it is the bot the card is about. One that was made
+  // here for a bot Ghost does not name has a name that says nothing.
+  const name = bot && (bot.client || bot.kind) ? calledLink(bot) : calledBot(about);
+
   return {
     status,
     card,
@@ -645,15 +669,18 @@ export function useBotCard({
     way,
     changeWay,
     choice,
-    about,
+    /** The bot on the card, and what the words call it. */
+    about: bot ? botOf(bot) : about,
+    name,
     nobody,
     /** The question on the card, also while the no to it is under way, and the bot it is for. */
     ask: stage === "ending" && no ? no.ask : ask,
     askedFor: no?.kind ?? card?.kind ?? "",
     again,
     lapsed,
-    /** The no that was said here, as far as it is by now. */
+    /** The no that was said here, as far as it is by now, and what is so after one. */
     no: no && stage ? { ...no, stage } : null,
+    after: afterNo(no, question, name, now),
     made,
     given,
     trouble,
@@ -662,12 +689,12 @@ export function useBotCard({
     soon,
     now,
     program,
-    /** The link that was made, once it is on the list. */
-    bot: status?.bots.find((one) => one.id === (kept ?? link)) ?? null,
+    bot,
     plus: who?.plan === "plus",
     signedIn: setWho,
     rights,
     setRights,
+    renews,
     older,
     replace,
     setReplace,
