@@ -316,22 +316,22 @@ function Result({
 export function ChecksSetting({ projects }: { readonly projects?: readonly ProjectSummary[] }) {
   const [id, select] = useState("");
   const choices = projects?.filter((project) => !project.loose && project.folders.length) ?? [];
+  if (!choices.length)
+    return (
+      <Row title="Project checks" detail="Add a project to choose tests and build commands." />
+    );
   const picked = choices.find((project) => project.id === id);
   return (
     <>
       <Row
         title="Project checks"
-        detail={
-          choices.length
-            ? "Choose the tests and build commands to run after changes."
-            : "Add a project to choose tests and build commands."
-        }
+        detail="Choose the tests and build commands to run after changes."
       >
         <Select
           className="g-select settings-control settings-select"
           aria-label="Project checks"
           data-testid="settings-project-checks"
-          disabled={!inTauri() || !choices.length}
+          disabled={!inTauri()}
           value={picked?.id ?? ""}
           face={picked?.name ?? "Choose a project"}
           onChange={(event) => select(event.currentTarget.value)}
