@@ -1888,6 +1888,7 @@ mod tests {
             turn_id: "t1".into(),
             prompt_id: Some("p1".into()),
             origin: None,
+            sender: None,
         };
         Op::BeginTurn {
             turn: TurnRow {
@@ -3125,6 +3126,7 @@ mod tests {
                         turn_id: "t1".into(),
                         prompt_id: Some("p1".into()),
                         origin: None,
+                        sender: None,
                     },
                 )],
             )
@@ -3224,6 +3226,7 @@ mod tests {
                         turn_id: "t1".into(),
                         prompt_id: Some("p1".into()),
                         origin: None,
+                        sender: None,
                     },
                 )],
             },

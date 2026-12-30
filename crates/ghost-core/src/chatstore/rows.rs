@@ -958,6 +958,7 @@ pub(crate) mod tests {
                     turn_id: "t1".into(),
                     prompt_id: Some("p1".into()),
                     origin: None,
+                    sender: None,
                 },
             )],
         )

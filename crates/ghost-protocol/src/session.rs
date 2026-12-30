@@ -349,6 +349,9 @@ pub struct QueuedPrompt {
     /// continuation after a usage limit. Absent: the person.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<crate::PromptOrigin>,
+    /// The linked bot that queued it, when one did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sender: Option<crate::PromptSender>,
 }
 
 /// The complete persisted prompt currently saving its checkpoint before dispatch.
@@ -361,6 +364,9 @@ pub struct SendingPrompt {
     /// Who sent it, when Ghost did, as on [`QueuedPrompt`]. Absent: the person.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<crate::PromptOrigin>,
+    /// The linked bot that sent it, when one did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sender: Option<crate::PromptSender>,
 }
 
 /// The error a chat last showed, for the snapshot.
@@ -648,6 +654,7 @@ mod tests {
                     held: true,
                     created_at: 5,
                     origin: Some(crate::PromptOrigin::Project),
+                    sender: None,
                 }],
                 open_turn_id: Some("t".into()),
                 usage: Some(UsageInfo::default()),

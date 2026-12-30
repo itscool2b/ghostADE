@@ -19,6 +19,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::crypto::{self, KEY_BYTES};
 
+mod bots;
+pub use bots::{BotRights, Changed, Day, Standing};
+
 pub const MAX_DEVICES: usize = 16;
 pub const MAX_BOTS: usize = 16;
 pub const MAX_NAME: usize = 48;
@@ -173,18 +176,17 @@ pub struct Bot {
     /// The workspace it was made in, and the only one it reaches.
     #[serde(default)]
     pub profile: String,
-    /// Full control: every tool, where a link without it has the chat tools only. Chosen when the
-    /// link is made and never changed after: a wider link is a new link.
+    /// Full control: every tool, where a link without it has the chat tools only. Its owner
+    /// chooses it when the link is made and changes it on the bot's page; nobody else does.
     #[serde(default)]
     pub full: bool,
     /// Reads only: the chats, the projects and what each chat did, and nothing that sends,
-    /// answers, stops or changes anything. Chosen when the link is made, as `full` is.
+    /// answers, stops or changes anything. The owner's, as `full` is.
     #[serde(default)]
     pub read_only: bool,
     /// May answer what an agent asks (a permission request or a question). Off unless its owner
-    /// turned it on when making the link: the bot reads what agents write, and what it reads must
-    /// not be able to approve what an agent does (23 November 2026). Without it a bot may only
-    /// decline.
+    /// turned it on: the bot reads what agents write, and what it reads must not be able to
+    /// approve what an agent does (23 November 2026). Without it a bot may only decline.
     #[serde(default)]
     pub approve: bool,
     /// May set a chat's access to full access (`full_auto`). Only with `full`.
@@ -225,12 +227,24 @@ pub struct Bot {
     /// The projects it sees, by id. None: all of them, new ones too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub projects: Option<Vec<String>>,
-    /// How many chats it may start in a day. None: Ghost's own number.
+    /// How many chats and turns it may start in a day. None: as many as it likes, which is what
+    /// every link from before there was a limit keeps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub day_limit: Option<u32>,
+    /// What it started today.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub day: Option<Day>,
     /// Paused by its owner: every call is refused until it goes on.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub paused: bool,
+    /// The chats it would have been told about while it was paused, oldest first. When it goes on
+    /// it is told how each of them stands then.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missed: Vec<String>,
+    /// A right was taken away and not every chat that is this link's doing is held to what is
+    /// left yet: one was working, or Ghost closed in the middle.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lowering: bool,
     /// The bot of Ghost's list it was linked as; empty for a link made before the card.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub kind: String,
@@ -264,6 +278,10 @@ pub struct Hook {
     /// only that it could not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_error: Option<String>,
+    /// The bot link that made it, when one did. It stands still while that link is paused, and
+    /// starts nothing once the link is gone or does not see its project any more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub made_by: Option<String>,
 }
 
 /// A task an automation started.
@@ -665,9 +683,16 @@ impl Registry {
     }
 
     /// The next queued task that may start: the oldest whose owner belongs to the open
-    /// workspace and still works (a link that has not expired, or a paired device). A link or a
-    /// device that is gone takes its queue with it, and what failed a day ago is forgotten.
+    /// workspace and still works (a link that has not expired and is not paused, or a paired
+    /// device). A link or a device that is gone takes its queue with it, and what failed a day
+    /// ago is forgotten.
     pub fn next_queued(&mut self, now: i64) -> Option<Queued> {
+        self.next_queued_on(now, None)
+    }
+
+    /// The same, on the computer's day `today`: what a link that has used that day up left waits
+    /// for the next one.
+    pub fn next_queued_on(&mut self, now: i64, today: Option<u32>) -> Option<Queued> {
         let before = self.stored.queued.len();
         let links: Vec<String> = self.stored.bots.iter().map(|bot| bot.id.clone()).collect();
         let devices: Vec<String> = self
@@ -692,7 +717,8 @@ impl Registry {
         let open: Vec<&Bot> = self
             .bots()
             .into_iter()
-            .filter(|bot| !expired(bot, now))
+            .filter(|bot| !expired(bot, now) && !bot.paused)
+            .filter(|bot| today.is_none_or(|today| bot.starts_left(today) != Some(0)))
             .collect();
         let paired: Vec<&Device> = self.devices();
         self.stored
@@ -773,12 +799,13 @@ impl Registry {
 
     /// The tasks whose pull request is watched: the open workspace's, younger than a week,
     /// with a branch, started by a link that has a call-back or by a device whose notifications
-    /// tell it of its tasks, and not merged or closed. Each with what was last seen of it.
+    /// tell it of its tasks, and not merged or closed. Each with what was last seen of it. A
+    /// paused link's wait: what changed meanwhile is news when it goes on.
     pub fn watched_tasks(&self, now: i64) -> Vec<(Task, Option<PrSeen>)> {
         let links: Vec<&Bot> = self
             .bots()
             .into_iter()
-            .filter(|bot| bot.callback.is_some() && !expired(bot, now))
+            .filter(|bot| bot.callback.is_some() && !bot.paused && !expired(bot, now))
             .collect();
         let phones: Vec<&Device> = self
             .devices()
@@ -846,10 +873,13 @@ impl Registry {
                 .collect(),
             starts: Vec::new(),
             last_error: None,
+            made_by: hook.made_by,
         };
         let new = self.add_bot(&name_of(name, "Automation"), crate::bot::Rights::CHATS, now)?;
         if let Some(bot) = self.stored.bots.iter_mut().find(|bot| bot.id == new.id) {
             bot.hook = Some(hook);
+            // An automation has limits of its own ([`HOOK_DAILY`]).
+            bot.day_limit = None;
         }
         if let Err(error) = self.save() {
             self.stored.bots.retain(|bot| bot.id != new.id);
@@ -942,12 +972,16 @@ impl Registry {
     }
 
     /// Whether to hold off idle sleep now: the person asked for it, remote access is on, and a
-    /// paired device or a link that has not expired can reach the open workspace. With nothing
-    /// that could reach it, staying awake would only use power.
+    /// paired device or a link that has not expired and is not paused can reach the open
+    /// workspace. With nothing that could reach it, staying awake would only use power.
     pub fn wants_awake(&self, now: i64) -> bool {
         self.stored.enabled
             && self.stored.keep_awake
-            && (!self.devices().is_empty() || self.bots().iter().any(|bot| !expired(bot, now)))
+            && (!self.devices().is_empty()
+                || self
+                    .bots()
+                    .iter()
+                    .any(|bot| !expired(bot, now) && !bot.paused))
     }
 
     /// A new pairing link. It replaces the one before it: only the newest link opens.
@@ -1373,8 +1407,11 @@ impl Registry {
             ship_unasked: rights.ship_unasked,
             forms: rights.forms,
             projects: None,
-            day_limit: None,
+            day_limit: Some(ghost_protocol::remote::DAY_LIMIT),
+            day: None,
             paused: false,
+            missed: Vec::new(),
+            lowering: false,
             kind: String::new(),
             client: None,
         });
@@ -1636,12 +1673,18 @@ impl Registry {
             )
     }
 
+    /// Removes the open workspace's bot link `id`, and the automations it made with it.
     pub fn remove_bot(&mut self, id: &str) -> Result<bool, RegistryError> {
         let before = self.stored.bots.clone();
         let scope = self.scope.clone();
-        self.stored
-            .bots
-            .retain(|bot| !(bot.id == id && !scope.is_empty() && bot.profile == scope));
+        self.stored.bots.retain(|bot| {
+            let its = bot.id == id
+                || bot
+                    .hook
+                    .as_ref()
+                    .is_some_and(|hook| hook.made_by.as_deref() == Some(id));
+            !(its && !scope.is_empty() && bot.profile == scope)
+        });
         if self.stored.bots.len() == before.len() {
             return Ok(false);
         }
@@ -1723,6 +1766,7 @@ mod tests {
                     instruction: format!("  Fix what CI reports.{}", "x".repeat(MAX_INSTRUCTION)),
                     starts: Vec::new(),
                     last_error: None,
+                    made_by: None,
                 },
                 1,
             )

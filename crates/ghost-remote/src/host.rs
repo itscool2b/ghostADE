@@ -5,7 +5,7 @@
 //! order. Work that waits (a call into the app) runs beside it and hands back a finished answer.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::PathBuf,
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
@@ -43,6 +43,7 @@ use crate::{
 };
 
 mod app;
+mod bots;
 mod notify;
 mod session;
 mod uploads;
@@ -158,6 +159,8 @@ struct Shared {
     tell_wake: tokio::sync::Notify,
     /// The account's entitlement and what a counting relay last said ([`crate::plan`]).
     plan: Mutex<crate::plan::State>,
+    /// What the bot links' rules keep while the service runs ([`bots`]).
+    bots: bots::State,
     config: Config,
 }
 
@@ -206,6 +209,7 @@ impl Service {
             push: Mutex::new(notify::State::default()),
             tell_wake: tokio::sync::Notify::new(),
             plan: Mutex::new(crate::plan::State::default()),
+            bots: bots::State::default(),
             config,
         });
         let (control, receiver) = unbounded_channel();
@@ -213,6 +217,7 @@ impl Service {
         runtime.spawn(tell(shared.clone()));
         runtime.spawn(tonight(shared.clone()));
         runtime.spawn(pulls(shared.clone()));
+        runtime.spawn(bots::upkeep(shared.clone()));
         runtime.spawn(door(shared.clone()));
         Ok(Self { shared, control })
     }
@@ -237,6 +242,7 @@ impl Service {
     }
 
     pub fn status(&self) -> RemoteStatus {
+        let today = bots::date(&self.shared);
         let mut registry = lock(&self.shared.registry);
         let connected = lock(&self.shared.connected);
         let told = lock(&self.shared.told);
@@ -312,7 +318,7 @@ impl Service {
                     forms: bot.forms,
                     projects: bot.projects.clone(),
                     day_limit: bot.day_limit,
-                    started_today: 0,
+                    started_today: bot.started_on(today),
                     paused: bot.paused,
                     kind: bot.kind.clone(),
                     client: bot.client.as_ref().map(|client| {
@@ -476,6 +482,7 @@ impl Service {
                 instruction: instruction.to_owned(),
                 starts: Vec::new(),
                 last_error: None,
+                made_by: None,
             },
             now(),
         )?;
@@ -508,7 +515,13 @@ impl Service {
     }
 
     pub fn remove_bot(&self, id: &str) -> Result<(), RegistryError> {
-        lock(&self.shared.registry).remove_bot(id)?;
+        let (removed, scope) = {
+            let mut registry = lock(&self.shared.registry);
+            (registry.remove_bot(id)?, registry.scope().to_owned())
+        };
+        if removed {
+            self.forget_bot(id, &scope);
+        }
         self.refresh();
         Ok(())
     }
@@ -523,6 +536,7 @@ impl Service {
         let found = lock(&self.shared.registry).set_bot_callback(id, callback)?;
         // What was said of the address before is not about this one.
         lock(&self.shared.told).remove(id);
+        self.shared.tell_wake.notify_one();
         (self.shared.config.changed)();
         Ok(found)
     }
@@ -607,6 +621,17 @@ impl Stage {
     }
 }
 
+/// Who hears of a change of a chat's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Told {
+    /// The links that follow the chat, and the phones that chose to hear.
+    Everyone,
+    /// The phones only: the change is none that links are told of.
+    Phones,
+    /// One link, which was paused when it happened. Everybody else heard of it then.
+    Link(String),
+}
+
 /// The call-back's task: watches the open workspace's chats while any of its bot links names an
 /// address, and tells a link's bot when a chat that link acted on stops working: it finished,
 /// failed or asks for an answer. Only a change from working (or from asking) is told, so nothing
@@ -624,18 +649,12 @@ const TRIGGER_KEPT: usize = 16_000;
 async fn trigger(
     shared: &Arc<Shared>,
     backend: &Arc<dyn Backend>,
+    scope: &str,
     id: &str,
     hook: &crate::registry::Hook,
     args: &serde_json::Value,
 ) -> bot::Answer {
-    let failed = |text: &str| bot::Answer {
-        text: text.to_owned(),
-        error: true,
-        chat: None,
-        acted: false,
-        task: None,
-        image: None,
-    };
+    let failed = |text: &str| bot::Answer::failed(text);
     let Some(sent) = args.get("text").and_then(serde_json::Value::as_str) else {
         return failed("Nothing was sent.");
     };
@@ -698,10 +717,11 @@ async fn trigger(
             ""
         }
     );
+    let app: Arc<dyn Backend> = bots::fence(shared, backend, scope, id, true);
     // What was sent comes from outside: its agent asks before every edit and command,
     // whatever the project's default.
     match bot::start_task(
-        backend,
+        &app,
         &goal,
         Some(&hook.project),
         None,
@@ -717,14 +737,9 @@ async fn trigger(
             let mut registry = lock(&shared.registry);
             registry.hook_started(id, &started.chat, task.created_at);
             registry.add_task(task);
-            bot::Answer {
-                text: "Started a task.".into(),
-                error: false,
-                chat: None,
-                acted: false,
-                task: None,
-                image: None,
-            }
+            // Its end is watched from now on, for its review.
+            shared.tell_wake.notify_one();
+            bot::Answer::ok("Started a task.")
         }
         // Why stays on the computer, for its owner in Settings: a reason can name projects
         // and agents, and the sender is a service outside it.
@@ -735,10 +750,12 @@ async fn trigger(
     }
 }
 
-/// A link's own queue for tonight, as its calls reach it.
+/// A link's own queue for tonight, and what it asks its person for, as its calls reach them.
 struct LinkLater {
     shared: Arc<Shared>,
     bot: String,
+    /// The workspace its token was accepted under.
+    scope: String,
 }
 
 impl bot::Later for LinkLater {
@@ -756,6 +773,24 @@ impl bot::Later for LinkLater {
 
     fn queued(&self) -> Vec<crate::registry::Queued> {
         lock(&self.shared.registry).queued_of(&self.bot, now())
+    }
+
+    fn ask_first<'a>(
+        &'a self,
+        chat: &'a str,
+        act: Arc<dyn bot::preview::Act>,
+    ) -> crate::backend::BoxFuture<'a, bot::Answer> {
+        Box::pin(bots::ask_first(
+            self.shared.clone(),
+            self.scope.clone(),
+            self.bot.clone(),
+            chat.to_owned(),
+            act,
+        ))
+    }
+
+    fn outcomes(&self) -> Vec<(String, String)> {
+        bots::outcomes(&self.shared, &self.bot)
     }
 }
 
@@ -809,7 +844,8 @@ async fn tonight(shared: Arc<Shared>) {
 
 /// Starts the next task left for tonight, when it is night on the computer's clock, remote
 /// access is on, the night's budget allows, and the night's last task and its review no longer
-/// work. A bot's task may approve no more than its link; the person's is set to the access they
+/// work. A bot's task may approve no more than its link, sees what the link sees and counts
+/// against its day, and waits while the link is paused; the person's is set to the access they
 /// chose. One that cannot start stays listed a day with why, and its bot is told if it has a
 /// call back.
 async fn later_tick(shared: &Arc<Shared>) {
@@ -820,7 +856,7 @@ async fn later_tick(shared: &Arc<Shared>) {
     if !bot::NIGHT_HOURS.contains(&hour) {
         return;
     }
-    let at = now();
+    let (at, today) = (now(), bots::date(shared));
     let (next, scope, running) = {
         let mut registry = lock(&shared.registry);
         if !registry.enabled()
@@ -829,7 +865,7 @@ async fn later_tick(shared: &Arc<Shared>) {
         {
             return;
         }
-        let Some(next) = registry.next_queued(at) else {
+        let Some(next) = registry.next_queued_on(at, Some(today)) else {
             return;
         };
         (next, registry.scope().to_owned(), registry.night_chats(at))
@@ -863,8 +899,12 @@ async fn later_tick(shared: &Arc<Shared>) {
             images: &[],
         },
     };
+    let app: Arc<dyn Backend> = match next.by {
+        crate::registry::By::Bot => bots::fence(shared, &bound, &scope, &next.bot, true),
+        crate::registry::By::Device => bound.clone(),
+    };
     match bot::start_task(
-        &bound,
+        &app,
         &next.goal,
         next.project.as_deref(),
         next.agent.as_deref(),
@@ -955,6 +995,9 @@ async fn pr_tick(shared: &Arc<Shared>) {
     let backend = shared.config.backend.clone().bound(&scope);
     let overview = backend.overview().await.ok();
     for (task, before) in watched.into_iter().take(PR_AT_ONCE) {
+        if !bots::sees_task(shared, &task, overview.as_ref()) {
+            continue;
+        }
         let Ok(Some(pr)) = backend.pull_request(&task.builder).await else {
             continue;
         };
@@ -1049,6 +1092,8 @@ async fn tell(shared: Arc<Shared>) {
         let (updates, mut received) = unbounded_channel::<ChatStatusUpdate>();
         let statuses: Statuses = Arc::new(move |update| updates.send(update.clone()).is_ok());
         let mut stages: HashMap<String, Stage> = HashMap::new();
+        // Chats that asked while nothing ran in them (what a bot asked its person first).
+        let mut asked_at_rest: HashSet<String> = HashSet::new();
         let watching = backend.watch(TELLER, statuses).is_ok();
         if let (true, Ok(overview)) = (watching, backend.overview().await) {
             for entry in &overview.chats {
@@ -1087,10 +1132,19 @@ async fn tell(shared: Arc<Shared>) {
             let stage = Stage::of(update.status, update.needs_attention);
             let before = stages.insert(update.chat_id.clone(), stage);
             follow_activity(&shared, &backend, &stages);
-            // What a chat asked was answered and it works again: the phones it was sent to take
-            // it back.
+            let rests_again = match (before, stage) {
+                (Some(Stage::Rest), Stage::Asking) => {
+                    asked_at_rest.insert(update.chat_id.clone());
+                    false
+                }
+                (_, Stage::Asking) => false,
+                // Nothing finished: it was answered, and rests as it did.
+                (_, stage) => asked_at_rest.remove(&update.chat_id) && stage == Stage::Rest,
+            };
+            // What a chat asked was answered and it works again, or rests as before: the phones
+            // it was sent to take it back.
             if before == Some(Stage::Asking)
-                && stage == Stage::Busy
+                && (stage == Stage::Busy || rests_again)
                 && notify::asked_anywhere(&shared, &update.chat_id)
             {
                 tokio::spawn(resolve_later(
@@ -1098,6 +1152,9 @@ async fn tell(shared: Arc<Shared>) {
                     backend.clone(),
                     update.chat_id.clone(),
                 ));
+            }
+            if rests_again {
+                continue;
             }
             // A bot is told of a change from working, or from asking; a phone also of a chat
             // that starts asking from anywhere else.
@@ -1134,7 +1191,11 @@ async fn tell(shared: Arc<Shared>) {
                 update.chat_id,
                 stage,
                 event,
-                bots.is_some(),
+                if bots.is_some() {
+                    Told::Everyone
+                } else {
+                    Told::Phones
+                },
                 now(),
             ));
         }
@@ -1185,15 +1246,15 @@ async fn resolve_later(shared: Arc<Shared>, backend: Arc<dyn Backend>, chat_id: 
 
 /// Tells the links that follow `chat_id` of `event`, a moment after it happened: unless the chat
 /// has moved on by then (a later change tells of that), and not a link whose bot has heard of
-/// this state from a call of its own meanwhile. `bots`: the change is one links are told of. The
-/// phones that chose to hear of it are told too ([`notify`]).
+/// this state from a call of its own meanwhile, that is paused (it is told when it goes on), or
+/// that does not see the chat. The phones that chose to hear of it are told too ([`notify`]).
 async fn tell_later(
     shared: Arc<Shared>,
     backend: Arc<dyn Backend>,
     chat_id: String,
     stage: Stage,
     event: CallbackEvent,
-    bots: bool,
+    to: Told,
     settled_at: i64,
 ) {
     tokio::time::sleep(TELL_AFTER).await;
@@ -1215,6 +1276,7 @@ async fn tell_later(
             && task.builder == chat_id
             && task.review_agent.is_some()
             && task.reviewer.is_none()
+            && !bots::review_waits(&shared, task)
     }) {
         match start_review(&shared, &backend, task).await {
             Ok(()) => return,
@@ -1222,11 +1284,17 @@ async fn tell_later(
             Err(error) => note = Some(format!("The review could not start: {}", error.message)),
         }
     }
-    let told: Vec<_> = if bots {
+    let told: Vec<_> = if to == Told::Phones {
+        Vec::new()
+    } else {
         let heard = lock(&shared.heard);
         lock(&shared.registry)
             .told_of(&chat_id)
             .into_iter()
+            .filter(|(bot, _, _, _)| match &to {
+                Told::Link(only) => only == bot,
+                Told::Everyone | Told::Phones => true,
+            })
             .filter(|(bot, _, _, _)| {
                 heard
                     .get(&(bot.clone(), chat_id.clone()))
@@ -1235,10 +1303,9 @@ async fn tell_later(
                     .is_none_or(|at| *at <= settled_at)
             })
             .collect()
-    } else {
-        Vec::new()
     };
-    let phones = lock(&shared.registry).any_push();
+    let told = bots::listening(&shared, &backend, &chat_id, told, |(bot, _, _, _)| bot).await;
+    let phones = !matches!(to, Told::Link(_)) && lock(&shared.registry).any_push();
     if told.is_empty() && !phones {
         return;
     }
@@ -1399,6 +1466,16 @@ async fn start_review(
     backend: &Arc<dyn Backend>,
     task: &crate::registry::Task,
 ) -> Result<(), BackendError> {
+    // For a link: held to what it sees, signed with its name, and counted in its day, which does
+    // not refuse it. The task it belongs to was allowed.
+    let link: Arc<dyn Backend>;
+    let backend = if task.by == crate::registry::By::Bot {
+        let scope = lock(&shared.registry).scope().to_owned();
+        link = bots::fence(shared, backend, &scope, &task.bot, false);
+        &link
+    } else {
+        backend
+    };
     let reviewer = backend
         .create(&task.folder_id, task.review_agent.as_deref())
         .await?;
@@ -1998,17 +2075,9 @@ impl Serving {
 /// workspace and its rights checked here, whatever let it through, then the tool run and what it
 /// did kept. `automations`: an automation's trigger may come this way (the relay's `/hook/`);
 /// the door takes bot links only.
-async fn answer_call(shared: &Arc<Shared>, call: BotCall, automations: bool) -> bot::Answer {
-    let failed = |text: &str| bot::Answer {
-        text: text.to_owned(),
-        error: true,
-        chat: None,
-        acted: false,
-        task: None,
-        image: None,
-    };
+async fn answer_call(shared: &Arc<Shared>, mut call: BotCall, automations: bool) -> bot::Answer {
     // The token and the workspace it is good for, read together.
-    let (verified, expired, scope, rights, first, hook) = {
+    let (verified, expired, scope, rights, first, hook, standing) = {
         let mut registry = lock(&shared.registry);
         let unused = registry
             .bots()
@@ -2023,58 +2092,72 @@ async fn answer_call(shared: &Arc<Shared>, call: BotCall, automations: bool) -> 
             registry.bot_rights(&call.bot),
             verified && unused,
             registry.hook_of(&call.bot),
+            registry.standing(&call.bot),
         )
     };
     // A link's first call: Settings, which may still show the link's address, says so.
     if first {
         (shared.config.changed)();
     }
+    let refused = |text: &str| Some(bot::Answer::failed_for("refused", text));
     let refused = if expired {
-        Some(
+        refused(
             "This bot link expired after 90 days unused. Its owner can renew it in Ghost: Settings, Remote access.",
         )
     } else if !verified {
-        Some("This bot link was removed. Its owner can create a new one in Ghost.")
+        refused(bots::REMOVED)
     } else if hook.is_some() && !automations {
-        Some("An automation's address cannot be used here.")
+        refused("An automation's address cannot be used here.")
     } else if hook.is_some() && call.tool != "trigger" {
         // An automation's address starts tasks and does nothing else, whatever reached it.
-        Some("This address starts tasks only.")
+        refused("This address starts tasks only.")
+    } else if let Some(held) = bots::held(&standing) {
+        Some(held)
     } else if hook.is_none() && !bot::known(&call.tool) {
-        Some("There is no such tool.")
+        refused("There is no such tool.")
     } else if hook.is_none() && !bot::allowed(&call.tool, rights) {
         // Whatever the relay listed or let through: the link's own rights decide, here.
-        Some(bot::refusal(&call.tool, rights))
+        refused(bot::refusal(&call.tool, rights))
     } else {
         None
     };
-    if let Some(text) = refused {
-        return failed(text);
+    let backend = shared.config.backend.clone().bound(&scope);
+    // What a link tried is in its log too. What only had a link's id is not: anybody may.
+    let logged = verified && !expired && hook.is_none();
+    if let Some(answer) = refused {
+        if logged {
+            bots::note(shared, &backend, &call.bot, &call.tool, &call.args, &answer);
+        }
+        return answer;
     }
     // Counted and checked in one step, so calls arriving together cannot pass the limit together.
     if shared.bot_calls.fetch_add(1, Ordering::AcqRel) >= MAX_BOT_CALLS {
         shared.bot_calls.fetch_sub(1, Ordering::AcqRel);
-        return failed("Too many calls are running. Wait for one to finish.");
+        let answer = bot::Answer::failed_for(
+            "busy",
+            "Too many calls are running. Wait for one to finish.",
+        );
+        if logged {
+            bots::note(shared, &backend, &call.bot, &call.tool, &call.args, &answer);
+        }
+        return answer;
     }
-    let backend = shared.config.backend.clone().bound(&scope);
     let answer = if let Some(hook) = hook {
-        let answer = trigger(shared, &backend, &call.bot, &hook, &call.args).await;
+        let answer = trigger(shared, &backend, &scope, &call.bot, &hook, &call.args).await;
         if answer.error {
             lock(&shared.registry).bot_failed(&call.bot);
         }
         answer
     } else {
-        let owner = format!("{WATCHER}-bot:{}", call.rid);
-        let later = LinkLater {
-            shared: shared.clone(),
-            bot: call.bot.clone(),
-        };
-        let answer = bot::call(&backend, &owner, &call.tool, &call.args, rights, &later).await;
+        let answer = linked_call(shared, &backend, scope, rights, &mut call).await;
+        bots::note(shared, &backend, &call.bot, &call.tool, &call.args, &answer);
         if let Some(task) = &answer.task {
             let mut task = (**task).clone();
             task.bot = call.bot.clone();
             task.created_at = now();
             lock(&shared.registry).add_task(task);
+            // Its end is watched from now on, for its review.
+            shared.tell_wake.notify_one();
         }
         if answer.error {
             lock(&shared.registry).bot_failed(&call.bot);
@@ -2089,6 +2172,45 @@ async fn answer_call(shared: &Arc<Shared>, call: BotCall, automations: bool) -> 
         answer
     };
     shared.bot_calls.fetch_sub(1, Ordering::AcqRel);
+    answer
+}
+
+/// A bot link's call, once it may be made at all: asked twice is done once
+/// ([`bot::once`]), and what it does passes the link's fence step by step ([`bot::fence`]).
+async fn linked_call(
+    shared: &Arc<Shared>,
+    backend: &Arc<dyn Backend>,
+    scope: String,
+    rights: bot::Rights,
+    call: &mut BotCall,
+) -> bot::Answer {
+    let entry = bot::once::enter(
+        &shared.bots.numbers,
+        backend.books(),
+        &call.bot,
+        &call.tool,
+        &mut call.args,
+        now,
+    )
+    .await;
+    let ticket = match entry {
+        bot::once::Entry::Before(answer) => return answer,
+        bot::once::Entry::First(ticket) => Some(ticket),
+        bot::once::Entry::Free => None,
+    };
+    let owner = format!("{WATCHER}-bot:{}", call.rid);
+    let link = bots::fence(shared, backend, &scope, &call.bot, true);
+    let app: Arc<dyn Backend> = link.clone();
+    let later = LinkLater {
+        shared: shared.clone(),
+        bot: call.bot.clone(),
+        scope,
+    };
+    let running = bot::call(&app, &owner, &call.tool, &call.args, rights, &later);
+    let answer = bots::run(shared, &link, &owner, running).await;
+    if let Some(ticket) = ticket {
+        ticket.over(&answer, link.acted(), now());
+    }
     answer
 }
 
