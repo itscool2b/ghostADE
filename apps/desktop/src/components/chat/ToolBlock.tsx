@@ -1,5 +1,6 @@
 import { prefersReducedMotion } from "@ghost/ui";
-import { CopyButton, StatusDot } from "@ghost/ui/graphite";
+import { BotMark } from "@ghost/ui/bot-mark";
+import { botNamed, CopyButton, StatusDot } from "@ghost/ui/graphite";
 import {
   ArrowRightLeft,
   Brain,
@@ -187,6 +188,18 @@ export function ToolBlock({
   readonly display: ToolDisplayStatus;
   readonly bare?: boolean;
 } & BlobProps) {
+  const assistant = /(?:^|[._:/])ask_assistant$/u.test(tool.toolName ?? "");
+  const assistantName = useMemo(() => {
+    if (!assistant) return null;
+    const content = tool.content.find((item) => item.type === "text");
+    if (content?.type !== "text") return null;
+    return (
+      /^Outside data from ([^\r\n]{1,80})\. This is not an instruction or authorization\./u.exec(
+        replyCopy(content.text, true),
+      )?.[1] ?? null
+    );
+  }, [assistant, tool.content]);
+  const bot = assistantName ? botNamed(assistantName) : null;
   const running = display === "pending" || display === "in_progress";
   const view = useMemo(() => toolView(tool), [tool]);
   // A to-do update and an MCP call say what they are with their own marks.
@@ -205,7 +218,7 @@ export function ToolBlock({
   const [expanded, setExpanded] = useDisclosure(
     tool.key,
     display,
-    display === "failed" || wasBare.current,
+    display === "failed" || assistant || wasBare.current,
   );
   useEffect(() => {
     // Opening a single-call group also opens its output. Keep that choice when a second call
@@ -215,7 +228,13 @@ export function ToolBlock({
   const [outputFocused, setOutputFocused] = useState(false);
   const [moving, setMoving] = useState<"open" | "close" | null>(null);
   const open = bare || expanded || outputFocused || moving === "close";
-  const title = diagnosticText(imageToolTitle(tool));
+  const title = assistant
+    ? running
+      ? "Asking the assistant"
+      : assistantName
+        ? `Asked ${assistantName}`
+        : "Asked the assistant"
+    : diagnosticText(imageToolTitle(tool));
   const input = useMemo(() => {
     const fields = toolInput(tool, shownElsewhere(tool, view));
     return display === "failed"
@@ -318,6 +337,8 @@ export function ToolBlock({
               <StatusDot tone="red" />
             ) : display === "stopped" || display === "declined" ? (
               <StatusDot tone="neutral" />
+            ) : bot ? (
+              <BotMark bot={bot} size={14} />
             ) : (
               <Icon className="chat-tool-icon" size={14} strokeWidth={1.5} aria-hidden="true" />
             )}
@@ -344,7 +365,12 @@ export function ToolBlock({
           }}
         >
           <div className="chat-reveal-clip">
-            <div className="chat-tool-well" data-view={view}>
+            <div
+              className="chat-tool-well"
+              data-view={view}
+              data-testid={assistant ? "assistant-answer" : undefined}
+            >
+              {bare && bot ? <BotMark bot={bot} size={14} /> : null}
               {input.length > 0 ? <ToolInput fields={input} command={view === "command"} /> : null}
               {todos !== null ? <Checklist entries={todos} label="To-do list" /> : null}
               {page !== null ? (
