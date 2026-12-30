@@ -247,6 +247,7 @@ for (const [engine, launcher] of checkEngines()) {
       }
       await page.setViewportSize({ width: 960, height: 800 });
       await page.goto(`${await previewUrl()}/?preview=new-plain`);
+      await page.locator('summary[aria-label="Add to message"]').click();
       await page.getByRole("button", { name: "Files and images", exact: true }).click();
       await page
         .getByRole("button", { name: "View Screen.png", exact: true })

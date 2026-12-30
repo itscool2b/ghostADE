@@ -2,6 +2,7 @@ import { BotMark } from "@ghost/ui/bot-mark";
 import { AgentMark, Logo, Meter } from "@ghost/ui/graphite";
 import { Check, Ellipsis, Mic, Smartphone, X } from "lucide-react";
 import { AccountAvatar } from "../../chat/AccountPicker";
+import { Bolt } from "../../chat/SpeedButton";
 import {
   AgentName,
   Ask,
@@ -130,6 +131,34 @@ function Account({
     </span>
   );
 }
+
+const speed: Scene = {
+  moments: [
+    { name: "ordinary", ms: 850, hand: null },
+    ...press("fast"),
+    { name: "faster", ms: 2300, hand: null },
+  ],
+  still: "faster",
+  draw: ({ since }) => (
+    <Sheet at={[26, 32, 308, 140]}>
+      <In on at={[16, 16]}>
+        <strong>Speed</strong>
+      </In>
+      <In on at={[16, 48, 276]}>
+        <span className="g-segmented">
+          <Segment on={!since("faster")}>Standard</Segment>
+          <Segment hand="fast" on={since("faster")}>
+            <Bolt size={14} filled={since("faster")} /> Fast
+          </Segment>
+        </span>
+      </In>
+      <In on at={[16, 96, 276]}>
+        <span className="scene-quiet">Fast may use more of your allowance.</span>
+      </In>
+    </Sheet>
+  ),
+};
+
 
 /** The agent is at work; what is written now goes into its turn, and the work goes on. */
 const composer: Scene = {
@@ -552,6 +581,7 @@ export const AGENTS: Readonly<Record<string, Scene>> = {
   "chat-agent": chatAgent,
   "account-switch": accountSwitch,
   composer,
+  speed,
   "review-plans": reviewPlans,
   "chat-more": chatMore,
   customize,

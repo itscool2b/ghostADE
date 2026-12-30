@@ -485,6 +485,7 @@ export function SettingsScreen({
         ["Send message", "Enter"],
         ["New line", "Shift Enter"],
         ["Choose model and thinking", `${key} .`],
+        ["Change speed", `${key} Shift .`],
         ["Accept a plan", `${key} Enter`],
         ["Finish dictation", "Enter"],
         ["Cancel dictation", "Esc"],

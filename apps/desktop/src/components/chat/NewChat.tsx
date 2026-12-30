@@ -1,15 +1,6 @@
 import { usePrefersReducedMotion } from "@ghost/ui";
 import { AgentMark, Ghost, type GhostHandle, PixelLoader } from "@ghost/ui/graphite";
-import {
-  ArrowUp,
-  Check,
-  ChevronDown,
-  Folder,
-  FolderPlus,
-  Plus,
-  RefreshCw,
-  Search,
-} from "lucide-react";
+import { ArrowUp, Check, ChevronDown, Folder, FolderPlus, RefreshCw, Search } from "lucide-react";
 import {
   type CSSProperties,
   Fragment,
@@ -39,7 +30,7 @@ import { type ChatInterface, chatInterfaces, terminalSupported } from "../../lib
 import { type StagingTransport, stagingApi } from "../../lib/composer";
 import { composing } from "../../lib/composing";
 import { errorMessage } from "../../lib/errors";
-import { fitsItself, fitTextarea } from "../../lib/fitTextarea";
+import { fitTextarea } from "../../lib/fitTextarea";
 import { blockersFromChats, type FolderBusyApi, folderBusyApi } from "../../lib/folderBusy";
 import { agentVersion, builtInPath } from "../../lib/format";
 import { sameFolder } from "../../lib/gitWorkspace";
@@ -48,11 +39,21 @@ import type { TerminalTransport } from "../../lib/terminal";
 import { EMPTY_WORKSPACE, listedProjects, type WorkspaceStore } from "../../lib/workspace";
 import { type WorktreeChatApi, worktreeChatApi } from "../../lib/worktreeChat";
 import { type WorktreeRecoveryApi, worktreeRecoveryApi } from "../../lib/worktreeRecovery";
+import { Kept } from "../Kept";
 import { TerminalSheet } from "../TerminalSheet";
 import { ChatImagesProvider } from "./ChatImages";
 import { projectName } from "./ChatList";
+import { AddMenu } from "./Composer";
 import { ContextChips, useComposerContext } from "./ComposerContext";
+import {
+  DictationBar,
+  DictationButton,
+  DictationGhost,
+  revealDictation,
+  useDictation,
+} from "./Dictation";
 import { FolderBusy } from "./FolderBusy";
+import { NewChatControls } from "./NewChatControls";
 import { closePopover, Popover } from "./Popover";
 import { WorktreeChip, WorktreeNotes } from "./WorktreeChip";
 import { needsRecovery, WorktreeRecoveryList, worktreesToReview } from "./WorktreeRecoveryList";
@@ -491,6 +492,15 @@ export function NewChat({
   // Type first: what the person writes before choosing goes to the chat this makes.
   const [message, setMessage] = useState("");
   const messageBox = useRef<HTMLTextAreaElement>(null);
+  const ghostNode = useRef<HTMLDivElement>(null);
+  const dictation = useDictation({
+    api: attachmentsApi.dictation,
+    input: messageBox,
+    text: message,
+    setText: setMessage,
+    away: terminalMode,
+  });
+  const dictating = dictation?.busy ?? false;
   const starting = state.creating || worktree.creating || submitting;
   const context = useComposerContext(undefined, attachmentsApi, terminalMode || starting);
   /** The files as they were sent, on the page until the chat they went to takes its place. */
@@ -505,8 +515,14 @@ export function NewChat({
   // itself, as WebKit before macOS 26, it is sized here.
   // biome-ignore lint/correctness/useExhaustiveDependencies: The words change its height after React commits them.
   useLayoutEffect(() => {
-    if (messageBox.current && !fitsItself()) fitTextarea(messageBox.current, 64, 240);
-  }, [message, terminalMode]);
+    const field = messageBox.current;
+    if (!field) return;
+    const ghost = ghostNode.current;
+    fitTextarea(field, 64, 240, () =>
+      ghost && ghost.dataset.mode !== "set" ? ghost.scrollHeight : 0,
+    );
+    if (ghost) revealDictation(ghost, field);
+  }, [message, terminalMode, dictation?.layout]);
   // In the tour an example writes itself into an empty box, and goes again with the tour if it was
   // left as it is. From the first letter you type the words are yours.
   const example = useRef<string | null>(null);
@@ -611,7 +627,7 @@ export function NewChat({
     (loose || state.folder !== null || knownFolder !== "") &&
     !addingFolder &&
     !submitting &&
-    (terminalMode || !context.busy) &&
+    (terminalMode || (!context.busy && !dictating)) &&
     !worktree.creating &&
     !state.creating &&
     state.maintenanceBusy !== "update";
@@ -801,7 +817,7 @@ export function NewChat({
        * chat does, with the agent and Chat or Terminal as chips under the words.
        */}
       <div
-        className="new-chat-card"
+        className="new-chat-card chat-composer"
         data-layout="type-first"
         data-tour={terminalMode ? undefined : "first-message"}
         {...context.drop}
@@ -817,42 +833,56 @@ export function NewChat({
             starts.
           </p>
         ) : (
-          <textarea
-            ref={messageBox}
-            className="new-chat-message"
-            data-testid="new-chat-message"
-            aria-label="First message"
-            placeholder={selected ? `Ask ${selected.name} to…` : "What should the agent do?"}
-            rows={3}
-            value={message}
-            readOnly={starting}
-            onPaste={context.onPaste}
-            onChange={(event) => {
-              example.current = null;
-              setMessage(event.currentTarget.value);
-            }}
-            onKeyDown={(event) => {
-              // Enter sends, as in a chat; Shift+Enter starts a new line.
-              if (event.key !== "Enter" || event.shiftKey || composing(event.nativeEvent)) return;
-              event.preventDefault();
-              event.currentTarget.form?.requestSubmit();
-            }}
-          />
-        )}
-        <div className="new-chat-controls">
-          <div className="new-chat-chips">
-            {!terminalMode ? (
-              <button
-                type="button"
-                className="g-button g-button-ghost g-button-icon g-button-28"
-                aria-label="Files and images"
-                title="Attach files or images. You can also paste or drop them here."
-                disabled={starting || context.busy}
-                onClick={() => void context.pick()}
-              >
-                <Plus size={16} aria-hidden="true" />
-              </button>
+          <div className="chat-composer-field" data-ghost={dictation?.ghost ? "" : undefined}>
+            <textarea
+              ref={messageBox}
+              className="g-textarea new-chat-message"
+              data-testid="new-chat-message"
+              aria-label="First message"
+              placeholder={selected ? `Ask ${selected.name} to…` : "What should the agent do?"}
+              rows={3}
+              value={message}
+              readOnly={starting || dictating}
+              onPaste={context.onPaste}
+              onChange={(event) => {
+                dictation?.interrupt();
+                example.current = null;
+                setMessage(event.currentTarget.value);
+              }}
+              onKeyDown={(event) => {
+                // Enter sends, as in a chat; Shift+Enter starts a new line.
+                if (event.key !== "Enter" || event.shiftKey || composing(event.nativeEvent)) return;
+                event.preventDefault();
+                if (dictating) dictation?.finish();
+                else event.currentTarget.form?.requestSubmit();
+              }}
+            />
+            {dictation?.ghost ? (
+              <DictationGhost
+                key={dictation.ghost.key}
+                ghost={dictation.ghost}
+                node={ghostNode}
+                onSettled={dictation.settled}
+              />
             ) : null}
+          </div>
+        )}
+        <Kept className="chat-composer-controls new-chat-controls" away={dictation?.open ?? false}>
+          {!terminalMode ? (
+            <AddMenu
+              tour={null}
+              onAttach={() => void context.pick()}
+              attachDisabled={starting || context.busy}
+            />
+          ) : null}
+          <NewChatControls
+            agent={selected}
+            draft={draft}
+            state={state}
+            folderId={knownFolder || null}
+            loose={loose}
+            terminal={terminalMode}
+          >
             <div className="new-chat-agents" data-testid="new-chat-agent" data-tour="agents">
               {agents === null ? (
                 <span className="new-chat-scan" role="status">
@@ -870,8 +900,8 @@ export function NewChat({
                   className="new-chat-agent-picker"
                   trigger={
                     <>
-                      {selected ? <AgentMark agent={selected.id} size={20} /> : null}
-                      <span className="new-chat-selected-name">
+                      {selected ? <AgentMark agent={selected.id} size={14} /> : null}
+                      <span className="new-chat-selected-name chat-pill-agent">
                         {selected?.name ?? "Select an agent"}
                       </span>
                       <ChevronDown size={14} />
@@ -944,41 +974,11 @@ export function NewChat({
                 </Popover>
               )}
             </div>
-            {terminalOffered ? (
-              <span className="new-chat-interface" data-testid="new-chat-interface">
-                <fieldset className="g-segmented new-chat-interface-choice" aria-label="Open in">
-                  {(["chat", "terminal"] as const).map((choice) => (
-                    <button
-                      key={choice}
-                      type="button"
-                      className="g-segment"
-                      aria-pressed={interfaceChoice === choice}
-                      data-test-interface={choice}
-                      onClick={() => setInterfaceChoice(choice)}
-                    >
-                      {choice === "chat" ? "Chat" : "Terminal"}
-                    </button>
-                  ))}
-                </fieldset>
-              </span>
-            ) : null}
-          </div>
+          </NewChatControls>
           <div className="new-chat-send">
-            <button
-              type="button"
-              className="g-button g-button-ghost g-button-icon g-button-28 new-chat-refresh"
-              data-testid="new-chat-refresh"
-              aria-label={refreshing ? "Refreshing…" : "Refresh agents"}
-              title="Refresh agents"
-              disabled={refreshing}
-              onClick={onRefreshAgents}
-            >
-              {refreshing ? (
-                <PixelLoader size={12} tempo="thinking" />
-              ) : (
-                <RefreshCw size={14} aria-hidden="true" />
-              )}
-            </button>
+            {!terminalMode && dictation ? (
+              <DictationButton dictation={dictation} disabled={starting || context.busy} />
+            ) : null}
             <button
               type="submit"
               className="g-button g-button-accent new-chat-start"
@@ -1002,7 +1002,8 @@ export function NewChat({
               )}
             </button>
           </div>
-        </div>
+        </Kept>
+        {dictation?.open ? <DictationBar dictation={dictation} /> : null}
       </div>
       {/*
        * Under the card, one quiet line: where the chat works, by the folder's name (the whole path in
@@ -1048,6 +1049,24 @@ export function NewChat({
           onPropose={(change, field) => folderChoice.propose(change, field)}
           onClearError={() => folderChoice.clearError()}
         />
+        {terminalOffered ? (
+          <span className="new-chat-interface" data-testid="new-chat-interface">
+            <fieldset className="g-segmented new-chat-interface-choice" aria-label="Open in">
+              {(["chat", "terminal"] as const).map((choice) => (
+                <button
+                  key={choice}
+                  type="button"
+                  className="g-segment"
+                  aria-pressed={interfaceChoice === choice}
+                  data-test-interface={choice}
+                  onClick={() => setInterfaceChoice(choice)}
+                >
+                  {choice === "chat" ? "Chat" : "Terminal"}
+                </button>
+              ))}
+            </fieldset>
+          </span>
+        ) : null}
         {selected || unavailable.length > 0 ? (
           <span className="new-chat-facts">
             {selected ? (
@@ -1183,6 +1202,21 @@ export function NewChat({
             ) : null}
           </span>
         ) : null}
+        <button
+          type="button"
+          className="g-button g-button-ghost g-button-icon g-button-28 new-chat-refresh"
+          data-testid="new-chat-refresh"
+          aria-label={refreshing ? "Refreshing…" : "Refresh agents"}
+          title="Refresh agents"
+          disabled={refreshing}
+          onClick={onRefreshAgents}
+        >
+          {refreshing ? (
+            <PixelLoader size={12} tempo="thinking" />
+          ) : (
+            <RefreshCw size={14} aria-hidden="true" />
+          )}
+        </button>
       </div>
       <div className="new-chat-below">
         {!terminalMode && context.error ? (

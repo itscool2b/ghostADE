@@ -136,6 +136,8 @@ pub struct ChatOptions {
     pub model: Option<String>,
     pub thinking: Vec<Choice>,
     pub thinking_level: Option<String>,
+    /// The only speed control an agent offers this chat.
+    pub speed: Option<Box<ghost_protocol::session::ConfigOption>>,
     /// Access modes by the value `set_access` takes.
     pub access: Vec<Choice>,
     pub access_mode: Option<String>,
@@ -519,6 +521,19 @@ pub trait Backend: Send + Sync + 'static {
         attachments: Vec<String>,
         speed: Option<ConfigValue>,
     ) -> BoxFuture<'a, Result<PromptAck, BackendError>>;
+    /// Sets a speed by its wire value, only from this agent's current list.
+    fn set_speed<'a>(
+        &'a self,
+        _chat_id: &'a str,
+        _speed: &'a str,
+    ) -> BoxFuture<'a, Result<(), BackendError>> {
+        Box::pin(async {
+            Err(BackendError::new(
+                "unavailable",
+                "This computer cannot change speed.",
+            ))
+        })
+    }
     fn interrupt<'a>(&'a self, chat_id: &'a str) -> BoxFuture<'a, Result<(), BackendError>>;
     /// Answers a permission request; no option declines it.
     fn permission<'a>(
