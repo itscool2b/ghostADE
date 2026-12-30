@@ -748,6 +748,7 @@ export function Onboarding({
                           onToggle={() => setExpanded(expanded === "bots" ? null : "bots")}
                         >
                           <RemoteBotPicks
+                            small
                             testId="setup-link"
                             linked={links.filter((bot) => bot !== "other")}
                             disabled={late}

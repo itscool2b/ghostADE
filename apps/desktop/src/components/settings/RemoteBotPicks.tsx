@@ -33,6 +33,7 @@ const CHOICES: readonly {
  */
 export function RemoteBotPicks({
   linked = [],
+  small = false,
   disabled = false,
   focus = false,
   testId,
@@ -40,6 +41,8 @@ export function RemoteBotPicks({
 }: {
   /** The ones that are linked already: they can be linked again. */
   readonly linked?: readonly BotChoice[];
+  /** Three to a row in a narrow column, where each says its name alone. */
+  readonly small?: boolean;
   readonly disabled?: boolean;
   /** The choice is what its dialog opens on. */
   readonly focus?: boolean;
@@ -48,7 +51,7 @@ export function RemoteBotPicks({
   readonly onPick: (bot: BotChoice) => void;
 }) {
   return (
-    <ul className="bot-picks">
+    <ul className="bot-picks" data-small={small || undefined}>
       {CHOICES.map(({ id, name, about }, at) => {
         const has = linked.includes(id);
         return (
@@ -61,12 +64,14 @@ export function RemoteBotPicks({
               disabled={disabled}
               onClick={() => onPick(id)}
             >
-              <ChoiceMark bot={id} size={32} />
+              <ChoiceMark bot={id} size={small ? 24 : 32} />
               <span className="bot-pick-text">
                 <strong>{name}</strong>
-                {has ? <span>Linked</span> : about ? <span>{about}</span> : null}
+                {has ? <span>Linked</span> : about && !small ? <span>{about}</span> : null}
               </span>
-              {has ? <Check className="bot-pick-linked" size={16} aria-hidden="true" /> : null}
+              {has && !small ? (
+                <Check className="bot-pick-linked" size={16} aria-hidden="true" />
+              ) : null}
             </button>
           </li>
         );

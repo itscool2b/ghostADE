@@ -371,7 +371,30 @@ export const SURFACES = [
   { name: "setup-agents", query: "preview=setup", steps: onboarding(1) },
   { name: "setup-project", query: "preview=setup", steps: onboarding(2) },
   { name: "setup-extras", query: "preview=setup", steps: onboarding(3) },
-  { name: "setup-assistant", query: "preview=setup", steps: onboarding(3, /^Link an assistant/) },
+  { name: "setup-bots", query: "preview=setup", steps: onboarding(3, /^Link a bot/) },
+  {
+    name: "setup-link-a-bot",
+    query: "preview=setup",
+    steps: then(onboarding(3, /^Link a bot/), (page) =>
+      page.getByTestId("setup-link-grok").click(),
+    ),
+  },
+  {
+    name: "setup-bot-linked",
+    query: "preview=setup",
+    // One of the four that stand in the picture, and one that joins them.
+    steps: async (page) => {
+      await onboarding(3, /^Link a bot/)(page);
+      for (const bot of ["muse", "claude"]) {
+        await page.getByTestId(`setup-link-${bot}`).click();
+        await page.getByTestId("bot-give").waitFor();
+        await plays("asks")(page);
+        await approve(page);
+        await plays("callsFirst")(page);
+        await onCard("done")(page);
+      }
+    },
+  },
   { name: "setup-phone", query: "preview=setup", steps: onboarding(3, /^Test mobile apps/) },
   {
     name: "tour-offer",

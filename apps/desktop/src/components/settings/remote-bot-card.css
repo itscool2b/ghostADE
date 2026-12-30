@@ -352,7 +352,7 @@
 
 /* Nine of them in twos: the last is any other bot, and has the row to itself. */
 @container (max-width: 543px) {
-  .bot-picks > li:last-child {
+  .bot-picks:not([data-small]) > li:last-child {
     grid-column: 1 / -1;
   }
 }
@@ -416,6 +416,17 @@
   flex: none;
   margin-left: auto;
   color: var(--g-green-line);
+}
+
+/* Three to a row in a narrow column: every name whole, and a second line under one that is linked. */
+.bot-picks[data-small] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.bot-picks[data-small] .bot-pick {
+  gap: var(--g-space-8);
+  min-height: calc(var(--g-control) + var(--g-space-20));
+  padding: var(--g-space-4) var(--g-space-4) var(--g-space-4) var(--g-space-8);
 }
 
 /* --------------------------------------------------------------------- a low window */

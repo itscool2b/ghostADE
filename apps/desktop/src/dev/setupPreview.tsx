@@ -12,6 +12,7 @@ import { MobileStore } from "../lib/mobile";
 import { DEFAULT_GENERAL, type SetupApi } from "../lib/setup";
 import { InstallApiContext } from "../lib/setup-actions/api";
 import { WorkspaceStore } from "../lib/workspace";
+import { accountFixture } from "./accountFixture";
 import { createAccountsFixture } from "./accountsFixture";
 import { fakeAgentUpdates, fakeUpdateTerminal } from "./agentUpdateFixture";
 import { cloneFixture } from "./cloneFixture";
@@ -286,8 +287,9 @@ let stored: SetupSnapshot = JSON.parse(
 );
 stored.preferences.appearance = getAppearancePreference();
 const persist = () => sessionStorage.setItem(storageKey, JSON.stringify(stored));
-/** Remote access for the page that links an assistant: nothing connects anywhere. */
+/** Remote access for the page that links a bot, and its account: nothing connects anywhere. */
 const remote = remoteFixture();
+const account = accountFixture();
 
 const api: SetupApi = {
   snapshot: async () => {
@@ -438,6 +440,7 @@ export function SetupWindow({ next }: { readonly next?: ReactNode }) {
     <Onboarding
       api={api}
       remote={remote}
+      account={account}
       app={app}
       transport={transport}
       workspace={workspace}
