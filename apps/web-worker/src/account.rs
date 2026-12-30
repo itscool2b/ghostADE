@@ -25,6 +25,10 @@
 //!   (`billing`), never from anything the app sends.
 //! - **Up to five computers an account**, each named by a hash of its relay id that the app
 //!   makes, so the id a phone pairs with is never sent here.
+//! - **A person who links a bot may say by their account which computers are meant.** The relay asks
+//!   for them, on its own page. The code for that is of its own kind: it opens no session, and a
+//!   sign-in code does not pass for it. What comes back is a [`statement`] of whose code it was,
+//!   signed for that one request. It links nothing: each of the account's computers then asks.
 //! - **Deleting an account needs a fresh code**, ends its subscription and removes every row.
 //!
 //! Everything here is plain logic; the Worker (`web_account.rs`) keeps the records and talks to
@@ -152,17 +156,37 @@ pub fn typed_code(given: &str) -> Option<String> {
     (digits.len() == 6 && digits.bytes().all(|byte| byte.is_ascii_digit())).then_some(digits)
 }
 
-/// A code as it is kept: bound to the address it was sent to.
-pub fn code_hash(pepper: &[u8], email: &str, code: &str) -> String {
+/// What a mailed code is good for. Each kind is kept under words of its own, so one never passes
+/// for the other: whoever talks a person out of a code for a bot cannot sign in with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CodeFor {
+    /// Signing in to the account in Ghost, and deleting it there.
+    Account,
+    /// Saying which computers a bot may ask (`statement`).
+    Bot,
+}
+
+/// A code as it is kept: bound to the address it was sent to, and to what it is for.
+pub fn code_hash(pepper: &[u8], purpose: CodeFor, email: &str, code: &str) -> String {
+    let label = match purpose {
+        CodeFor::Account => "ghost account code",
+        CodeFor::Bot => "ghost account code for a bot",
+    };
     hex(&hmac(
         pepper,
-        format!("ghost account code\n{email}\n{code}").as_bytes(),
+        format!("{label}\n{email}\n{code}").as_bytes(),
     ))
 }
 
 /// Whether `typed` is one of the kept codes, in a time that says nothing about which or where.
-pub fn code_matches(kept: &[String], pepper: &[u8], email: &str, typed: &str) -> bool {
-    let hash = code_hash(pepper, email, typed);
+pub fn code_matches(
+    kept: &[String],
+    pepper: &[u8],
+    purpose: CodeFor,
+    email: &str,
+    typed: &str,
+) -> bool {
+    let hash = code_hash(pepper, purpose, email, typed);
     kept.iter().fold(false, |found, one| {
         found | same(one.as_bytes(), hash.as_bytes())
     })
@@ -314,7 +338,37 @@ pub fn entitlement_input(claims: &Claims) -> String {
     format!("v1.{}", encode(claims.to_string().as_bytes()))
 }
 
-/// The entitlement: what was signed, and its signature.
+// --------------------------------------------------------------------------------- statements
+
+/// How long a statement is good for: the person is on the page it was made for.
+pub const STATEMENT_SECONDS: i64 = 10 * 60;
+
+/// The request a statement is made for, as the relay names it: a SHA-256 in base64url.
+pub fn request_tag(given: &str) -> Option<&str> {
+    (given.len() == 43
+        && given
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')))
+    .then_some(given)
+}
+
+/// What a statement says, to be signed: that whoever sits before the request `request` can read
+/// the mail of `account`. The relay checks it (`verifyStatement` in apps/relay/src/plan.ts), and
+/// neither this nor an entitlement passes for the other: they begin and are used differently.
+pub fn statement(env: &str, key_id: &str, account: &str, request: &str, now: i64) -> String {
+    let claims = serde_json::json!({
+        "env": env,
+        "kid": key_id,
+        "aid": account,
+        "use": "bot",
+        "for": request,
+        "iat": now,
+        "exp": now + STATEMENT_SECONDS,
+    });
+    format!("w1.{}", encode(claims.to_string().as_bytes()))
+}
+
+/// The entitlement, or the statement: what was signed, and its signature.
 pub fn entitlement(input: &str, signature: &[u8]) -> String {
     format!("{input}.{}", encode(signature))
 }
@@ -397,20 +451,31 @@ mod tests {
     #[test]
     fn a_code_is_kept_bound_to_its_address() {
         let kept = vec![
-            code_hash(PEPPER, "a@example.com", "111111"),
-            code_hash(PEPPER, "a@example.com", "222222"),
+            code_hash(PEPPER, CodeFor::Account, "a@example.com", "111111"),
+            code_hash(PEPPER, CodeFor::Account, "a@example.com", "222222"),
         ];
-        assert!(code_matches(&kept, PEPPER, "a@example.com", "222222"));
-        assert!(!code_matches(&kept, PEPPER, "a@example.com", "333333"));
+        let matches = |kept: &[String], pepper: &[u8], email: &str, typed: &str| {
+            code_matches(kept, pepper, CodeFor::Account, email, typed)
+        };
+        assert!(matches(&kept, PEPPER, "a@example.com", "222222"));
+        assert!(!matches(&kept, PEPPER, "a@example.com", "333333"));
         // The same code sent to another address, or kept under another pepper, is not this one.
-        assert!(!code_matches(&kept, PEPPER, "b@example.com", "111111"));
-        assert!(!code_matches(
+        assert!(!matches(&kept, PEPPER, "b@example.com", "111111"));
+        assert!(!matches(
             &kept,
             b"another pepper",
             "a@example.com",
             "111111"
         ));
-        assert!(!code_matches(&[], PEPPER, "a@example.com", "111111"));
+        assert!(!matches(&[], PEPPER, "a@example.com", "111111"));
+        // Nor is a code for one thing good for another.
+        assert!(!code_matches(
+            &kept,
+            PEPPER,
+            CodeFor::Bot,
+            "a@example.com",
+            "111111"
+        ));
         // Neither the address nor the code can be read from what is kept.
         assert!(!kept[0].contains("111111") && !kept[0].contains("example"));
         assert_ne!(
@@ -560,6 +625,49 @@ mod tests {
         let parts: Vec<&str> = whole.split('.').collect();
         assert_eq!(parts.len(), 3);
         assert_eq!(crate::admin::decode(parts[2]).unwrap(), vec![1u8; 64]);
+    }
+
+    #[test]
+    fn a_statement_is_for_one_request_and_never_an_entitlement() {
+        let request = "R".repeat(43);
+        let input = statement(
+            "preview",
+            "k1",
+            "account-0000000000000001",
+            &request,
+            1_800_000_000,
+        );
+        // It begins with a word of its own, which is signed with the rest.
+        let claims = input.strip_prefix("w1.").unwrap();
+        let claims: serde_json::Value =
+            serde_json::from_slice(&crate::admin::decode(claims).unwrap()).unwrap();
+        assert_eq!(
+            claims,
+            serde_json::json!({
+                "env": "preview",
+                "kid": "k1",
+                "aid": "account-0000000000000001",
+                "use": "bot",
+                "for": request,
+                "iat": 1_800_000_000i64,
+                "exp": 1_800_000_600i64,
+            })
+        );
+        for taken in [
+            request.as_str(),
+            "-_09azAZ-_09azAZ-_09azAZ-_09azAZ-_09azAZ-_0",
+        ] {
+            assert_eq!(request_tag(taken), Some(taken));
+        }
+        for refused in [
+            String::new(),
+            "R".repeat(42),
+            "R".repeat(44),
+            format!("{}=", "R".repeat(42)),
+            format!("{} ", "R".repeat(42)),
+        ] {
+            assert_eq!(request_tag(&refused), None, "{refused:?}");
+        }
     }
 
     #[test]

@@ -14,7 +14,7 @@ use worker::wasm_bindgen::{JsCast, JsValue};
 use worker::wasm_bindgen_futures::JsFuture;
 use worker::*;
 
-use crate::account::{self, Billing, Claims};
+use crate::account::{self, Billing, Claims, CodeFor};
 use crate::admin;
 use crate::billing::{self, Pages};
 
@@ -207,6 +207,7 @@ pub async fn account(
     match action {
         "start" => return accounts.start(&body).await,
         "verify" => return accounts.verify(&body).await,
+        "who" => return accounts.who(&body).await,
         _ => {}
     }
     let Some(row) = accounts.session(bearer.as_deref()).await? else {
@@ -225,15 +226,18 @@ pub async fn account(
 
 /// Whether this address has made more account requests this minute than it may
 /// (`ACCOUNT_LIMIT`, counted by Cloudflare; the site keeps no address).
+///
+/// What comes from the Internet always says its address in `CF-Connecting-IP`, which Cloudflare
+/// writes. The relay, which asks through a binding for the person on its page, says it in
+/// `Ghost-From` too: read only where the other is not there, so nobody outside can choose theirs.
 async fn limited(env: &Env, request: &Request) -> bool {
     let Ok(limiter) = env.rate_limiter("ACCOUNT_LIMIT") else {
         return false;
     };
-    let address = request
-        .headers()
-        .get("CF-Connecting-IP")
-        .ok()
-        .flatten()
+    let headers = request.headers();
+    let address = ["CF-Connecting-IP", "Ghost-From"]
+        .iter()
+        .find_map(|name| headers.get(name).ok().flatten())
         .unwrap_or_else(|| "unknown".into());
     limiter
         .limit(format!("account:{address}"))
@@ -243,6 +247,29 @@ async fn limited(env: &Env, request: &Request) -> bool {
 
 fn field<'a>(body: &'a Value, key: &str) -> Option<&'a str> {
     body.get(key).and_then(Value::as_str)
+}
+
+/// What a wrong code is answered with, wherever one is typed.
+const WRONG_CODE: &str = "That code is not right, or it has run out. Ask for a new one.";
+
+/// The email a code goes out in: its subject, with the code in it so it can be read from a
+/// notification, and its text, which says what the code does.
+fn letter(purpose: CodeFor, code: &str) -> (String, String) {
+    let minutes = account::CODE_SECONDS / 60;
+    match purpose {
+        CodeFor::Account => (
+            format!("{code} is your Ghost code"),
+            format!(
+                "Your Ghost code is {code}\n\nType it into Ghost to sign in. It works for {minutes} minutes.\n\nIf you did not ask for it, you can ignore this email: nobody can sign in without the code.\n"
+            ),
+        ),
+        CodeFor::Bot => (
+            format!("{code} is your code to link a bot to Ghost"),
+            format!(
+                "Your code to link a bot to Ghost is {code}\n\nType it into the page your bot opened. It works for {minutes} minutes. Ghost on your computer then asks you, and nothing is linked before you approve it there.\n\nIf you did not ask for it, somebody may want their bot linked to your computer. Ignore this email, tell nobody the code, and approve nothing in Ghost that you did not start.\n"
+            ),
+        ),
+    }
 }
 
 impl Accounts<'_> {
@@ -276,10 +303,16 @@ impl Accounts<'_> {
 
     // ------------------------------------------------------------------------------ signing in
 
-    /// Sends a code to an address. Every address gets one, with or without an account.
+    /// Sends a code to an address. Every address gets one, with or without an account. It is for
+    /// signing in, or with `for: "bot"` for `who` alone.
     async fn start(&self, body: &Value) -> Result<Response> {
         let Some(email) = field(body, "email").and_then(account::email) else {
             return self.refuse(400, "That does not look like an email address.");
+        };
+        let purpose = match body.get("for").map(Value::as_str) {
+            None => CodeFor::Account,
+            Some(Some("bot")) => CodeFor::Bot,
+            Some(_) => return self.refuse(400, "That request could not be read."),
         };
         let (Some(pepper), Some(mail_key)) =
             (self.secret("ACCOUNT_PEPPER"), self.secret("MAIL_KEY"))
@@ -295,7 +328,7 @@ impl Accounts<'_> {
         let Some(code) = account::code(&random::<32>()?) else {
             return self.refuse(503, "A code could not be made. Try again.");
         };
-        let hash = account::code_hash(pepper.as_bytes(), &email, &code);
+        let hash = account::code_hash(pepper.as_bytes(), purpose, &email, &code);
         // The count and the new code are one statement: requests that arrive together cannot
         // each see room for one more.
         let kept = self
@@ -321,7 +354,7 @@ impl Accounts<'_> {
                 "That address was sent three codes this hour. Use the newest one, or try again later.",
             );
         }
-        if !self.mail(&mail_key, &email, &code).await {
+        if !self.mail(&mail_key, &email, &letter(purpose, &code)).await {
             // A code nobody received is not one of the hour's three.
             self.db
                 .prepare("DELETE FROM account_codes WHERE email_key = ?1 AND code_hash = ?2")
@@ -333,9 +366,8 @@ impl Accounts<'_> {
         self.ok(&json!({ "sent": true, "minutes": account::CODE_SECONDS / 60 }))
     }
 
-    /// Sends the code by the mail service (Resend's API). The code is in the subject too, so it
-    /// can be read from a notification.
-    async fn mail(&self, key: &str, email: &str, code: &str) -> bool {
+    /// Sends a code's letter by the mail service (Resend's API).
+    async fn mail(&self, key: &str, email: &str, (subject, body): &(String, String)) -> bool {
         let from = self
             .env
             .var("MAIL_FROM")
@@ -344,11 +376,8 @@ impl Accounts<'_> {
         let message = json!({
             "from": from,
             "to": [email],
-            "subject": format!("{code} is your Ghost code"),
-            "text": format!(
-                "Your Ghost code is {code}\n\nType it into Ghost to sign in. It works for {} minutes.\n\nIf you did not ask for it, you can ignore this email: nobody can sign in without the code.\n",
-                account::CODE_SECONDS / 60
-            ),
+            "subject": subject,
+            "text": body,
         });
         let headers = Headers::new();
         if headers
@@ -371,9 +400,16 @@ impl Accounts<'_> {
             .is_ok_and(|response| (200..300).contains(&response.status_code()))
     }
 
-    /// Whether `typed` is a code this address was sent and can still use. Every try, right or
-    /// wrong, counts against every code the address has out; a right one uses them all up.
-    async fn code_passes(&self, pepper: &[u8], email: &str, typed: &str) -> Result<bool> {
+    /// Whether `typed` is a code this address was sent for `purpose` and can still use. Every
+    /// try, right or wrong, counts against every code the address has out; a right one uses them
+    /// all up.
+    async fn code_passes(
+        &self,
+        pepper: &[u8],
+        purpose: CodeFor,
+        email: &str,
+        typed: &str,
+    ) -> Result<bool> {
         let key = account::email_key(pepper, email);
         // The try is spent first, in the statement that hands back the codes to compare with:
         // however many requests arrive together, only as many as there are tries left get any
@@ -394,7 +430,7 @@ impl Accounts<'_> {
             .filter_map(|row| row.get("code_hash").and_then(Value::as_str))
             .map(str::to_owned)
             .collect();
-        if !account::code_matches(&kept, pepper, email, typed) {
+        if !account::code_matches(&kept, pepper, purpose, email, typed) {
             return Ok(false);
         }
         self.db
@@ -407,18 +443,20 @@ impl Accounts<'_> {
 
     /// Signs in with the code: the account is made if the address has none, and a session opens.
     async fn verify(&self, body: &Value) -> Result<Response> {
-        const WRONG: &str = "That code is not right, or it has run out. Ask for a new one.";
         let (Some(email), Some(typed)) = (
             field(body, "email").and_then(account::email),
             field(body, "code").and_then(account::typed_code),
         ) else {
-            return self.refuse(400, WRONG);
+            return self.refuse(400, WRONG_CODE);
         };
         let Some(pepper) = self.secret("ACCOUNT_PEPPER") else {
             return self.refuse(503, "Signing in is not set up on this site yet.");
         };
-        if !self.code_passes(pepper.as_bytes(), &email, &typed).await? {
-            return self.refuse(401, WRONG);
+        if !self
+            .code_passes(pepper.as_bytes(), CodeFor::Account, &email, &typed)
+            .await?
+        {
+            return self.refuse(401, WRONG_CODE);
         }
         let id = account::token(&random::<16>()?);
         self.db
@@ -453,6 +491,45 @@ impl Accounts<'_> {
         let mut summary = self.summary(&row).await?;
         summary["token"] = json!(token);
         self.ok(&summary)
+    }
+
+    /// Says whose computers a bot may ask, for the relay's page: a person who types the code that
+    /// `start` mailed them for a bot has the account of that address. Signed for the one request
+    /// `for` names, good for ten minutes, and nothing else: no session opens, no account is made,
+    /// and which computers the account has is not said, because the site does not know them.
+    async fn who(&self, body: &Value) -> Result<Response> {
+        let (Some(email), Some(typed), Some(request)) = (
+            field(body, "email").and_then(account::email),
+            field(body, "code").and_then(account::typed_code),
+            field(body, "for").and_then(account::request_tag),
+        ) else {
+            return self.refuse(400, WRONG_CODE);
+        };
+        let (Some(pepper), Some((key_id, key)), Ok(env)) = (
+            self.secret("ACCOUNT_PEPPER"),
+            self.secret("PLAN_SIGNING_KEY")
+                .as_deref()
+                .and_then(account::signing_key),
+            self.env.var("PLAN_ENV").map(|value| value.to_string()),
+        ) else {
+            return self.refuse(503, "Signing in is not set up on this site yet.");
+        };
+        if !self
+            .code_passes(pepper.as_bytes(), CodeFor::Bot, &email, &typed)
+            .await?
+        {
+            return self.refuse(401, WRONG_CODE);
+        }
+        // Said only to somebody who reads this address's mail.
+        let Some(row) = self.by("email", &email).await? else {
+            return self.refuse(
+                403,
+                "That address has no Ghost account. Use the one you signed in with in Ghost, or type the code from Ghost instead.",
+            );
+        };
+        let input = account::statement(&env, &key_id, &row.id, request, self.now);
+        let signature = sign(&key, input.as_bytes()).await?;
+        self.ok(&json!({ "who": account::entitlement(&input, &signature) }))
     }
 
     async fn by(&self, column: &str, value: &str) -> Result<Option<AccountRow>> {
@@ -978,13 +1055,10 @@ impl Accounts<'_> {
             return self.refuse(503, "Signing in is not set up on this site yet.");
         };
         if !self
-            .code_passes(pepper.as_bytes(), &row.email, &typed)
+            .code_passes(pepper.as_bytes(), CodeFor::Account, &row.email, &typed)
             .await?
         {
-            return self.refuse(
-                401,
-                "That code is not right, or it has run out. Ask for a new one.",
-            );
+            return self.refuse(401, WRONG_CODE);
         }
         if let Some(customer) = row
             .stripe_customer

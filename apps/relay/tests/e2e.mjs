@@ -21,6 +21,7 @@ import { extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
+import { built } from "./built.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const { values } = parseArgs({
@@ -734,13 +735,7 @@ async function botFlow(address) {
 const site = await serveSite();
 const relay = new Miniflare(
   convertV4MiniflareOptions({
-    modules: [
-      {
-        type: "ESModule",
-        path: "index.js",
-        contents: await readFile(resolve(here, "../build/index.js"), "utf8"),
-      },
-    ],
+    modules: await built(),
     compatibilityDate: "2026-10-26",
     durableObjects: { ROOMS: { className: "Room", useSQLite: true } },
     bindings: { APP_ORIGIN: SITE },
