@@ -19,8 +19,8 @@ use std::time::Duration;
 pub fn can_ask(kind: DriverKind) -> bool {
     match kind {
         // The demo agent only tells stories. An asker of it leaves the ones with tools out.
-        DriverKind::Claude | DriverKind::Codex | DriverKind::Mock => true,
-        DriverKind::Acp | DriverKind::Headless | DriverKind::Pi => false,
+        DriverKind::Claude | DriverKind::Codex | DriverKind::Mock | DriverKind::Pi => true,
+        DriverKind::Acp | DriverKind::Headless => false,
     }
 }
 
@@ -213,6 +213,7 @@ mod tests {
                 match kind {
                     DriverKind::Claude => crate::claude::silence_is_a_no().await,
                     DriverKind::Codex => crate::codex::silence_is_a_no().await,
+                    DriverKind::Pi => crate::pi::silence_is_a_no().await,
                     DriverKind::Mock => crate::mock_driver::an_asker_only_talks().await,
                     kind => panic!("{kind:?} may answer, and nothing here proves its lock"),
                 }

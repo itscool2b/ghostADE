@@ -5,11 +5,17 @@
 // - keeps Plan mode: the edit and write tools are off, anything else that can change something
 //   is asked about, and the finished plan goes to the person through `ghost_submit_plan`;
 // - takes Ghost's changes to both through the `ghost-control` command, which only works with
-//   the token Ghost gave this process, and reports its state back as a status entry.
+//   the token Ghost gave this process, and reports its state back as a status entry;
+// - holds a side chat's session to reading (`reads`): every tool but the four that look is
+//   switched off and blocked, the four stay in the chat's folder, and the report names the tools
+//   that are on, which is what Ghost waits for before each question.
 //
 // It fails closed. A call it cannot ask about is blocked, a question nobody answers is a no, and
 // when this extension throws, Pi blocks the call itself. Settings come from GHOST_PI_CONTROL,
 // which is removed from the environment as soon as it is read.
+
+import { existsSync, realpathSync } from "node:fs";
+import { isAbsolute, relative, resolve } from "node:path";
 
 interface ToolCallEvent {
   toolName: string;
@@ -128,11 +134,35 @@ function shortened(input: unknown): { value: unknown; cut: boolean } {
   return { value, cut };
 }
 
+/** Whether a path a tool was given stays in the chat's folder. No path is the folder itself. */
+function inside(path: unknown): boolean {
+  if (path === undefined || path === null || path === "") return true;
+  // Pi reads `~` as the home folder, drops an `@` before a path, and may take an address.
+  if (typeof path !== "string" || /^\s*@?(~|[a-z][a-z0-9+.-]+:\/\/)/i.test(path)) return false;
+  const folder = process.cwd();
+  const below = (from: string, to: string) => {
+    const way = relative(from, to);
+    return !isAbsolute(way) && way.split(/[\\/]/)[0] !== "..";
+  };
+  // As it is written and as Pi may read it: both must stay inside.
+  return [path, path.trim().replace(/^@/, "")].every((one) => {
+    const asked = resolve(folder, one);
+    try {
+      // Where its links lead is what counts. What is not there is taken as it is written.
+      return existsSync(asked)
+        ? below(realpathSync(folder), realpathSync(asked))
+        : below(folder, asked);
+    } catch {
+      return false;
+    }
+  });
+}
+
 export default function (pi: GhostPiApi) {
   if (typeof pi.on !== "function" || typeof pi.registerCommand !== "function") {
     throw new Error("This Pi version cannot run Ghost's approvals. Pi 1.0.2 or newer is required.");
   }
-  let settings: { token?: unknown; access?: unknown; workflow?: unknown } = {};
+  let settings: { token?: unknown; access?: unknown; workflow?: unknown; reads?: unknown } = {};
   try {
     settings = JSON.parse(process.env.GHOST_PI_CONTROL ?? "{}") ?? {};
   } catch {
@@ -145,7 +175,10 @@ export default function (pi: GhostPiApi) {
       : null;
   // Anything Ghost did not say clearly is the strictest level.
   let access = ACCESS.includes(settings.access as string) ? (settings.access as string) : "ask";
+  /** A side chat's session: it reads and changes nothing. */
+  const reads = settings.reads === true;
   const planSupported =
+    !reads &&
     typeof pi.registerTool === "function" &&
     typeof pi.getActiveTools === "function" &&
     typeof pi.setActiveTools === "function";
@@ -155,10 +188,19 @@ export default function (pi: GhostPiApi) {
 
   const report = (ctx: GhostContext, seq: string) => {
     if (!token) return;
-    ctx.ui.setStatus(STATUS, JSON.stringify({ token, seq, access, workflow, plan: planSupported }));
+    const state = { token, seq, access, workflow, plan: planSupported };
+    // Read anew each time: what is on now, and nothing when this Pi cannot say.
+    const lock = reads ? { reads, tools: pi.getActiveTools?.() } : {};
+    ctx.ui.setStatus(STATUS, JSON.stringify({ ...state, ...lock }));
   };
 
   const applyTools = () => {
+    if (reads) {
+      const active = pi.getActiveTools?.() ?? [];
+      const looks = active.filter((name) => READ_ONLY.has(name));
+      if (looks.length !== active.length) pi.setActiveTools?.(looks);
+      return;
+    }
     if (!planSupported || !pi.getActiveTools || !pi.setActiveTools) return;
     const active = pi.getActiveTools();
     if (workflow === "plan") {
@@ -216,6 +258,15 @@ export default function (pi: GhostPiApi) {
 
   pi.on("tool_call", async (event: ToolCallEvent, ctx: GhostContext) => {
     const name = event.toolName;
+    if (reads) {
+      if (READ_ONLY.has(name) && inside(event.input?.path)) return undefined;
+      return {
+        block: true,
+        reason: READ_ONLY.has(name)
+          ? "This side chat reads the files of the chat's folder and nothing outside of it."
+          : "This side chat can read and nothing else.",
+      };
+    }
     if (name === PLAN_TOOL) {
       return workflow === "plan"
         ? undefined

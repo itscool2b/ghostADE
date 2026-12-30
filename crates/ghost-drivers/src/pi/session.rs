@@ -216,6 +216,11 @@ fn native_id(setup: &SessionSetup) -> Result<String, DriverError> {
     {
         return Err(error("Pi does not support these startup options."));
     }
+    if setup.native_start.read_only && (setup.native_start.fork || !setup.mcp_servers.is_empty()) {
+        return Err(error(
+            "In a side chat Pi has its own reading tools, and it is told the conversation as text.",
+        ));
+    }
     if setup.native_start.fork && setup.resume.is_none() {
         return Err(error("Pi fork requires a source session."));
     }
@@ -250,6 +255,11 @@ fn native_id(setup: &SessionSetup) -> Result<String, DriverError> {
 fn launch(setup: &SessionSetup, id: &str) -> ghost_process::LaunchSpec {
     let mut launch = setup.launch.clone();
     launch.args.extend(["--mode".into(), "rpc".into()]);
+    if setup.native_start.read_only {
+        launch
+            .args
+            .extend(super::asker::LOCK.iter().map(Into::into));
+    }
     if let Some(source) = &setup.resume {
         launch.args.extend([
             if setup.native_start.fork {
@@ -312,6 +322,8 @@ enum Want {
 #[derive(Debug)]
 enum ControlReply {
     None,
+    /// An asker names its tools before a question (`asker`).
+    Proof,
     Setting(Reply),
     Autonomy(AutonomyReply),
 }
@@ -415,8 +427,21 @@ struct Session {
     /// Status and widget text of Pi's extensions, by key, and the line made of them.
     agent_lines: BTreeMap<String, String>,
     agent_line: Option<String>,
+    /// An asker's lock (`asker`): Pi has named its tools for the next question, and whether the
+    /// lock broke. Then the process is stopped at once.
+    proven: bool,
+    broken: bool,
 }
 impl Session {
+    fn asks_only(&self) -> bool {
+        self.setup.native_start.read_only
+    }
+    /// An asker whose lock does not hold, or that does not say so.
+    fn break_lock(&mut self, fault: &str) {
+        self.broken = true;
+        self.failure
+            .get_or_insert_with(|| crate::asker::broken("Pi", fault));
+    }
     fn send(&mut self, frame: Value) {
         if self.sink.send(frame.to_string()).is_err() {
             self.failure
@@ -529,7 +554,7 @@ impl Session {
     /// Pi's options, with the Plan workflow when Ghost's control extension can keep it.
     fn options(&self) -> Vec<ghost_protocol::session::ConfigOption> {
         let mut options = self.metadata.options();
-        if self.control.loaded && self.control.plan {
+        if self.control.loaded && self.control.plan && !self.asks_only() {
             options.push(crate::controls::workflow(&self.control.workflow));
         }
         options
@@ -579,6 +604,15 @@ impl Session {
         if token != self.token || !matches!(workflow, "plan" | "execute") {
             return;
         }
+        if self.asks_only() {
+            match super::asker::fault(&report) {
+                Some(fault) => {
+                    self.break_lock(&fault);
+                    return;
+                }
+                None => self.proven = true,
+            }
+        }
         let changed = self.control.workflow != workflow || self.control.plan != plan;
         self.control.reported = true;
         self.control.seq = Some(seq.into());
@@ -601,11 +635,22 @@ impl Session {
             };
         let failed = || error("Ghost's Pi extension did not confirm the change. Nothing changed.");
         match reply {
+            ControlReply::None if self.asks_only() && !took => {
+                self.break_lock("it did not say which tools it has");
+            }
             ControlReply::None => {
                 if !took {
                     self.failure = Some(error(
                         "Ghost's Pi extension did not report its state. Restart the chat; no prompt was sent.",
                     ));
+                }
+            }
+            ControlReply::Proof => {
+                if !took || !self.proven {
+                    self.break_lock("it did not say which tools it has");
+                } else if !matches!(self.held.front(), Some((_, DriverCommand::Prompt { .. }))) {
+                    // Its question was taken back meanwhile. The next one asks for itself.
+                    self.proven = false;
                 }
             }
             ControlReply::Setting(reply) => {
@@ -704,12 +749,19 @@ impl Session {
             ));
             return;
         }
-        let controlled = self.control.loaded;
+        let asks_only = self.asks_only();
+        if asks_only && !self.proven {
+            self.break_lock("it did not say which tools it has");
+            return;
+        }
+        let controlled = self.control.loaded && !asks_only;
         self.outbox.push_back(DriverEvent::Options(self.options()));
-        self.outbox.push_back(DriverEvent::Autonomy(autonomy(
-            self.control.access,
-            controlled,
-        )));
+        if !asks_only {
+            self.outbox.push_back(DriverEvent::Autonomy(autonomy(
+                self.control.access,
+                controlled,
+            )));
+        }
         self.outbox
             .push_back(DriverEvent::RunState { idle: self.idle });
         self.ready = true;
@@ -728,17 +780,19 @@ impl Session {
                 images: true,
                 steer: true,
                 interrupt: true,
-                resume: true,
-                fork: true,
+                resume: !asks_only,
+                fork: !asks_only,
                 set_model: !self.metadata.models.is_empty(),
                 set_effort: !self.metadata.levels.is_empty(),
                 usage: true,
-                slash_commands: true,
+                slash_commands: !asks_only,
                 permissions: controlled,
                 plans: controlled && self.control.plan,
                 plan_edits: controlled && self.control.plan,
                 plan_notes: controlled && self.control.plan,
-                autonomy_levels: if controlled {
+                autonomy_levels: if asks_only {
+                    Vec::new()
+                } else if controlled {
                     vec![Autonomy::FullAuto, Autonomy::AutoEdit, Autonomy::Ask]
                 } else {
                     vec![Autonomy::FullAuto]
@@ -950,6 +1004,10 @@ impl Session {
             return;
         }
         match method {
+            // Nobody is asked for an asker: a request is refused here, before it could be shown.
+            "select" | "confirm" | "input" | "editor" if self.asks_only() => {
+                self.send(ui::response(&frame, None));
+            }
             "select" | "confirm" | "input" | "editor" => {
                 let id = translate::id(frame["id"].as_str().unwrap_or_default());
                 if self.dialogs.contains_key(&id) {
@@ -1102,6 +1160,10 @@ impl Session {
     }
     fn incoming(&mut self, incoming: wire::Incoming) {
         self.last_activity = Instant::now();
+        // What comes after a broken lock is never looked at.
+        if self.broken {
+            return;
+        }
         match incoming {
             wire::Incoming::Invalid(_) => {
                 self.failure = Some(error("Pi sent an invalid RPC envelope."));
@@ -1250,7 +1312,9 @@ impl Session {
                             self.native_compact = named("compact");
                             if !self.ready {
                                 self.control.loaded = named("ghost-control");
-                                if !self.control.loaded
+                                if !self.control.loaded && self.asks_only() {
+                                    self.break_lock("it did not load Ghost's extension");
+                                } else if !self.control.loaded
                                     && (self.setup.autonomy != Autonomy::FullAuto
                                         || self.initial_workflow == "plan")
                                 {
@@ -1266,6 +1330,11 @@ impl Session {
                                         None,
                                     );
                                 }
+                            }
+                            if self.asks_only() {
+                                // Ghost's own command is the only one, and it is nobody's to type.
+                                self.startup();
+                                return;
                             }
                             self.outbox
                                 .push_back(DriverEvent::Commands(metadata::commands(&data)));
@@ -1496,6 +1565,9 @@ impl Session {
             return;
         }
         match wire::text(&frame, "type") {
+            Some("agent_start") if self.asks_only() && self.turn.is_none() => {
+                self.break_lock("it started work that nobody asked for");
+            }
             Some("agent_start" | "auto_retry_start") => {
                 self.run_active = true;
                 self.idle(false);
@@ -1689,6 +1761,13 @@ impl Session {
                     });
                     return;
                 }
+                if self.asks_only() && !std::mem::take(&mut self.proven) {
+                    // The question waits until Pi has named its tools for it.
+                    self.held
+                        .push_front((arrived, DriverCommand::Prompt { turn, parts }));
+                    self.control_request(Want::Report, ControlReply::Proof, false, None);
+                    return;
+                }
                 if let Some(focus) = self.compact_focus(&parts).filter(|_| !follow_up) {
                     self.translator.begin_turn();
                     self.last_error = None;
@@ -1761,7 +1840,8 @@ impl Session {
                 if option_id == crate::controls::WORKFLOW {
                     let workflow = match value {
                         ConfigValue::Choice { value }
-                            if self.control.loaded
+                            if !self.asks_only()
+                                && self.control.loaded
                                 && self.control.plan
                                 && matches!(value.as_str(), "plan" | "execute") =>
                         {
@@ -1799,7 +1879,9 @@ impl Session {
                 autonomy: requested,
                 reply,
             } => {
-                if !self.control.loaded {
+                if self.asks_only() {
+                    let _ = reply.send(Err(error(crate::asker::READS_ONLY)));
+                } else if !self.control.loaded {
                     let _ = reply.send(if requested == Autonomy::FullAuto {
                         Ok(autonomy(requested, false))
                     } else {
@@ -1872,11 +1954,15 @@ impl Session {
                             ControlReply::Autonomy(reply) => {
                                 let _ = reply.send(Err(setting_error()));
                             }
-                            ControlReply::None => {}
+                            ControlReply::None | ControlReply::Proof => {}
                         }
-                        self.failure = Some(error(
-                            "Ghost's Pi extension did not answer in time. Restart the chat.",
-                        ));
+                        if self.asks_only() {
+                            self.break_lock("it did not say in time which tools it has");
+                        } else {
+                            self.failure = Some(error(
+                                "Ghost's Pi extension did not answer in time. Restart the chat.",
+                            ));
+                        }
                     }
                     Purpose::Compact { turn } if self.turn.as_deref() != Some(turn.as_str()) => {}
                     Purpose::Compact { .. } => {
@@ -2023,6 +2109,7 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
                 "token": token,
                 "access": access_word(setup.autonomy),
                 "workflow": initial_workflow,
+                "reads": setup.native_start.read_only,
             })
             .to_string()
             .into(),
@@ -2120,6 +2207,8 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
         native_compact: false,
         agent_lines: BTreeMap::new(),
         agent_line: None,
+        proven: false,
+        broken: false,
     };
     s.outbox
         .push_back(DriverEvent::Status(DriverStatus::Initializing));
@@ -2162,7 +2251,12 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
                     },
                 });
             }
-            closing = Some((Instant::now(), ShutdownPlan::STANDARD));
+            let plan = if s.broken {
+                crate::asker::STOP_NOW
+            } else {
+                ShutdownPlan::STANDARD
+            };
+            closing = Some((Instant::now(), plan));
         }
         if let Some((due, plan)) = closing
             && (Instant::now() >= due || s.idle)

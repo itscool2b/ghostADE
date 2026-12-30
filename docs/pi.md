@@ -9,7 +9,7 @@ not versions, wherever Pi gives it a way to, and works with Pi 1.0.2 and newer.
 | Extension | What it does |
 |---|---|
 | `pi/shared-mcp.ts` | Registers the MCP servers the person shares with every agent ([plugin-library.md](plugin-library.md)). |
-| `pi/ghost-control.ts` | Asks before tool calls, keeps Plan mode, and takes Ghost's changes to both while Pi runs. |
+| `pi/ghost-control.ts` | Asks before tool calls, keeps Plan mode, and takes Ghost's changes to both while Pi runs. Holds a side chat's Pi to reading. |
 
 ## Access levels
 
@@ -103,11 +103,22 @@ The extension fails closed. A call it cannot ask about is blocked, a question th
 is a no, and when the extension itself fails, Pi blocks the call (Pi's documented fail-safe for
 `tool_call` handlers).
 
+## As the asker of a side chat
+
+In a side chat ([side-chat.md](side-chat.md)) Pi starts with its `read`, `grep`, `find` and `ls`
+and nothing else: no extensions of the person's or the project's, no MCP servers, skills or prompts,
+and a session it keeps nowhere (`pi/asker.rs`). A tool it does not have does not exist for the
+model. Ghost's extension blocks every other call all the same, keeps the four in the chat's folder,
+and names the tools that are switched on, before the first question and before each later one. What
+it does not say counts as a no: Ghost then stops that Pi and sends the question to nobody. Pi is
+told the conversation as text, because a copy of the session would stay among the person's own.
+
 ## How it is checked
 
 - `cargo test -p ghost-drivers pi::`: the driver against scripted Pi frames (`pi/tests.rs`).
 - `node .github/scripts/pi-control.mjs --entry <pi's dist/bundle/cli.js> --extension
   crates/ghost-drivers/src/pi/ghost-control.ts`: the extension in a real Pi against the scripted
-  model, playing Ghost's part. It needs a real Pi, so it is not part of CI; the daily harness watch
-  runs it on the newest Pi ([harness-watch.md](harness-watch.md)). It passed on Pi 1.0.2, 1.7.0
-  and 1.8.0 on 4 December 2026.
+  model, playing Ghost's part, and then as the asker of a side chat whose model tries to write. It
+  needs a real Pi, so it is not part of CI; the daily harness watch runs it on the newest Pi
+  ([harness-watch.md](harness-watch.md)). Its first half passed on Pi 1.0.2, 1.7.0 and 1.8.0 on
+  4 December 2026, both on Pi 1.12.0 on 30 December 2026.
