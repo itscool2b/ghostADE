@@ -1257,7 +1257,7 @@ export function NewChat({
           />
           {loose ? (
             <span className="new-chat-where-mode">
-              {grouped ? null : "Ghost makes an empty one for this chat"}
+              {grouped ? null : "A fresh folder for this chat"}
             </span>
           ) : chosenFolder && (worktree.kind === "none" || worktree.kind === "plain") ? (
             <span className="new-chat-where-mode">Starts in this folder</span>

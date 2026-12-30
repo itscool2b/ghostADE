@@ -858,6 +858,70 @@ impl Backend for Fence {
         })
     }
 
+    fn bot_resource<'a>(
+        &'a self,
+        target: &'a str,
+        op: super::resources::Resource,
+        _sender: Option<&'a ghost_protocol::PromptSender>,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        use super::resources::{Resource, Run};
+        Box::pin(async move {
+            let acts = op.acts();
+            // Look destinations up in the bound workspace before checking the link again.
+            let destination = if matches!(op, Resource::Move { .. }) {
+                Some(self.inner.overview().await?)
+            } else {
+                None
+            };
+            let stands = match &op {
+                Resource::Notes(_) => {
+                    let stands = self.gate.stands()?;
+                    stands.may(Needs::Full)?;
+                    if !stands.sees(target) {
+                        return Err(BackendError::new("not_found", NO_PROJECT));
+                    }
+                    stands
+                }
+                Resource::Move { project, folder } => {
+                    let stands = self.enter_to(target, Needs::Full).await?;
+                    if !stands.sees(project)
+                        || !destination.is_some_and(|o| {
+                            o.projects.iter().any(|p| {
+                                p.id == *project && p.folders.iter().any(|f| f.id == *folder)
+                            })
+                        })
+                    {
+                        return Err(BackendError::new("not_found", NO_FOLDER));
+                    }
+                    stands
+                }
+                Resource::Run(_) => self.enter_to(target, Needs::Full).await?,
+            };
+            // Never let a chat expand its workspace or start a saved command through this route.
+            if acts && stands.within.is_some() {
+                return Err(refused(
+                    "A chat's agent cannot change these resources through a link.",
+                ));
+            }
+            let start = if matches!(op, Resource::Run(Run::Start)) {
+                Some(Start::count(&*self.gate)?)
+            } else {
+                None
+            };
+            let result = self
+                .inner
+                .bot_resource(target, op, Some(&self.sender))
+                .await?;
+            if let Some(start) = start {
+                start.spent();
+            }
+            if acts {
+                self.did();
+            }
+            Ok(result)
+        })
+    }
+
     fn set_speed<'a>(
         &'a self,
         chat_id: &'a str,

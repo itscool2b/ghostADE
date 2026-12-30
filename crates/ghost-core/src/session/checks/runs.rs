@@ -46,6 +46,13 @@ pub(super) struct Runs {
 }
 
 impl Runs {
+    /// A final result is still pending until its write has completed and the run releases its folders.
+    pub(super) fn pending(&self, chat_id: &str) -> bool {
+        self.live
+            .iter()
+            .any(|live| live.run.chat_id.as_deref() == Some(chat_id))
+    }
+
     // A finished row can still be waiting for its storage acknowledgement. It must
     // not swallow the next request while the folder is waiting to be released.
     pub(super) fn of_chat<'a>(&'a self, chat_id: &'a str) -> impl Iterator<Item = &'a CheckRun> {
@@ -1199,6 +1206,11 @@ mod tests {
             assert_eq!(runs.of_page("project").unwrap().id, "inside");
             runs.live[0].run.chat_id = Some("chat".into());
             assert!(runs.of_chat("chat").next().is_none());
+            assert!(
+                runs.pending("chat"),
+                "a reader must wait for the final write"
+            );
+            assert!(!runs.pending("another"));
             runs.live[0].run.state = CheckState::Waiting;
             assert_eq!(runs.of_chat("chat").next().unwrap().id, "a");
         }
@@ -1208,6 +1220,7 @@ mod tests {
         assert!(!checks.take_turn("d"), "three run");
         assert_eq!(checks.holding_in(&[PathBuf::from("/one")]), 1);
         checks.give_back("a");
+        assert!(!lock(&checks.runs).pending("chat"));
         assert!(
             !checks.take_turn("inside"),
             "it has ended only once it is saved"

@@ -1062,6 +1062,7 @@ fn chat_options(lists: &ghost_protocol::session::SessionLists) -> ghost_remote::
 }
 
 mod phone;
+mod resources;
 mod work;
 
 impl Backend for AppBackend {
@@ -1704,6 +1705,19 @@ impl Backend for AppBackend {
             crate::remote_bots::control(&sessions, chat, op, sender)
                 .await
                 .map_err(|error| failed(error.into()))
+        })
+    }
+
+    fn bot_resource<'a>(
+        &'a self,
+        target: &'a str,
+        op: ghost_remote::bot::resources::Resource,
+        sender: Option<&'a ghost_protocol::PromptSender>,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        Box::pin(async move {
+            sender
+                .ok_or_else(|| BackendError::new("refused", "A verified bot link is required."))?;
+            resources::perform(self, target, op).await
         })
     }
 
