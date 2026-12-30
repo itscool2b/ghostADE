@@ -110,6 +110,90 @@ describe("sidebar project order", () => {
   });
 });
 
+describe("chats without a folder", () => {
+  const entries = [
+    { id: "a", title: "In a project", project_id: "p1" },
+    { id: "b", title: "First thought", loose: true },
+    { id: "c", title: "Second thought", loose: true, pinned: true },
+  ];
+  const chats = entries.map(({ id, title }) => chatSummary(id, { title }));
+  const own = (id: string) => ({ id: `own-${id}`, name: "No folder", loose: true, folders: [] });
+  const organization = {
+    projects: [workspace.projects[0], own("b"), own("c")],
+    chats: entries.map(({ id, project_id, loose, pinned }, index) => ({
+      chat: chats[index],
+      project_id: project_id ?? `own-${id}`,
+      folder_id: null,
+      pinned: pinned === true,
+      archived: false,
+      ...(loose ? { marks: { loose } } : {}),
+    })),
+  } as unknown as WorkspaceSnapshot;
+  const draw = (more: Partial<Parameters<typeof ChatList>[0]> = {}) =>
+    renderToStaticMarkup(
+      <ChatList
+        chats={chats}
+        organization={organization}
+        error={null}
+        selected={null}
+        onSelect={noop}
+        onNewChat={noop}
+        {...more}
+      />,
+    );
+  const titles = (html: string) =>
+    [...html.matchAll(/data-testid="chat-row-title"[^>]*>([^<]*)</g)].map((match) => match[1]);
+
+  it("stand under Chats, over the projects, pinned ones first, and first for Ctrl+1 to 9", () => {
+    const html = draw();
+    expect(html).toMatch(/aria-label="Chats" data-testid="loose-chats".*aria-label="Projects"/s);
+    expect(titles(html)).toEqual(["Second thought", "First thought", "In a project"]);
+    expect(html).toMatch(/data-test-chat-id="c".*?aria-keyshortcuts="Control\+1 Meta\+1"/s);
+    expect(html).toMatch(/data-test-chat-id="a".*?aria-keyshortcuts="Control\+3 Meta\+3"/s);
+    // The project around each is not a project to see.
+    expect(html.match(/data-testid="project-open"/g)).toHaveLength(1);
+    expect(html).not.toContain("No folder");
+  });
+
+  it("have no heading while there is none", () => {
+    expect(
+      draw({ chats: chats.slice(0, 1), organization: { ...organization, chats: [] } }),
+    ).not.toContain("loose-chats");
+  });
+
+  it("say so where a project's name would stand, once one needs the person", () => {
+    const asking = chats.map((chat) =>
+      chat.id === "b" ? { ...chat, needs_attention: true } : chat,
+    );
+    expect(draw({ chats: asking })).toMatch(
+      /class="chat-attention".*First thought<small> · No folder<\/small>/s,
+    );
+  });
+
+  it("have a menu of their own while it leads somewhere, and options alone in the archive", () => {
+    const menus = (html: string) => html.match(/data-testid="chat-row-menu"/g)?.length ?? 0;
+    expect(menus(draw({ onLoose: noop, onChatOptions: noop }))).toBe(2);
+    expect(menus(draw({ onChatOptions: noop }))).toBe(0);
+    const archive = draw({ archived: true, onLoose: noop, onChatOptions: noop });
+    expect(menus(archive)).toBe(0);
+    expect(archive).not.toContain("loose-chats");
+    expect(titles(archive)).toEqual(["Second thought", "First thought", "In a project"]);
+  });
+
+  it("leave a sidebar without projects its words, and say that no project is needed", () => {
+    const html = draw({
+      chats: chats.slice(1),
+      organization: {
+        projects: organization.projects.slice(1),
+        chats: organization.chats.slice(1),
+      },
+    });
+    expect(titles(html)).toEqual(["Second thought", "First thought"]);
+    expect(html).toContain("No projects yet");
+    expect(html).toContain("You do not need one to start a chat.");
+  });
+});
+
 describe("the collapsed rail", () => {
   const chats = [
     chatSummary("idle", { title: "Idle" }),

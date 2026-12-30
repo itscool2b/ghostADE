@@ -53,7 +53,7 @@ import { type RemoteApi, remoteApi } from "../../lib/remote";
 import { type SetupApi, setMotionPreference, setupApi } from "../../lib/setup";
 import { type CloneApi, cloneApi } from "../../lib/setup-actions/api";
 import type { CloneDraft } from "../../lib/setup-actions/clone";
-import type { WorkspaceStore } from "../../lib/workspace";
+import { listedProjects, type WorkspaceStore } from "../../lib/workspace";
 import { projectName } from "../chat/ChatList";
 import { phoneReady, SetupPhone } from "../mobile/SetupPhone";
 import { Select } from "../Select";
@@ -330,7 +330,7 @@ export function Onboarding({
     void workspace.api.snapshot().then(
       (value) => {
         if (!live) return;
-        setExisting(value.projects);
+        setExisting(listedProjects(value));
       },
       (reason) => {
         if (live) setError(errorMessage(reason));

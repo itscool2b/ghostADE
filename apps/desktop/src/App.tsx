@@ -34,7 +34,7 @@ import { DEFAULT_STRESS } from "./lib/stress";
 import { type TourOccasion, type TourRequest, WINDOW_OPENED } from "./lib/tour/stops";
 import { updatesApi } from "./lib/updates";
 import { loadWhatsNew, markSeen, type WhatsNew } from "./lib/whatsNew";
-import type { WorkspaceStore } from "./lib/workspace";
+import { listedProjects, type WorkspaceStore } from "./lib/workspace";
 
 type Boot =
   | { readonly status: "loading" }
@@ -422,7 +422,10 @@ export function App({
                       )?.id
                     : null;
               openSettings("instructions", {
-                projectId: projectId ?? null,
+                // The project of a chat without a folder is nowhere to be seen in Settings either.
+                projectId:
+                  listedProjects(organization).find((project) => project.id === projectId)?.id ??
+                  null,
                 target,
                 chatLabel,
               });

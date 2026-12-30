@@ -18,6 +18,8 @@
  * its saved draft twice.
  * `&history` adds a scheduled archive and lets you archive, restore, pin and delete sample chats.
  * `&sidebar` lets you create and manage projects in memory. Choose folder supplies a sample folder.
+ * `&loose` adds chats without a folder (one of them asks with `&asks`), and `&noprojects` takes
+ * the projects away with their chats: with `&nochats` it is the first start.
  */
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -66,6 +68,7 @@ import { fakeCoordinator } from "./coordinatorFixture";
 import { fixtureFolderMatches } from "./folderMatches";
 import { FakeGame } from "./gameFixture";
 import { CORE_MS, LATE, late } from "./late";
+import { looseEntry, looseWorkspace } from "./looseFixture";
 import { FakeMobile } from "./mobileFixture";
 import { withPreviewContext } from "./previewContext";
 import { envOf } from "./projectPreview";
@@ -84,6 +87,8 @@ declare global {
       readonly acts: () => Readonly<
         Record<"sent" | "started" | "stopped" | "created" | "shells", number>
       >;
+      /** The folders that would have opened in the file manager. */
+      readonly shown: () => readonly string[];
       /** The chats joined, in their order. */
       readonly joins: () => readonly string[];
       /** Those of them that nobody has left yet. */
@@ -119,38 +124,40 @@ const project = (id: string, name: string): ProjectSummary => ({
   created_at: 1,
   updated_at: 1,
 });
-const projects = [project("shop", "storefront"), project("docs", "handbook")];
+const noProjects = params.has("noprojects");
+const projects = noProjects ? [] : [project("shop", "storefront"), project("docs", "handbook")];
 if (sidebar && params.has("long")) {
   for (let i = 0; i < 12; i++) projects.push(project(`demo-${i}`, `Example ${i + 1}`));
 }
-const chats = params.has("nochats")
-  ? []
-  : [
-      chatSummary("tour-checkout", {
-        title: "Fix the checkout total",
-        updated_at: Date.now() - 4 * 60_000,
-        folder: "C:/Projects/storefront",
-        status: params.has("stopped") ? "stopped" : working ? "running" : "ready",
-        agent_id: "claude",
-        agent_name: "Claude Code",
-      }),
-      chatSummary("tour-search", {
-        title: "Add search to the catalog",
-        updated_at: Date.now() - 2 * 3_600_000,
-        folder: "C:/Projects/storefront",
-        status: "stopped",
-        agent_id: "codex",
-        agent_name: "Codex",
-      }),
-      chatSummary("tour-guide", {
-        title: "Rewrite the onboarding guide",
-        updated_at: Date.now() - 86_400_000,
-        folder: "C:/Projects/handbook",
-        status: "stopped",
-        agent_id: "claude",
-        agent_name: "Claude Code",
-      }),
-    ];
+const chats =
+  params.has("nochats") || noProjects
+    ? []
+    : [
+        chatSummary("tour-checkout", {
+          title: "Fix the checkout total",
+          updated_at: Date.now() - 4 * 60_000,
+          folder: "C:/Projects/storefront",
+          status: params.has("stopped") ? "stopped" : working ? "running" : "ready",
+          agent_id: "claude",
+          agent_name: "Claude Code",
+        }),
+        chatSummary("tour-search", {
+          title: "Add search to the catalog",
+          updated_at: Date.now() - 2 * 3_600_000,
+          folder: "C:/Projects/storefront",
+          status: "stopped",
+          agent_id: "codex",
+          agent_name: "Codex",
+        }),
+        chatSummary("tour-guide", {
+          title: "Rewrite the onboarding guide",
+          updated_at: Date.now() - 86_400_000,
+          folder: "C:/Projects/handbook",
+          status: "stopped",
+          agent_id: "claude",
+          agent_name: "Claude Code",
+        }),
+      ];
 const snapshot: WorkspaceSnapshot = {
   projects,
   chats: chats.map((chat, index) => ({
@@ -162,6 +169,36 @@ const snapshot: WorkspaceSnapshot = {
     ...(historyDemo && index === 2 ? { auto_archived_at: chat.updated_at } : {}),
   })),
 };
+if (params.has("loose")) {
+  const claude = { agent_id: "claude", agent_name: "Claude Code" };
+  const codex = { agent_id: "codex", agent_name: "Codex" };
+  const minutes = (count: number) => Date.now() - count * 60_000;
+  for (const { project, entry } of [
+    looseEntry("loose-k7qd", {
+      ...claude,
+      title: "Read this crash log",
+      status: working ? "running" : "ready",
+      needs_attention: params.has("asks"),
+      updated_at: minutes(3),
+    }),
+    looseEntry("loose-m2tx", {
+      ...codex,
+      title: "Name ideas for the CLI",
+      status: "stopped",
+      updated_at: minutes(130),
+    }),
+    looseEntry("loose-c9ph", {
+      ...claude,
+      title: "Postgres or SQLite?",
+      status: "stopped",
+      updated_at: minutes(1500),
+    }),
+  ]) {
+    projects.push(project);
+    snapshot.chats.push(entry);
+    chats.push(entry.chat);
+  }
+}
 const info: AppInfo = {
   app_version: "0.1.0",
   tauri_version: "2.12.5",
@@ -253,6 +290,7 @@ const agents = [
 ];
 const acts = { sent: 0, started: 0, stopped: 0, created: 0 };
 const joins: string[] = [];
+const shown: string[] = [];
 const cores: FakeTransport[] = [];
 /** A turn under way, for the chat whose agent is at work. */
 const underWay = [
@@ -399,7 +437,16 @@ export function TourWindow() {
     });
     cores.push(core);
     const transport = withPreviewContext(core);
+    const loose = looseWorkspace(snapshot, {
+      made: (chat) => {
+        acts.created += 1;
+        chats.push(chat);
+      },
+      shown: (path) => shown.push(path),
+      agentName: (id) => agents.find((entry) => entry.id === id)?.name ?? id,
+    });
     const api: WorkspaceApi = {
+      ...loose,
       snapshot: async () => structuredClone(snapshot),
       createProject: async ({ project: input, folder: path }) => {
         if (!sidebar) return unavailable();
@@ -457,7 +504,6 @@ export function TourWindow() {
             },
           }
         : {}),
-      move: unavailable,
       preview: async (id) => {
         const found = projects.flatMap((entry) => entry.folders).find((entry) => entry.id === id);
         return found ? { folder: found, busy_chats: [] } : unavailable();
@@ -618,6 +664,7 @@ export function prepareTourPreview(): void {
       stops: TOUR_STOPS.filter((stop) => stop.topic === id).map((stop) => stop.id),
     })),
     notToured: NOT_TOURED,
+    shown: () => [...shown],
     acts: () => ({ ...acts, shells: shells() }),
     joins: () => [...joins],
     joined: () => {

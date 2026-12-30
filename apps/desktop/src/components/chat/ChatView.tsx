@@ -74,7 +74,7 @@ import { Composer } from "./Composer";
 import { ConversationDialog, type ConversationIntent } from "./ConversationDialog";
 import { DebugBundleDialog } from "./DebugBundleDialog";
 import { GitDialog } from "./GitDialog";
-import { Header } from "./Header";
+import { Header, type LooseMenu } from "./Header";
 import { PermissionCard } from "./PermissionCard";
 import { Pickers } from "./Pickers";
 import type { PlanApproval } from "./PlanCard";
@@ -125,6 +125,7 @@ export const ChatView = steady(function ChatView({
   projectId = null,
   onProjectPage,
   folderLabel = null,
+  loose,
   storage,
   agents,
   onOpenChat,
@@ -156,6 +157,8 @@ export const ChatView = steady(function ChatView({
   readonly onProjectPage?: (tab: ProjectTab) => void;
   /** Rust's display label for the chat's selected project folder, including managed branches. */
   readonly folderLabel?: string | null;
+  /** What a chat without a folder can become, for its More menu; absent for one in a project. */
+  readonly loose?: LooseMenu;
   /** The polled storage status: a failed join retries, and an unsaved gap joins again, on change. */
   readonly storage: StorageStatus | null;
   readonly agents: readonly AgentEntry[] | null;
@@ -1627,6 +1630,7 @@ export const ChatView = steady(function ChatView({
             listed={listed}
             project={project}
             folderLabel={folderLabel}
+            loose={loose}
             onProject={onProjectPage ? () => onProjectPage("Overview") : undefined}
             onVariables={onProjectPage ? () => onProjectPage("Variables") : undefined}
             agent={agent}
