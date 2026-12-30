@@ -18,6 +18,7 @@
 //!
 //! [`Availability`]: ghost_protocol::session::Availability
 
+pub mod added;
 mod candidates;
 pub mod catalog;
 mod complaint;

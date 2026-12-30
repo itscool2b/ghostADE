@@ -18,6 +18,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ghost_fetch::Web;
+pub(crate) use ghost_protocol::added::plain_line as line;
 use ghost_protocol::added::{AgentOrigin, MarkImage};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -181,6 +182,21 @@ fn driven_by_ghost(id: &str, name: &str, package: Option<&str>) -> bool {
 /// The list's document, as the agents this computer is offered, by name. `Err` when it is not the
 /// list at all.
 pub fn read(bytes: &[u8], platform: Platform) -> Result<Vec<Listed>, &'static str> {
+    read_for(bytes, platform, &public)
+}
+
+fn public(url: &str) -> bool {
+    url.parse().is_ok_and(|url| ghost_fetch::is_public(&url))
+}
+
+/// Whether a file's address is one Ghost would fetch from.
+type Allowed<'a> = &'a dyn Fn(&str) -> bool;
+
+fn read_for(
+    bytes: &[u8],
+    platform: Platform,
+    allowed: Allowed<'_>,
+) -> Result<Vec<Listed>, &'static str> {
     const NOT_IT: &str = "What the server sent is not the list Ghost knows.";
     if bytes.len() > MAX_DOCUMENT {
         return Err("The list is larger than Ghost reads.");
@@ -200,7 +216,7 @@ pub fn read(bytes: &[u8], platform: Platform) -> Result<Vec<Listed>, &'static st
     let mut agents: Vec<Listed> = Vec::with_capacity(entries.len());
     let mut doubled: Vec<String> = Vec::new();
     for entry in entries {
-        let Some(listed) = read_entry(entry, platform) else {
+        let Some(listed) = read_entry(entry, platform, allowed) else {
             continue;
         };
         // Two entries of one id say two things about one agent: neither is taken.
@@ -215,7 +231,7 @@ pub fn read(bytes: &[u8], platform: Platform) -> Result<Vec<Listed>, &'static st
     Ok(agents)
 }
 
-fn read_entry(entry: &Value, platform: Platform) -> Option<Listed> {
+fn read_entry(entry: &Value, platform: Platform, allowed: Allowed<'_>) -> Option<Listed> {
     let id = entry["id"].as_str().filter(|id| valid_id(id))?;
     let name = line(entry["name"].as_str()?, 60).filter(|name| !name.is_empty())?;
     let version = entry["version"]
@@ -236,7 +252,7 @@ fn read_entry(entry: &Value, platform: Platform) -> Option<Listed> {
     let python = python.transpose().ok()?;
     let download = distribution
         .get("binary")
-        .map(|binary| download(binary, platform))
+        .map(|binary| download(binary, platform, allowed))
         .transpose()
         .ok()?;
     if npm.is_none() && python.is_none() && download.is_none() {
@@ -252,7 +268,9 @@ fn read_entry(entry: &Value, platform: Platform) -> Option<Listed> {
         args,
         env,
     });
-    let host = distribution.get("binary").and_then(first_host);
+    let host = distribution
+        .get("binary")
+        .and_then(|binary| first_host(binary, allowed));
     let way = match (download, from_npm, from_python) {
         (Some(Ok(way)), _, _) | (_, Some(way), _) | (_, None, Some(way)) => Ok(way),
         (Some(Err(reason)), None, None) => Err(reason),
@@ -324,7 +342,11 @@ fn package_of(
 
 /// This computer's file of an entry's `binary` part. `Err` when the part has another shape;
 /// `Ok(Err(reason))` when it is sound and has nothing Ghost can use here.
-fn download(binary: &Value, platform: Platform) -> Result<Result<Way, String>, ()> {
+fn download(
+    binary: &Value,
+    platform: Platform,
+    allowed: Allowed<'_>,
+) -> Result<Result<Way, String>, ()> {
     let targets = binary.as_object().ok_or(())?;
     if targets.is_empty() || targets.values().any(|target| !target.is_object()) {
         return Err(());
@@ -338,7 +360,7 @@ fn download(binary: &Value, platform: Platform) -> Result<Result<Way, String>, (
         let program = target["cmd"].as_str().and_then(program_path).ok_or(())?;
         let args = args(&target["args"]).ok_or(())?;
         let env = env(&target["env"]).ok_or(())?;
-        if url.len() > 2000 || !url.parse().is_ok_and(|url| ghost_fetch::is_public(&url)) {
+        if url.len() > 2000 || !allowed(url) {
             return Err(());
         }
         let sha256 = match &target["sha256"] {
@@ -405,23 +427,23 @@ fn kind_of(url: &str) -> Option<Kind> {
 }
 
 /// The host an entry's files come from, from whichever of its platforms names a public one.
-fn first_host(binary: &Value) -> Option<String> {
+fn first_host(binary: &Value, allowed: Allowed<'_>) -> Option<String> {
     binary
         .as_object()?
         .values()
-        .find_map(|target| host_of(target["archive"].as_str()?))
+        .filter_map(|target| target["archive"].as_str())
+        .find(|url| allowed(url))
+        .and_then(host_of)
 }
 
 fn host_of(url: &str) -> Option<String> {
     let url: reqwest::Url = url.parse().ok()?;
-    ghost_fetch::is_public(&url)
-        .then(|| url.host_str().map(str::to_owned))
-        .flatten()
+    url.host_str().map(str::to_owned)
 }
 
 /// A program inside an archive, as plain parts below its top: the list writes `./x`, `x.exe` and
 /// `./folder\\x.exe` alike. `None` for a path that could mean anything else.
-fn program_path(text: &str) -> Option<String> {
+pub(crate) fn program_path(text: &str) -> Option<String> {
     if text.is_empty() || text.len() > 400 || text.starts_with(['/', '\\']) {
         return None;
     }
@@ -619,51 +641,6 @@ pub(crate) fn valid_version(version: &str) -> bool {
         && plain_name(version)
 }
 
-/// Somebody else's words as one plain line of at most `max` characters: no control characters, and
-/// none of the invisible ones that hide text or turn its direction around. `None` when nothing
-/// is left.
-pub(crate) fn line(text: &str, max: usize) -> Option<String> {
-    let mut plain = String::new();
-    for c in text.chars().take(max.saturating_mul(4)) {
-        let c = if c.is_whitespace() || c.is_control() {
-            ' '
-        } else if hidden(c) {
-            continue;
-        } else {
-            c
-        };
-        if c == ' ' && (plain.is_empty() || plain.ends_with(' ')) {
-            continue;
-        }
-        plain.push(c);
-    }
-    let plain = plain.trim_end();
-    if plain.is_empty() {
-        return None;
-    }
-    if plain.chars().count() <= max {
-        return Some(plain.to_owned());
-    }
-    let cut: String = plain.chars().take(max.saturating_sub(1)).collect();
-    Some(format!("{}\u{2026}", cut.trim_end()))
-}
-
-/// Zero-width characters, joiners between nothing, direction marks and tags.
-fn hidden(c: char) -> bool {
-    matches!(
-        c,
-        '\u{00ad}'
-            | '\u{061c}'
-            | '\u{180e}'
-            | '\u{200b}'..='\u{200f}'
-            | '\u{202a}'..='\u{202e}'
-            | '\u{2060}'..='\u{206f}'
-            | '\u{feff}'
-            | '\u{fff9}'..='\u{fffb}'
-            | '\u{e0000}'..='\u{e007f}'
-    )
-}
-
 /// The makers' names, without the addresses some of them write beside theirs.
 fn maker(authors: &Value) -> Option<String> {
     let names: Vec<String> = authors
@@ -696,9 +673,14 @@ pub(crate) struct Shelf {
     folder: PathBuf,
     web: Web,
     address: String,
-    held: tokio::sync::Mutex<Held>,
+    held: std::sync::Mutex<Held>,
+    /// Held while the network is asked: one caller asks at a time.
+    asking: tokio::sync::Mutex<()>,
     /// The marks read from the folder so far. `None`: looked for, and not there or not usable.
     marks: std::sync::Mutex<std::collections::HashMap<String, Option<MarkImage>>>,
+    /// When a mark was last asked for in this run, so one that does not come is not asked for at
+    /// every look at the list.
+    marks_asked: std::sync::Mutex<std::collections::HashMap<String, i64>>,
     platform: Platform,
 }
 
@@ -709,8 +691,36 @@ pub(crate) struct Held {
     pub(crate) agents: Arc<Vec<Listed>>,
     pub(crate) read_at: Option<i64>,
     tried_at: i64,
+    /// How often the network was asked in this run.
+    asked: u64,
     /// Why the last read gave nothing new.
     pub(crate) trouble: Option<String>,
+}
+
+impl Held {
+    pub(crate) fn get(&self, id: &str) -> Option<&Listed> {
+        self.agents.iter().find(|agent| agent.id == id)
+    }
+
+    fn due(&self, wanted: Wanted, now: i64) -> bool {
+        let age = |since: i64| now.saturating_sub(since);
+        match wanted {
+            Wanted::Kept => false,
+            Wanted::Now => true,
+            Wanted::Fresh => {
+                let old = self
+                    .read_at
+                    .is_none_or(|read| !(0..FRESH_MS).contains(&age(read)));
+                old && !(self.tried_at > 0 && (0..RETRY_MS).contains(&age(self.tried_at)))
+            }
+        }
+    }
+
+    /// Whether the copy is older than Ghost likes.
+    pub(crate) fn stale(&self, now: i64) -> bool {
+        self.read_at
+            .is_none_or(|read| !(0..FRESH_MS).contains(&now.saturating_sub(read)))
+    }
 }
 
 /// How much a caller wants the list to be new.
@@ -737,8 +747,10 @@ impl Shelf {
             folder,
             web,
             address,
-            held: tokio::sync::Mutex::new(Held::default()),
+            held: std::sync::Mutex::new(Held::default()),
+            asking: tokio::sync::Mutex::new(()),
             marks: std::sync::Mutex::new(Default::default()),
+            marks_asked: std::sync::Mutex::new(Default::default()),
             platform,
         }
     }
@@ -747,44 +759,58 @@ impl Shelf {
         self.folder.join("registry.json")
     }
 
-    /// The list. One caller asks the network at a time; the others wait for its answer.
+    /// The list as Ghost holds it now, without waiting for anything: empty until it was first
+    /// asked for with [`list`](Self::list).
+    pub(crate) fn snapshot(&self) -> Held {
+        locked(&self.held).clone()
+    }
+
+    /// The list. One caller asks the network at a time; the others take its answer.
     pub(crate) async fn list(&self, wanted: Wanted, now: i64) -> Held {
-        let mut held = self.held.lock().await;
-        if !held.loaded {
-            let (file, platform) = (self.file(), self.platform);
-            let kept = tokio::task::spawn_blocking(move || read_kept(&file, platform))
-                .await
-                .ok()
-                .flatten();
-            held.loaded = true;
-            if let Some((agents, read_at)) = kept {
-                held.agents = Arc::new(agents);
-                held.read_at = Some(read_at);
-            }
+        self.load().await;
+        let before = self.snapshot();
+        if !before.due(wanted, now) {
+            return before;
         }
-        let age = |since: i64| now.saturating_sub(since);
-        let due = match wanted {
-            Wanted::Kept => false,
-            Wanted::Now => true,
-            Wanted::Fresh => {
-                let old = held
-                    .read_at
-                    .is_none_or(|read| !(0..FRESH_MS).contains(&age(read)));
-                old && !(held.tried_at > 0 && (0..RETRY_MS).contains(&age(held.tried_at)))
+        let _asking = self.asking.lock().await;
+        let held = self.snapshot();
+        if held.asked != before.asked || !held.due(wanted, now) {
+            return held;
+        }
+        let answer = self.fetch(now).await;
+        let mut held = locked(&self.held);
+        held.tried_at = now;
+        held.asked += 1;
+        match answer {
+            Ok(agents) => {
+                held.agents = Arc::new(agents);
+                held.read_at = Some(now);
+                held.trouble = None;
             }
-        };
-        if due {
-            held.tried_at = now;
-            match self.fetch(now).await {
-                Ok(agents) => {
-                    held.agents = Arc::new(agents);
-                    held.read_at = Some(now);
-                    held.trouble = None;
-                }
-                Err(trouble) => held.trouble = Some(trouble),
-            }
+            Err(trouble) => held.trouble = Some(trouble),
         }
         held.clone()
+    }
+
+    /// The copy from the folder, the first time.
+    async fn load(&self) {
+        if self.snapshot().loaded {
+            return;
+        }
+        let (file, platform, web) = (self.file(), self.platform, self.web.clone());
+        let kept = tokio::task::spawn_blocking(move || read_kept(&file, platform, &web))
+            .await
+            .ok()
+            .flatten();
+        let mut held = locked(&self.held);
+        if held.loaded {
+            return;
+        }
+        held.loaded = true;
+        if let Some((agents, read_at)) = kept {
+            held.agents = Arc::new(agents);
+            held.read_at = Some(read_at);
+        }
     }
 
     async fn fetch(&self, now: i64) -> Result<Vec<Listed>, String> {
@@ -793,9 +819,10 @@ impl Shelf {
             .read(&self.address, MAX_DOCUMENT, Duration::from_secs(20))
             .await
             .map_err(|error| format!("Ghost could not read the list: {error}."))?;
-        let (file, platform) = (self.file(), self.platform);
+        let (file, platform, web) = (self.file(), self.platform, self.web.clone());
         tokio::task::spawn_blocking(move || {
-            let agents = read(&bytes, platform).map_err(str::to_owned)?;
+            let agents = read_for(&bytes, platform, &|url| public(url) || web.allows(url))
+                .map_err(str::to_owned)?;
             // An empty list is no list: the kept copy says more.
             if agents.is_empty() {
                 return Err("The list came back empty.".to_owned());
@@ -814,11 +841,7 @@ impl Shelf {
         if !valid_id(id) {
             return None;
         }
-        let mut marks = self
-            .marks
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        marks
+        locked(&self.marks)
             .entry(id.to_owned())
             .or_insert_with(|| {
                 std::fs::read(self.mark_file(id))
@@ -846,6 +869,16 @@ impl Shelf {
         let due: Vec<String> = ids
             .into_iter()
             .filter(|id| valid_id(id) && self.mark_is_due(id, now))
+            .filter(|id| {
+                let mut asked = locked(&self.marks_asked);
+                let lately = asked
+                    .get(id)
+                    .is_some_and(|at| (0..RETRY_MS).contains(&now.saturating_sub(*at)));
+                if !lately {
+                    asked.insert(id.clone(), now);
+                }
+                !lately
+            })
             .collect();
         let arrived = futures::stream::iter(due.into_iter().map(|id| {
             let url = format!("{beside}{id}.svg");
@@ -869,10 +902,7 @@ impl Shelf {
                 .await
                 .ok()?;
                 let drawn = mark.is_some();
-                self.marks
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .insert(id, mark);
+                locked(&self.marks).insert(id, mark);
                 Some(drawn)
             }
         }))
@@ -896,7 +926,13 @@ impl Shelf {
     }
 }
 
-fn read_kept(file: &Path, platform: Platform) -> Option<(Vec<Listed>, i64)> {
+fn locked<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn read_kept(file: &Path, platform: Platform, web: &Web) -> Option<(Vec<Listed>, i64)> {
     let size = std::fs::metadata(file).ok()?.len();
     if size > MAX_DOCUMENT as u64 + 1024 {
         return None;
@@ -908,7 +944,7 @@ fn read_kept(file: &Path, platform: Platform) -> Option<(Vec<Listed>, i64)> {
     // Read by the same rules as one from the network: a newer Ghost may know better, and what is
     // on disk is not trusted more.
     let list = serde_json::to_vec(&kept.list).ok()?;
-    let agents = read(&list, platform).ok()?;
+    let agents = read_for(&list, platform, &|url| public(url) || web.allows(url)).ok()?;
     (!agents.is_empty()).then_some((agents, kept.read_at))
 }
 
@@ -1034,4 +1070,4 @@ fn data_address(svg: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

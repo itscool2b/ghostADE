@@ -116,6 +116,8 @@ pub struct AddedAgent {
     pub variables: Vec<String>,
     /// What it said when Ghost last asked it. `None`: it has not answered yet.
     pub answer: Option<AgentAnswer>,
+    /// Why it gave no answer when Ghost last asked it.
+    pub trouble: Option<String>,
     /// Bots and Software Factory may start it on their own. Off until the person allows it.
     pub unattended: bool,
 }
@@ -207,10 +209,75 @@ pub enum SignInKind {
     Unknown,
 }
 
+/// Somebody else's words as one plain line of at most `max` characters: no control characters, and
+/// none of the invisible ones that hide text or turn its direction around. `None` when nothing
+/// is left.
+pub fn plain_line(text: &str, max: usize) -> Option<String> {
+    let mut plain = String::new();
+    for c in text.chars().take(max.saturating_mul(4)) {
+        let c = if c.is_whitespace() || c.is_control() {
+            ' '
+        } else if hidden(c) {
+            continue;
+        } else {
+            c
+        };
+        if c == ' ' && (plain.is_empty() || plain.ends_with(' ')) {
+            continue;
+        }
+        plain.push(c);
+    }
+    let plain = plain.trim_end();
+    if plain.is_empty() {
+        return None;
+    }
+    if plain.chars().count() <= max {
+        return Some(plain.to_owned());
+    }
+    let cut: String = plain.chars().take(max.saturating_sub(1)).collect();
+    Some(format!("{}\u{2026}", cut.trim_end()))
+}
+
+/// Zero-width characters, joiners between nothing, direction marks and tags.
+fn hidden(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00ad}'
+            | '\u{061c}'
+            | '\u{180e}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}'
+            | '\u{feff}'
+            | '\u{fff9}'..='\u{fffb}'
+            | '\u{e0000}'..='\u{e007f}'
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn somebody_elses_words_are_one_plain_line() {
+        assert_eq!(
+            plain_line("  two\n\twords  ", 20).as_deref(),
+            Some("two words")
+        );
+        // Nothing hides in it and nothing turns the text around it.
+        let turned = "safe\u{202e}exe.txt\u{200b}\u{1b}[31m";
+        assert_eq!(plain_line(turned, 40).as_deref(), Some("safeexe.txt [31m"));
+        assert_eq!(plain_line("abcdef", 4).as_deref(), Some("abc\u{2026}"));
+        assert_eq!(plain_line(" \u{feff}\n", 4), None);
+        assert_eq!(
+            plain_line(&"x".repeat(1_000_000), 10)
+                .unwrap()
+                .chars()
+                .count(),
+            10
+        );
+    }
 
     #[test]
     fn a_variables_value_never_prints() {

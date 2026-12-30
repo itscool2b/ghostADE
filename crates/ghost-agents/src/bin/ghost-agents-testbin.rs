@@ -5,8 +5,8 @@
 //!
 //! Everything it does is set by files in the folder `GHOST_FAKE_DIR` names, which tests may change
 //! between runs: `<name>.mode` picks a behaviour (default `ok`), `<name>.version` what `--version`
-//! prints. Each run appends `{"cwd", "argv", "update_notifier"}` to `<name>.log`; a hanging run
-//! writes its own and its child's pid to `<name>.pids`.
+//! prints. Each run appends `{"cwd", "argv", "update_notifier", "scripts_off", "allow_git"}` to
+//! `<name>.log`; a hanging run writes its own and its child's pid to `<name>.pids`.
 //!
 //! - `--version` (every name): `ok` prints the version; `fail` prints an error to stderr and exits
 //!   1; `hang` starts a child and sleeps.
@@ -16,6 +16,9 @@
 //!   a `bin` named after its last path segment; `slow` does the same after 1.5 s; `fail` prints npm's
 //!   404 lines and exits 1; `partial` leaves the `bin` file out; `broken-entry` writes an entry
 //!   node cannot load; `hang` writes part of the package, starts a child and sleeps.
+//! - `node .../npm-cli.js install <package>@<version>`: npm by its own entry, logged as `npm`. It
+//!   installs a fake package with the manifest `npm.manifest` holds (default: one `bin` named after
+//!   the package); `fail` and `hang` as above.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -69,6 +72,8 @@ fn record(name: &str, args: &[String]) -> Result<()> {
         "cwd": std::env::current_dir()?.to_string_lossy(),
         "argv": args,
         "update_notifier": std::env::var("npm_config_update_notifier").ok(),
+        "scripts_off": std::env::var("npm_config_ignore_scripts").ok(),
+        "allow_git": std::env::var("npm_config_allow_git").ok(),
     });
     let mut log = std::fs::OpenOptions::new()
         .create(true)
@@ -80,6 +85,14 @@ fn record(name: &str, args: &[String]) -> Result<()> {
 }
 
 fn run(name: &str, args: &[String]) -> Result<ExitCode> {
+    if name == "node"
+        && args
+            .first()
+            .is_some_and(|entry| entry.ends_with("npm-cli.js"))
+    {
+        record("npm", args)?;
+        return npm_entry(args.get(1..).unwrap_or_default());
+    }
     record(name, args)?;
     let mode = setting(name, "mode").unwrap_or_else(|| "ok".into());
     match (name, args.first().map(String::as_str)) {
@@ -308,14 +321,49 @@ fn global_install(args: &[String]) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn npm_failure() -> ExitCode {
+    eprintln!("npm warn config production Use `--omit=dev` instead.");
+    eprintln!("npm error code E404");
+    eprintln!(
+        "npm error 404 Not Found - GET https://registry.npmjs.org/@agentclientprotocol%2fx - Not found"
+    );
+    ExitCode::FAILURE
+}
+
+/// `npm install [options] <package>@<version>` in the folder it runs in.
+fn npm_entry(args: &[String]) -> Result<ExitCode> {
+    let mode = setting("npm", "mode").unwrap_or_else(|| "ok".into());
+    if mode == "fail" {
+        return Ok(npm_failure());
+    }
+    let wanted = args.last().ok_or("no package")?;
+    let (package, version) = wanted.rsplit_once('@').ok_or("no version")?;
+    let bin = package.rsplit('/').next().unwrap_or(package);
+    let manifest = match setting("npm", "manifest") {
+        Some(manifest) => serde_json::from_str(&manifest)?,
+        None => serde_json::json!({
+            "name": package,
+            "version": version,
+            "bin": { bin: "dist/index.js" },
+        }),
+    };
+    let dir = Path::new("node_modules").join(package);
+    std::fs::create_dir_all(dir.join("dist"))?;
+    std::fs::write(dir.join("package.json"), manifest.to_string())?;
+    if mode == "hang" {
+        return hang("npm");
+    }
+    std::fs::write(
+        dir.join("dist/index.js"),
+        format!("// FAKE_ADAPTER_VERSION={version}\n"),
+    )?;
+    println!("added 1 package in 1s");
+    Ok(ExitCode::SUCCESS)
+}
+
 fn npm(mode: &str) -> Result<ExitCode> {
     if mode == "fail" {
-        eprintln!("npm warn config production Use `--omit=dev` instead.");
-        eprintln!("npm error code E404");
-        eprintln!(
-            "npm error 404 Not Found - GET https://registry.npmjs.org/@agentclientprotocol%2fx - Not found"
-        );
-        return Ok(ExitCode::FAILURE);
+        return Ok(npm_failure());
     }
     let manifest: serde_json::Value = serde_json::from_slice(&std::fs::read("package.json")?)?;
     let (package, version) = manifest["dependencies"]

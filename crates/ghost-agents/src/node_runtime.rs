@@ -290,16 +290,19 @@ async fn version_of(
     parse_version(&String::from_utf8_lossy(&output.stdout))
 }
 
+/// The Node first on `PATH`, when it is at least [`FLOOR`].
+pub(crate) async fn usable_node(vars: &EnvMap, registry: &LeftoverRegistry) -> Option<PathBuf> {
+    let node = find_exe("node", vars)?;
+    version_of(&node, vars, registry)
+        .await
+        .is_some_and(meets_floor)
+        .then_some(node)
+}
+
 /// Whether the Node first on `PATH` is at least [`FLOOR`] and has an npm Ghost can read beside
 /// it on `PATH`: what npm installs and the adapters need.
 pub async fn usable(vars: &EnvMap, registry: &LeftoverRegistry) -> bool {
-    let Some(node) = find_exe("node", vars) else {
-        return false;
-    };
-    if !version_of(&node, vars, registry)
-        .await
-        .is_some_and(meets_floor)
-    {
+    if usable_node(vars, registry).await.is_none() {
         return false;
     }
     let Some(npm) = find_program("npm", vars) else {

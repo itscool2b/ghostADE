@@ -1,6 +1,10 @@
 use super::*;
 use serde_json::json;
 
+#[path = "../../tests/common/server.rs"]
+pub(crate) mod server;
+use server::Server;
+
 /// The list as it was on 30 December 2026, with the makers' addresses and one-time links taken out.
 const REAL: &[u8] = include_bytes!("list-2026-12-30.json");
 
@@ -546,80 +550,6 @@ fn a_mark_is_a_still_drawing_and_takes_the_looks_ink_when_it_has_one_colour() {
     }
 }
 
-/// A server of this computer that answers by path, counting what it was asked.
-pub(crate) struct Server {
-    pub(crate) address: String,
-    asked: Arc<std::sync::Mutex<Vec<String>>>,
-    task: tokio::task::JoinHandle<()>,
-}
-
-impl Server {
-    pub(crate) async fn start(
-        answer: impl Fn(&str) -> Option<Vec<u8>> + Send + Sync + 'static,
-    ) -> Server {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = format!("http://{}", listener.local_addr().unwrap());
-        let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let seen = Arc::clone(&asked);
-        let answer = Arc::new(answer);
-        let task = tokio::spawn(async move {
-            loop {
-                let Ok((mut stream, _)) = listener.accept().await else {
-                    return;
-                };
-                let (seen, answer) = (Arc::clone(&seen), Arc::clone(&answer));
-                tokio::spawn(async move {
-                    let mut request = Vec::new();
-                    let mut buffer = [0u8; 2048];
-                    while !request.windows(4).any(|end| end == b"\r\n\r\n") {
-                        match stream.read(&mut buffer).await {
-                            Ok(read) if read > 0 => request.extend_from_slice(&buffer[..read]),
-                            _ => return,
-                        }
-                    }
-                    let request = String::from_utf8_lossy(&request).into_owned();
-                    let mut words = request.split_whitespace();
-                    let (method, path) = (
-                        words.next().unwrap_or_default().to_owned(),
-                        words.next().unwrap_or_default().to_owned(),
-                    );
-                    seen.lock().unwrap().push(format!("{method} {path}"));
-                    let (status, body) = match answer(&path) {
-                        Some(body) => ("200 OK", body),
-                        None => ("404 Not Found", Vec::new()),
-                    };
-                    let mut reply = format!(
-                        "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                        body.len()
-                    )
-                    .into_bytes();
-                    if method != "HEAD" {
-                        reply.extend_from_slice(&body);
-                    }
-                    let _ = stream.write_all(&reply).await;
-                    let _ = stream.shutdown().await;
-                });
-            }
-        });
-        Server {
-            address,
-            asked,
-            task,
-        }
-    }
-
-    pub(crate) fn asked(&self) -> Vec<String> {
-        self.asked.lock().unwrap().clone()
-    }
-}
-
-impl Drop for Server {
-    fn drop(&mut self) {
-        self.task.abort();
-    }
-}
-
 fn shelf(folder: &Path, server: &Server) -> Shelf {
     Shelf::new(
         folder.join("agents"),
@@ -747,13 +677,12 @@ async fn marks_come_from_beside_the_list_once_and_letters_stand_in_for_the_rest(
             "GET /v1/latest/gone.svg"
         ]
     );
-    // What came is not asked for again; a new start reads it from the folder.
-    assert!(
-        !shelf_
-            .fetch_marks(vec!["gemini".into(), "evil".into()], now)
-            .await
-    );
+    // What came is not asked for again, and what did not come only after a while; a new start
+    // reads what came from the folder.
+    assert!(!shelf_.fetch_marks(ids(), now + 1).await);
     assert_eq!(server.asked().len(), 3);
+    assert!(!shelf_.fetch_marks(ids(), now + RETRY_MS).await);
+    assert_eq!(server.asked().len(), 4);
     assert!(shelf(data.path(), &server).mark("gemini").is_some());
     assert!(
         shelf_
