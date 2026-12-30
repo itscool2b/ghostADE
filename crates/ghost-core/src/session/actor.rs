@@ -1012,6 +1012,8 @@ pub(crate) struct ChatActor {
     folder_state: FolderState,
     replay_check: Option<ReplayCheck>,
     needs_attention: bool,
+    /// What needs it is only what linked bots ask.
+    only_bots_ask: bool,
     /// Requests the user answered lately, for a withdrawal that crossed the answer.
     answered: VecDeque<(String, String, Option<Arc<str>>)>,
     next_flush: Option<Instant>,
@@ -1258,6 +1260,7 @@ impl ChatActor {
             folder_state: FolderState::Ok,
             replay_check,
             needs_attention: false,
+            only_bots_ask: false,
             answered: VecDeque::new(),
             next_flush: None,
             force_wait: None,
@@ -1706,7 +1709,11 @@ impl ChatActor {
                 sender,
                 reply,
             } => {
-                let ack = self.send_by(text, parts, origin, sender);
+                let bots = sender.is_some();
+                let mut ack = self.send_by(text, parts, origin, sender);
+                if let (true, Ok(ack)) = (bots, &mut ack) {
+                    ack.queued = self.waits_in_line(&ack.prompt_id);
+                }
                 drop(reply.send(ack));
             }
             ChatMsg::Bots(msg) => self.on_bots(msg),
@@ -8400,7 +8407,7 @@ The person continues this conversation here, in your terminal. Reply only that y
         }
     }
 
-    /// Publishes `needs_attention` when it changed.
+    /// Publishes `needs_attention` when it changed, and when who asks did.
     fn refresh_attention(&mut self) {
         // A card of the agent terminal's that closed without an answer (its turn ended, or the
         // session stopped) refuses its command.
@@ -8417,9 +8424,11 @@ The person continues this conversation here, in your terminal. Reply only that y
                 }
             }
         }
-        let needs = self.normalizer.has_open_requests() || !self.bot_asks.is_empty();
-        if needs != self.needs_attention {
-            self.needs_attention = needs;
+        let agent = self.normalizer.has_open_requests();
+        let bots = !agent && !self.bot_asks.is_empty();
+        if (agent || bots, bots) != (self.needs_attention, self.only_bots_ask) {
+            self.needs_attention = agent || bots;
+            self.only_bots_ask = bots;
             self.publish();
         }
     }
@@ -8695,6 +8704,7 @@ The person continues this conversation here, in your terminal. Reply only that y
             ChatState {
                 status: self.status,
                 needs_attention: self.needs_attention,
+                only_bots_ask: self.only_bots_ask,
                 title: self.chat.title.clone(),
                 agent_name: self.agent_label(),
                 updated_at: self.chat.updated_at,

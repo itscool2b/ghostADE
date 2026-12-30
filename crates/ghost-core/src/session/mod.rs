@@ -300,6 +300,8 @@ struct FolderCheck {
 pub(crate) struct ChatState {
     pub(crate) status: SessionStatus,
     pub(crate) needs_attention: bool,
+    /// What needs it is only what linked bots ask; the agent itself asks nothing.
+    pub(crate) only_bots_ask: bool,
     pub(crate) title: Option<String>,
     /// Its agent, for a chat with no title yet.
     pub(crate) agent_name: String,
@@ -1837,6 +1839,7 @@ async fn supervise(
             ChatState {
                 status: SessionStatus::Stopped,
                 needs_attention: false,
+                only_bots_ask: false,
                 title: None,
                 agent_name: String::new(),
                 updated_at: now_millis(),
@@ -1845,6 +1848,7 @@ async fn supervise(
             |state| ChatState {
                 status: SessionStatus::Stopped,
                 needs_attention: false,
+                only_bots_ask: false,
                 ..state
             },
         );

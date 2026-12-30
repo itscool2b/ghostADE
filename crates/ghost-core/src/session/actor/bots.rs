@@ -110,6 +110,14 @@ impl ChatActor {
         }
     }
 
+    /// Whether the message waits for something else: a turn, a message before it, or the person.
+    /// One whose folder is being saved, or whose agent starts first, goes out by itself.
+    pub(super) fn waits_in_line(&self, prompt_id: &str) -> bool {
+        let turn = self.turn.as_ref();
+        turn.is_some_and(|turn| turn.prompt_id != prompt_id)
+            || (self.queue.first()).is_some_and(|row| row.id != prompt_id || row.held)
+    }
+
     fn ask_for_bot(&mut self, card: BotCard) -> Result<BotAsked, SessionError> {
         self.require_workspace()?;
         if self.quitting || self.shared.is_shutting_down() {

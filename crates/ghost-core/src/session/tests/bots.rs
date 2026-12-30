@@ -350,6 +350,44 @@ async fn a_bots_message_on_its_way_is_called_back() {
     rig.manager.shutdown_all(Duration::from_secs(5)).await;
 }
 
+/// A bot that waits for its answer is told whether one is on its way. Only a message that waits
+/// for something else is called queued, not one whose folder is saved first, as in the app, and
+/// not one whose agent has to be started.
+#[tokio::test]
+async fn a_bots_message_is_queued_only_behind_something() {
+    let ((first, handle), (second, again)) = (agent("bots"), agent("bots"));
+    let drivers = vec![first, second];
+    let mut rig = rig(drivers, WriterConfig::STANDARD, Knobs::STANDARD);
+    super::checkpoints::enable(&mut rig, true);
+    let chat = chat(&rig).await;
+    let send = async |words: &str| {
+        let sent = rig.manager.send_by(&chat, words.into(), grok()).await;
+        sent.unwrap().queued
+    };
+    assert!(!send("First").await);
+    assert!(send("Second").await);
+    let (turn, words) = sent(&handle).await;
+    assert_eq!(words, "First");
+    end(&handle, &turn, StopReason::EndTurn);
+    let (turn, words) = sent(&handle).await;
+    assert_eq!(words, "Second");
+    end(&handle, &turn, StopReason::EndTurn);
+    status(&rig, &chat, SessionStatus::Ready).await;
+    rig.manager.stop(&chat).await.unwrap();
+    handle.exit(DriverExit::Closed);
+    status(&rig, &chat, SessionStatus::Stopped).await;
+    assert!(!send("Wake up").await);
+    let (turn, words) = sent(&again).await;
+    assert_eq!(words, "Wake up");
+    // Behind what the person held back it waits for them.
+    rig.manager.send(&chat, "Not yet".into()).await.unwrap();
+    rig.manager.interrupt(&chat).await.unwrap();
+    end(&again, &turn, StopReason::Cancelled);
+    status(&rig, &chat, SessionStatus::Ready).await;
+    assert!(send("Behind it").await);
+    rig.manager.shutdown_all(Duration::from_secs(5)).await;
+}
+
 /// A held message of a bot's at the head keeps everything behind it waiting. Taken away, it lets
 /// the next one go, which must not be the bot's other one.
 #[tokio::test]
@@ -501,6 +539,58 @@ async fn a_bots_request_waits_for_the_person_whatever_the_agent_does() {
             .iter()
             .all(|command| !matches!(command, LoggedCommand::RespondPermission { .. }))
     );
+    rig.manager.shutdown_all(Duration::from_secs(5)).await;
+}
+
+/// The agent goes on beside a bot's request. Whoever waits for the agent hears when it asks
+/// something itself, though the chat needed the person all along.
+#[tokio::test]
+async fn a_bots_request_is_told_apart_from_what_the_agent_asks() {
+    let (rig, handle) = one();
+    let chat = chat(&rig).await;
+    rig.manager.send(&chat, "Work".into()).await.unwrap();
+    let (turn, _) = sent(&handle).await;
+    assert!(!rig.manager.only_bots_ask(&chat));
+    let asked = rig.manager.ask_for_bot(&chat, card()).await.unwrap();
+    eventually("a bot asks", || rig.manager.only_bots_ask(&chat)).await;
+    let said = || {
+        let updates = lock(&rig.statuses.updates);
+        updates.iter().filter(|said| said.chat_id == chat).count()
+    };
+    let before = said();
+    handle.emit(DriverEvent::Permission {
+        turn: Some(turn.as_str().into()),
+        request: PermissionRequest {
+            request_id: "the-agents".into(),
+            tool_call_id: None,
+            title: "Run the tests".into(),
+            kind: None,
+            raw_input: None,
+            content: vec![],
+            locations: vec![],
+            options: vec![ghost_protocol::PermissionOption {
+                option_id: "allow".into(),
+                kind: ghost_protocol::PermissionOptionKind::AllowOnce,
+                label: "Allow once".into(),
+            }],
+            truncated: None,
+        },
+    });
+    eventually("the agent asks", || !rig.manager.only_bots_ask(&chat)).await;
+    assert!(needs(&rig, &chat));
+    assert!(said() > before, "it is said to whoever waits");
+    rig.manager
+        .respond_permission(&chat, "the-agents", Some("allow".into()))
+        .await
+        .unwrap();
+    eventually("only the bot asks", || rig.manager.only_bots_ask(&chat)).await;
+    assert!(needs(&rig, &chat));
+    rig.manager
+        .take_back_ask(&chat, &asked.request_id)
+        .await
+        .unwrap();
+    eventually("nobody asks", || !needs(&rig, &chat)).await;
+    assert!(!rig.manager.only_bots_ask(&chat));
     rig.manager.shutdown_all(Duration::from_secs(5)).await;
 }
 

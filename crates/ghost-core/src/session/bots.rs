@@ -22,6 +22,8 @@ pub use crate::chatstore::bots::{BotAct, BotAnswer, BotKnown, BotNumber};
 
 impl SessionManager {
     /// [`Self::send`] for a linked bot, in the person's name: `sender` is kept with the message.
+    /// It counts as queued only when it waits for something else of the chat's, so a bot that
+    /// waits for the answer knows whether one is on its way.
     pub async fn send_by(
         &self,
         chat_id: &str,
@@ -104,6 +106,14 @@ impl SessionManager {
             })
         })
         .await
+    }
+
+    /// Whether what needs the person in the chat is only what linked bots ask. Its agent asks
+    /// nothing then: it works on, or rests.
+    pub fn only_bots_ask(&self, chat_id: &str) -> bool {
+        self.shared()
+            .state(chat_id)
+            .is_some_and(|state| state.only_bots_ask)
     }
 
     /// Takes back a request [`Self::ask_for_bot`] showed.
