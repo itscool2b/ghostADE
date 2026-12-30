@@ -29,6 +29,9 @@ const content =
   [
     "/",
     "/features*",
+    "/bots*",
+    "/compare*",
+    "/from/conductor*",
     "/download*",
     "/privacy*",
     "/terms*",

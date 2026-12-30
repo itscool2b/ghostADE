@@ -2,6 +2,9 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://onghost.dev/</loc></url>
   <url><loc>https://onghost.dev/features</loc></url>
+  <url><loc>https://onghost.dev/bots</loc></url>
+  <url><loc>https://onghost.dev/compare</loc></url>
+  <url><loc>https://onghost.dev/from/conductor</loc></url>
   <url><loc>https://onghost.dev/download</loc></url>
   <url><loc>https://onghost.dev/changelog</loc></url>
   <url><loc>https://onghost.dev/privacy</loc></url>

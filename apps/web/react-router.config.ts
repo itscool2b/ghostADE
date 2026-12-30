@@ -4,6 +4,9 @@ export default {
   prerender: [
     "/",
     "/features",
+    "/bots",
+    "/compare",
+    "/from/conductor",
     "/download",
     "/privacy",
     "/terms",
