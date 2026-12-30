@@ -58,6 +58,7 @@ import { focusTyping } from "../../lib/typing";
 import { askRun, knownRun, runLabel } from "../../lib/worktreeRun";
 import { ChatDrawing } from "../art/Drawings";
 import { type AnnotationTarget, BrowserPanel } from "../browser/BrowserPanel";
+import { useExtensionChat } from "../extensions/ExtensionChat";
 import { NewAssets } from "../game/AssetsView";
 import { GamePanel } from "../game/GamePanel";
 import { Kept } from "../Kept";
@@ -222,12 +223,17 @@ export const ChatView = steady(function ChatView({
     if (first === null) return;
     setFirstPending(true);
     void first
-      .then(async ({ text, attachments, error }) => {
-        const context = attachments.length
-          ? { attachments: attachments.map((file) => file.id), mentions: [] }
-          : undefined;
+      .then(async ({ text, attachments, issues, error }) => {
+        const context =
+          attachments.length || issues?.length
+            ? {
+                ...(issues ? { issues } : {}),
+                attachments: attachments.map((file) => file.id),
+                mentions: [],
+              }
+            : undefined;
         if (!error && (await store.send(text, context))) return;
-        composerDraft(chatId, transport.composer).recoverFirst(text, attachments);
+        composerDraft(chatId, transport.composer).recoverFirst(text, attachments, issues);
         if (error) setFirstError(error);
       })
       .finally(() => setFirstPending(false));
@@ -250,6 +256,7 @@ export const ChatView = steady(function ChatView({
     () => false,
   );
   const view = useRef<HTMLDivElement>(null);
+  const extensionChat = useExtensionChat(chatId);
   const [checking, setChecking] = useState(false);
   const [sideOpen, setSideOpen] = useState(false);
   const [sideDrafts] = useState<SideDrafts>(() => ({ drafts: new Map() }));
@@ -914,6 +921,7 @@ export const ChatView = steady(function ChatView({
     if (!onCommands) return;
     const desktop = inTauri();
     const commands: PaletteCommand[] = [
+      ...extensionChat.palette,
       ...(desktop
         ? [
             {
@@ -1064,6 +1072,7 @@ export const ChatView = steady(function ChatView({
     onCommands(commands);
   }, [
     onCommands,
+    extensionChat.palette,
     speedName,
     transport,
     changesOpen,
@@ -1804,6 +1813,7 @@ export const ChatView = steady(function ChatView({
                   }
                 : undefined
             }
+            extensionMenu={extensionChat.menu}
             onChecks={inTauri() ? () => setChecking(true) : undefined}
             onExport={() => setDialog("export")}
             onDebug={() => setDialog("debug")}
@@ -2242,6 +2252,7 @@ export const ChatView = steady(function ChatView({
                         ) : null}
                       </RequestDock>
                     ) : null}
+                    {pendingRequests.length === 0 ? extensionChat.notice : null}
                     <Kept className="chat-compose-slot" away={pendingRequests.length > 0}>
                       <Composer
                         preferSteer={coordinator}

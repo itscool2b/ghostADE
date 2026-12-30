@@ -522,7 +522,7 @@ impl SessionManager {
                 Box::pin(async move {
                     let preview = manager.chat_create_preview(&folder_id).await?;
                     let paths = if let Some(ids) = selected {
-                        manager.review_repos(&folder_id, &ids, false).await?
+                        manager.review_repos(&folder_id, &ids).await?
                     } else {
                         vec![PathBuf::from(usable(&preview.folder)?)]
                     };

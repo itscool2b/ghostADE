@@ -119,7 +119,8 @@ pub async fn checks_seen(state: State<'_, AppState>, chat_id: String) -> Result<
 #[tauri::command]
 #[specta::specta]
 pub async fn stop_checks(state: State<'_, AppState>, run_id: String) -> Result<(), AppError> {
-    Ok(state.sessions()?.stop_checks(&run_id))
+    state.sessions()?.stop_checks(&run_id);
+    Ok(())
 }
 
 #[tauri::command]
@@ -253,38 +254,21 @@ pub struct TerminalLink {
     paused: bool,
     executable: Option<String>,
     found: Option<String>,
+    path_hint: Option<String>,
+    isolated: bool,
 }
 
 #[tauri::command(async)]
 #[specta::specta]
 pub fn terminal_link(app: tauri::AppHandle) -> Result<TerminalLink, AppError> {
     let link = crate::remote::service(&app)?.command();
-    let name = if cfg!(windows) { "ghost.exe" } else { "ghost" };
-    let executable = std::env::current_exe().ok().and_then(|path| {
-        let folder = path.parent()?;
-        let beside = folder.join("bin").join(name);
-        if beside.is_file() {
-            Some(beside)
-        } else if cfg!(debug_assertions) {
-            let debug = folder.join(if cfg!(windows) {
-                "ghost-command.exe"
-            } else {
-                "ghost-command"
-            });
-            debug.is_file().then_some(debug)
-        } else if cfg!(target_os = "linux") {
-            Some(path)
-        } else {
-            None
-        }
-    });
-    let found = std::env::var_os("PATH").and_then(|paths| {
-        std::env::split_paths(&paths)
-            .filter(|p| p.is_absolute())
-            .map(|p| p.join(name))
-            .find(|p| p.is_file())
-    });
+    let executable = crate::command_path::executable()
+        .ok()
+        .filter(|p| p.is_file());
+    let found = crate::command_path::found();
     Ok(TerminalLink {
+        path_hint: crate::command_path::path_hint(),
+        isolated: app.state::<AppState>().launch.own_data_dir,
         enabled: link.as_ref().is_some_and(|link| !link.ran_out),
         agents: link.as_ref().is_some_and(|link| link.from_chats),
         paused: link.as_ref().is_some_and(|link| link.paused),
@@ -296,6 +280,8 @@ pub fn terminal_link(app: tauri::AppHandle) -> Result<TerminalLink, AppError> {
 #[tauri::command(async)]
 #[specta::specta]
 pub fn set_terminal_link(app: tauri::AppHandle, on: bool) -> Result<TerminalLink, AppError> {
+    static CHANGE: Mutex<()> = Mutex::new(());
+    let _serial = crate::sync::lock(&CHANGE);
     let state = app.state::<AppState>();
     let _lease = state.sessions()?;
     let service = crate::remote::service(&app)?;
@@ -320,11 +306,30 @@ pub fn set_terminal_link(app: tauri::AppHandle, on: bool) -> Result<TerminalLink
                 .pause_bots(Some(&link.id), false)
                 .map_err(crate::remote::refused)?;
         }
+        if let Err(error) = crate::command_path::change(true) {
+            service
+                .remove_bot(&link.id)
+                .map_err(crate::remote::refused)?;
+            crate::bot_link_file::forget(data, &link.id);
+            let reason = if error.kind() == std::io::ErrorKind::AlreadyExists {
+                "Another program owns this command. Ghost left it in place."
+            } else {
+                "Ghost could not add the terminal command. Check the installation and your permissions."
+            };
+            return Err(AppError::invalid_argument(reason));
+        }
     } else if let Some(link) = service.command() {
         service
             .remove_bot(&link.id)
             .map_err(crate::remote::refused)?;
         crate::bot_link_file::forget(data, &link.id);
+    }
+    if !on {
+        crate::command_path::change(false).map_err(|_| {
+            AppError::invalid_argument(
+                "The link is off. Ghost could not remove its command from the search path.",
+            )
+        })?;
     }
     terminal_link(app)
 }

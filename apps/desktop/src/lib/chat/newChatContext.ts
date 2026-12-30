@@ -76,6 +76,15 @@ export function projectChatContext(
   };
 }
 
+/** Find this exact checkout. A multi-folder project may have another folder in recent chats. */
+export function commandFolder(projects: readonly ProjectSummary[], folder: string) {
+  for (const project of projects) {
+    const match = project.folders.find((entry) => entry.path && sameFolder(entry.path, folder));
+    if (match) return { project, folderId: match.id };
+  }
+  return null;
+}
+
 /**
  * The automatic prefill as the workspace stands: the context's folder, or the source of the
  * worktree it names, else the sole folder a chat may start in. Retained records add what the

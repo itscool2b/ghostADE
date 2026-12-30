@@ -23,6 +23,7 @@ import type {
 } from "../bindings";
 import { ChatsScreen } from "../components/chat/ChatsScreen";
 import { Kept } from "../components/Kept";
+import { PullsContext } from "../components/pulls/FromIssue";
 import { SettingsScreen } from "../components/settings/SettingsScreen";
 import type { ChangesTransport } from "../lib/changes";
 import { AppStore } from "../lib/chat/appStore";
@@ -45,6 +46,7 @@ import { worktreeRecoveryApi } from "../lib/worktreeRecovery";
 import { fixtureFolderMatches } from "./folderMatches";
 import { withPreviewContext } from "./previewContext";
 import { oneProfile } from "./profilesFixture";
+import { pullsFixture } from "./pullsFixture";
 import { createSetupFixture } from "./setupFixture";
 
 type Chat = "calm-empty" | "calm-full" | "calm-long";
@@ -352,6 +354,9 @@ class Core {
   }
 }
 
+const pullApi = new URLSearchParams(location.search).has("pulls")
+  ? pullsFixture(null, null).api
+  : undefined;
 const asked = new URLSearchParams(location.search).get("chat");
 const cores = {
   "calm-empty": new Core(chat("calm-empty", "A chat with nothing in it", 1000), []),
@@ -492,17 +497,19 @@ function window_() {
     setRole: unavailable,
     archive: unavailable,
     move: unavailable,
-    preview: repos
-      ? async (id) => {
-          const folder = project.folders.find((f) => f.id === id);
-          if (!folder) return unavailable();
-          return { folder, busy_chats: [] };
-        }
-      : unavailable,
+    preview:
+      repos || pullApi
+        ? async (id) => {
+            const folder = project.folders.find((f) => f.id === id);
+            if (!folder) return unavailable();
+            return { folder, busy_chats: [] };
+          }
+        : unavailable,
     folderMatches: fixtureFolderMatches(snapshot),
     createChat: unavailable,
   };
-  if (repos)
+  if (pullApi) pullApi.preview = async (input) => worktreeChatApi.preview(input);
+  if (repos || pullApi)
     worktreeChatApi.preview = async () => ({
       type: "not_git_repository",
       folder: "C:/Projects/storefront",
@@ -556,21 +563,24 @@ function Calm() {
   return (
     <>
       <Kept away={settings} className="app-view">
-        <ChatsScreen
-          active={!settings}
-          app={fixture.app}
-          transport={fixture.transport}
-          workspace={fixture.workspace}
-          info={info}
-          setup={fixture.setup}
-          openChatRequest={open}
-          onSettings={() => setSettings(true)}
-          onDashboard={() => {}}
-          onAutomations={() => {}}
-          onCustomize={() => {}}
-          onDiagnostics={() => {}}
-          onRecoveryDismissed={() => {}}
-        />
+        <PullsContext.Provider value={pullApi ?? null}>
+          <ChatsScreen
+            pulls={pullApi}
+            active={!settings}
+            app={fixture.app}
+            transport={fixture.transport}
+            workspace={fixture.workspace}
+            info={info}
+            setup={fixture.setup}
+            openChatRequest={open}
+            onSettings={() => setSettings(true)}
+            onDashboard={() => {}}
+            onAutomations={() => {}}
+            onCustomize={() => {}}
+            onDiagnostics={() => {}}
+            onRecoveryDismissed={() => {}}
+          />
+        </PullsContext.Provider>
       </Kept>
       {settings ? (
         <SettingsScreen

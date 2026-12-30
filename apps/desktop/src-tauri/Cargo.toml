@@ -30,6 +30,7 @@ tauri-build.workspace = true
 # ghost-core, at this version and with these codecs.
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
 ghost-agents.workspace = true
+ghost-command.workspace = true
 ghost-config.workspace = true
 ghost-core.workspace = true
 ghost-devices.workspace = true

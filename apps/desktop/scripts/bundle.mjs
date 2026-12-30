@@ -24,6 +24,7 @@ import { builtImages, checkImage, imageDir, prepareMedia } from "./appimage-medi
 import { appVersion, releaseBuildEnv, requireUpdaterSigning } from "./build-env.mjs";
 import { ensureModels } from "./dictation-models.mjs";
 import { tauri } from "./disk-image.mjs";
+import { stageCommand } from "./terminal-bundle.mjs";
 
 const signingScript = fileURLToPath(new URL("./macos-signing.sh", import.meta.url));
 const args = process.argv.slice(2);
@@ -108,6 +109,8 @@ if (process.platform === "darwin" && !env.APPLE_SIGNING_IDENTITY) {
     process.exit(lookup.status ?? 1);
   }
 }
+
+if (process.platform === "win32") stageCommand(args, env, repoRoot, windows >= 0);
 
 // Sound and video in a Linux AppImage: the plugins are staged now, before the long build.
 let media;

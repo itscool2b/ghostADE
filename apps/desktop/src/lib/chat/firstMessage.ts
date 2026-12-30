@@ -1,10 +1,11 @@
-import type { ComposerAttachment } from "../../bindings";
+import type { ComposerAttachment, IssuePick } from "../../bindings";
 import type { StagingTransport } from "../composer";
 import { errorMessage } from "../errors";
 
 interface FirstMessage {
   readonly text: string;
   readonly attachments: ComposerAttachment[];
+  readonly issues?: IssuePick[];
   readonly error?: string;
 }
 
@@ -37,11 +38,18 @@ async function transfer(
 export function holdFirstMessage(
   chatId: string,
   text: string,
-  selection?: { files: readonly ComposerAttachment[]; api: Pick<StagingTransport, "finish"> },
+  selection?: {
+    issue?: IssuePick | null;
+    files: readonly ComposerAttachment[];
+    api: Pick<StagingTransport, "finish">;
+  },
 ): void {
-  if (selection?.files.length)
-    held.set(chatId, transfer(chatId, text, selection.files, selection.api));
-  else if (text.trim()) held.set(chatId, Promise.resolve({ text, attachments: [] }));
+  const issue = selection?.issue;
+  if (!text.trim() && !selection?.files.length && !issue) return;
+  const first = selection?.files.length
+    ? transfer(chatId, text, selection.files, selection.api)
+    : Promise.resolve({ text, attachments: [] });
+  held.set(chatId, issue ? first.then((message) => ({ ...message, issues: [issue] })) : first);
 }
 
 /** The words held for `chatId`, once: a second call answers null. */

@@ -248,8 +248,8 @@ pub struct ChatRuntime {
 /// these avoids opening competing registry files when a macOS profile switch prepares its target.
 pub(crate) struct RuntimeServices {
     registry: Arc<LeftoverRegistry>,
-    redactor: Arc<Redactor>,
-    outside: Outside,
+    pub(crate) redactor: Arc<Redactor>,
+    pub(crate) outside: Outside,
     /// What seals the variables of the agents a person added, which every profile shares.
     agent_keys: OnceLock<Arc<ProjectEnv>>,
 }

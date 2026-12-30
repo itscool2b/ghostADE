@@ -1,5 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
-import { PanelLeft } from "lucide-react";
+import { ListChecks, PanelLeft } from "lucide-react";
 import {
   type CSSProperties,
   useCallback,
@@ -32,6 +32,7 @@ import { MADE_MS } from "../../lib/chat/ahead";
 import { type AppSnapshot, type AppStore, NewChatDraft } from "../../lib/chat/appStore";
 import {
   type ChatsView,
+  commandFolder,
   createdChatOpens,
   newChatAgent,
   projectChatContext,
@@ -56,6 +57,7 @@ import {
   useAgentMemoryEdits,
 } from "../../lib/projectMemory";
 import type { ProjectTab } from "../../lib/projectTabs";
+import { type PickStart, type PullsApi, isDone as pullDone, pullsApi } from "../../lib/pulls";
 import { remoteApi } from "../../lib/remote";
 import { type SchedulesStore, type SchedulesView, switchedOff } from "../../lib/schedules";
 import { type SetupApi, setupApi } from "../../lib/setup";
@@ -83,7 +85,10 @@ import { CoordinatorTeam } from "../factory/CoordinatorTeam";
 import { SoftwareFactory } from "../factory/SoftwareFactory";
 import { Kept } from "../Kept";
 import { PaneRoom } from "../PaneRoom";
+import { ChatChecks } from "../project/ProjectChecks";
 import { ProjectPanel } from "../project/ProjectPanel";
+import { IssueChip } from "../pulls/FromIssue";
+import { PullsPage } from "../pulls/PullsPage";
 import { Tour } from "../tour/Tour";
 import { useTour } from "../tour/useTour";
 import {
@@ -268,6 +273,7 @@ export function ChatsScreen({
   onDiagnostics,
   onAgents,
   dashboardOpen = false,
+  pulls = inTauri() ? pullsApi : undefined,
   onDashboard,
   automationsOpen = false,
   onAutomations,
@@ -304,6 +310,7 @@ export function ChatsScreen({
   readonly onDiagnostics: () => void;
   readonly onAgents?: () => void;
   /** The Dashboard is open over the chats: its button in the sidebar shows it. */
+  readonly pulls?: PullsApi;
   readonly dashboardOpen?: boolean;
   /** Opens the Dashboard: every chat by what it needs, and what its agent runs. */
   readonly onDashboard?: () => void;
@@ -420,6 +427,11 @@ export function ChatsScreen({
   // Launch shows the start screen's aircraft; New chat, a project's New chat and Ctrl+N open the
   // composer, which then stays whenever no chat is open.
   const [composing, setComposing] = useState(false);
+  const [checkingPull, setCheckingPull] = useState<string | null>(null);
+  const [pullsTab, setPullsTab] = useState<"issues" | "pulls" | null>(null);
+  const [startIssue, setStartIssue] = useState<{ draft: NewChatDraft; start: PickStart } | null>(
+    null,
+  );
   const [draft, setDraft] = useState(() => new NewChatDraft(transport));
   // What shows now, for a create that finishes later: its chat opens only while its draft shows.
   const showing = useRef<ChatsView<NewChatDraft>>({ selected, composing, draft });
@@ -828,30 +840,55 @@ export function ChatsScreen({
       );
   };
 
-  // Only offer a folder. Opening a new project still needs the person's review.
+  // The command may arrive before the workspace or while a draft is on screen. Ask for
+  // its pending folder only when a new draft can safely take the foreground.
+  const canOffer =
+    !!workspace &&
+    !!organization.data &&
+    !newProject &&
+    !opening &&
+    active &&
+    !touring.out &&
+    !(composing && selected === null);
   const commandOpen = useRef<(folder: string) => void>(() => {});
   useLayoutEffect(() => {
     commandOpen.current = (folder) => {
-      if (!workspace || !organization.data || newProject || composing) return;
-      const project = projects.find((p) => p.folders.some((f) => f.path === folder));
-      if (project) newChatIn?.(project);
-      else setNewProject(folder);
+      if (!canOffer || !organization.data) return;
+      const match = commandFolder(projects, folder);
+      if (match) {
+        const context = projectChatContext(match.project, organization.data);
+        flyGhost(() => {
+          showChat(null);
+          setComposing(true);
+          setListView("chats");
+          setDraft(new NewChatDraft(transport, { ...context, folderId: match.folderId }));
+        });
+      } else setNewProject(folder);
     };
   });
   useEffect(() => {
-    if (!inTauri()) return;
+    if (!inTauri() || !canOffer) return;
     let live = true;
-    const stop = listen<[string, string]>(
-      "ghost-command-open",
-      ({ payload: [profile, folder] }) => {
-        if (live && profile === profileId) commandOpen.current(folder);
-      },
-    ).catch(() => undefined);
+    const take = () => {
+      if (!live) return;
+      void commands
+        .terminalTakeFolder(profileId)
+        .then((folder) => {
+          if (live && folder) commandOpen.current(folder);
+        })
+        .catch(() => {});
+    };
+    const stop = listen("ghost-command-open", take)
+      .then((off) => {
+        take();
+        return off;
+      })
+      .catch(() => undefined);
     return () => {
       live = false;
       void stop.then((off) => off?.());
     };
-  }, [profileId]);
+  }, [profileId, canOffer]);
 
   /** Setting the open chat aside, by name: the dialog, each of its times, and the way back. */
   const asideCommands = (): PaletteCommand[] => {
@@ -955,6 +992,8 @@ export function ChatsScreen({
           }
           onProjectRemove={workspace ? (project) => setRemoving(project) : undefined}
           onCustomize={onCustomize ? () => onCustomize(openProjectId) : undefined}
+          pullsOpen={pullsTab !== null}
+          onPulls={pulls ? () => setPullsTab("pulls") : undefined}
           dashboardOpen={dashboardOpen}
           onDashboard={onDashboard}
           automationsOpen={automationsOpen}
@@ -1076,6 +1115,7 @@ export function ChatsScreen({
               draft={draft}
               rehearsal={touring.prompt}
               onRefreshAgents={() => void app.refreshAgents()}
+              begin={startIssue?.draft === draft ? startIssue.start : undefined}
               onSeveral={(report) => {
                 for (const chat of report.chats) app.addChat(chat);
                 if (Object.keys(report.refused).length)
@@ -1113,7 +1153,9 @@ export function ChatsScreen({
             <ChatView
               key={id}
               groupStrip={
-                group && workspace?.api.several ? (
+                entry?.marks?.issue ? (
+                  <IssueChip pick={entry.marks.issue} />
+                ) : group && workspace?.api.several ? (
                   <GroupStrip
                     current={id}
                     chats={membersOf(group, organization.data?.chats, liveById)}
@@ -1280,6 +1322,22 @@ export function ChatsScreen({
                     title: "Open remote access",
                     detail: "Your phone, bots and automations on this computer",
                     run: onRemote,
+                  },
+                ]
+              : []),
+            ...(pulls
+              ? [
+                  {
+                    id: "pull-requests",
+                    title: "Pull requests",
+                    detail: "Review GitHub pull requests",
+                    run: () => setPullsTab("pulls"),
+                  },
+                  {
+                    id: "issues",
+                    title: "Issues",
+                    detail: "Find a GitHub or Linear issue",
+                    run: () => setPullsTab("issues"),
                   },
                 ]
               : []),
@@ -1607,6 +1665,51 @@ export function ChatsScreen({
           onSet={(until) => aside.set(settingChat.id, until)}
           onClose={() => setSettingAside(null)}
         />
+      ) : null}
+      {pullsTab && pulls && active ? (
+        <PullsPage
+          app={app}
+          workspace={workspace}
+          api={pulls}
+          initialTab={pullsTab}
+          more={(row) => {
+            const id = row.chat?.id;
+            return inTauri() && id && !row.fork && !pullDone(row)
+              ? [
+                  {
+                    label: "Keep working until checks pass…",
+                    icon: ListChecks,
+                    onSelect: () => setCheckingPull(id),
+                  },
+                ]
+              : [];
+          }}
+          onClose={() => setPullsTab(null)}
+          onOpenChat={(id) => {
+            setPullsTab(null);
+            void openChat(id, () => {
+              setListView("chats");
+              setComposing(false);
+            });
+          }}
+          onStart={(start) => {
+            const data = organization.data;
+            const project = data?.projects.find((p) => p.id === start.projectId);
+            const context = data && project ? projectChatContext(project, data) : null;
+            const next = new NewChatDraft(
+              transport,
+              context && start.folderId ? { ...context, folderId: start.folderId } : context,
+            );
+            setPullsTab(null);
+            showChat(null);
+            setComposing(true);
+            setStartIssue({ draft: next, start });
+            setDraft(next);
+          }}
+        />
+      ) : null}
+      {checkingPull && pullsTab && active ? (
+        <ChatChecks chat={checkingPull} onClose={() => setCheckingPull(null)} />
       ) : null}
       {loose.dialog}
     </div>

@@ -78,6 +78,19 @@ fn main() {
     if ghost_desktop::icons::run_from_args() {
         return;
     }
+    #[cfg(unix)]
+    if let Some(code) = ghost_desktop::cli::run_from_args() {
+        std::process::exit(code);
+    }
+    #[cfg(windows)]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--forget-terminal-path")
+    {
+        std::process::exit(i32::from(
+            ghost_desktop::command_path::change(false).is_err(),
+        ));
+    }
     // `ghost --uninstall-cleanup` deletes Ghost's data and exits; nothing else starts.
     if let Some(code) = ghost_desktop::uninstall::run_from_args() {
         std::process::exit(code);

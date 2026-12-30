@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AgentEntry, ProjectFolder, ProjectSummary, WorkspaceSnapshot } from "../../bindings";
 import {
   chosenMatch,
+  commandFolder,
   newChatAgent,
   projectChatContext,
   projectSourceFolder,
@@ -190,4 +191,12 @@ describe("project new-chat context", () => {
     // A default that cannot run leaves the choice to the person, as it did.
     expect(newChatAgent(null, "claude", all, null, "pi")).toBeNull();
   });
+});
+
+it("opens the exact command folder and respects native path casing", () => {
+  const p = project([folder("one"), folder("two"), { ...folder("win"), path: "D:\\Source\\Code" }]);
+  expect(commandFolder([p], "/code/two/")?.folderId).toBe("two");
+  expect(commandFolder([p], "/code/Two")).toBeNull();
+  expect(commandFolder([p], "d:/source/code")?.folderId).toBe("win");
+  expect(commandFolder([p], "/code/unknown")).toBeNull();
 });

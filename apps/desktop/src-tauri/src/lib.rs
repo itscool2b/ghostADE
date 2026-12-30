@@ -33,7 +33,9 @@ pub mod changes_commands;
 pub mod chat_export;
 pub mod chat_import;
 pub mod checks_commands;
+pub mod cli;
 pub mod clone_commands;
+pub mod command_path;
 pub mod commands;
 pub mod composer_commands;
 pub mod computers;
@@ -44,6 +46,7 @@ pub mod data_cleanup_commands;
 pub mod demo;
 pub mod dictation;
 pub mod error;
+pub mod extension_commands;
 pub mod folder_resolution_commands;
 pub mod game;
 pub mod general_preferences;
@@ -168,6 +171,7 @@ pub fn run() {
             if login_start::in_background(&args) {
                 return;
             }
+            cli::from_args(app, args);
             window::focus_main(app);
         }));
     }
@@ -300,6 +304,7 @@ fn setup(app: &mut tauri::App, launch: LaunchOptions) {
     let clones =
         ghost_core::cloning::Clones::new(state.data_dir().map(std::path::Path::to_path_buf));
     app.manage(state);
+    cli::setup(app.handle());
     #[cfg(windows)]
     app.manage(window::WebviewVisibility::default());
     app.manage(Arc::new(config_library::LibraryService::default()));

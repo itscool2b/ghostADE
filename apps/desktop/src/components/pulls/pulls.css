@@ -182,3 +182,23 @@
 .linear-key-field > p {
   margin: 0;
 }
+
+.chat-issue-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+  gap: var(--g-space-4);
+  color: var(--g-fg-2);
+  font-size: var(--g-text-meta);
+  padding: var(--g-space-4) var(--g-space-8);
+}
+.chat-issue-chip > span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.chat-issue-chip > svg {
+  flex: none;
+}
