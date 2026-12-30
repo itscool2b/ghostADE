@@ -475,9 +475,15 @@ async fn an_agent_that_reads_has_the_question_and_nothing_else() {
         })
         .await
         .expect("kept");
-    let kept = desk.view(&Target::Global).await.proposals;
-    let refused = RuleChange::Refused { refused: true };
-    manager.rules_change(&kept[1].id, refused).await.unwrap();
+    // Not through the page, which reads the project's variables too.
+    desk.store(|conn| {
+        conn.execute(
+            "UPDATE rule_proposals SET state = 'refused' WHERE position = 1",
+            [],
+        )
+        .expect("refused")
+    })
+    .await;
     desk.says(&chat, &format!("Never print {value} into the log"))
         .await;
     desk.says(&chat, &format!("My key is {key}, never print it"))
