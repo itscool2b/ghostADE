@@ -673,17 +673,6 @@ pub(crate) fn tell(app: &tauri::AppHandle, title: &str, body: &str, chat: Option
     let _ = (app, title, body, chat);
 }
 
-/// Whether the person has Ghost's window in front of them.
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-fn in_front(app: &tauri::AppHandle) -> bool {
-    app.get_webview_window(crate::window::MAIN_WINDOW)
-        .is_some_and(|window| {
-            window.is_visible().unwrap_or(true)
-                && !window.is_minimized().unwrap_or(false)
-                && window.is_focused().unwrap_or(true)
-        })
-}
-
 /// How long a system notification waits for the chat list to name its chat.
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 const NOTICE_LABEL_WAIT: std::time::Duration = std::time::Duration::from_secs(2);

@@ -375,6 +375,7 @@ async fn a_message_the_agent_never_got_is_not_left_pending() {
     });
     let (reply, answer) = oneshot::channel();
     let sent = rig.manager.actor(&chat).send(ChatMsg::Steer {
+        sender: None,
         expected_turn_id: turn,
         text: "Too late".into(),
         parts: vec![PromptPart::Text {

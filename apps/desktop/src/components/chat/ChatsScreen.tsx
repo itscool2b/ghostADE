@@ -1,3 +1,4 @@
+import { listen } from "@tauri-apps/api/event";
 import { PanelLeft } from "lucide-react";
 import {
   useCallback,
@@ -33,10 +34,12 @@ import {
   projectChatContext,
 } from "../../lib/chat/newChatContext";
 import type { Transport } from "../../lib/chat/transport";
+import { chatImports, followChatImport } from "../../lib/chatImport";
 import { type ComputersStore, computersStore, useComputers } from "../../lib/computers";
 import { type CoordinatorApi, coordinatorApi, useCoordinationMembers } from "../../lib/coordinator";
 import { useFinishes } from "../../lib/finishes";
 import { restoreFocusSoon } from "../../lib/focusReturn";
+import { inTauri } from "../../lib/ipc";
 import { acceptLegal, legalNotice, usePublishedLegal } from "../../lib/legal";
 import { LOOSE, lastPlace, looseActs, NO_FOLDER } from "../../lib/looseChats";
 import { navigationTarget } from "../../lib/nativeNavigation";
@@ -496,7 +499,7 @@ export function ChatsScreen({
     readonly tab: ProjectTab;
   } | null>(null);
   // New project; an existing project's settings are its page's Settings tab.
-  const [newProject, setNewProject] = useState(false);
+  const [newProject, setNewProject] = useState<boolean | string>(false);
   // Remove project…, from its heading's menu.
   const [removing, setRemoving] = useState<ProjectSummary | null>(null);
   const [chatOptions, setChatOptions] = useState<string | null>(null);
@@ -527,6 +530,14 @@ export function ChatsScreen({
   useEffect(() => {
     void workspace?.refresh();
   }, [workspace, chatIds]);
+  useEffect(() => {
+    if (!workspace || !inTauri()) return;
+    return followChatImport(chatImports, () => {
+      void app.reloadChats();
+      void workspace.refresh();
+    });
+  }, [app, workspace]);
+
   // A quiet startup and an hourly pass. The host reads this profile's policy on each pass.
   useEffect(() => {
     if (!workspace?.api.maintain || !active) return;
@@ -807,6 +818,31 @@ export function ChatsScreen({
         document.querySelector<HTMLElement>('[data-testid="new-chat-message"]')?.focus(),
       );
   };
+
+  // Only offer a folder. Opening a new project still needs the person's review.
+  const commandOpen = useRef<(folder: string) => void>(() => {});
+  useLayoutEffect(() => {
+    commandOpen.current = (folder) => {
+      if (!workspace || !organization.data || newProject || composing) return;
+      const project = projects.find((p) => p.folders.some((f) => f.path === folder));
+      if (project) newChatIn?.(project);
+      else setNewProject(folder);
+    };
+  });
+  useEffect(() => {
+    if (!inTauri()) return;
+    let live = true;
+    const stop = listen<[string, string]>(
+      "ghost-command-open",
+      ({ payload: [profile, folder] }) => {
+        if (live && profile === profileId) commandOpen.current(folder);
+      },
+    ).catch(() => undefined);
+    return () => {
+      live = false;
+      void stop.then((off) => off?.());
+    };
+  }, [profileId]);
 
   /** Setting the open chat aside, by name: the dialog, each of its times, and the way back. */
   const asideCommands = (): PaletteCommand[] => {
@@ -1386,6 +1422,7 @@ export function ChatsScreen({
       ) : null}
       {newProject && workspace ? (
         <ProjectDialog
+          initialFolder={typeof newProject === "string" ? newProject : null}
           key={`${info.profile?.id}:new`}
           onLocated={() => app.reloadChats()}
           store={workspace}

@@ -136,6 +136,7 @@ async fn prompt_behind_own_work(h: &mut Harness, text: &str) {
     while !matches!(h.event().await, DriverEvent::TurnEnded { .. }) {}
     state(h, "running").await;
     h.tx.send(DriverCommand::Prompt {
+        speed: crate::driver::PromptSpeed::Chosen,
         turn: TurnRef {
             turn_id: FIRST.into(),
         },

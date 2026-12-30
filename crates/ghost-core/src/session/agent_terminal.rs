@@ -603,6 +603,7 @@ mod tests {
         let terminal = AgentTerminals::new(spawner, rt)
             .start(StartSpec {
                 chat_id: "chat".into(),
+                check: None,
                 command: format!("echo {value}"),
                 shell,
                 folder: folder.path().to_path_buf(),

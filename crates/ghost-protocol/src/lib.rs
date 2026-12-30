@@ -1648,6 +1648,7 @@ mod tests {
     #[test]
     fn steering_and_a_returning_prompt_say_more_only_where_there_is_more_to_say() {
         let status = |step| GhostEvent::SteeringStatus {
+            sender: None,
             message_id: "steer".into(),
             state: composer::SteeringState::Pending,
             detail: None,
@@ -1667,6 +1668,7 @@ mod tests {
             status(Some(composer::SteeringStep::FALLBACK))
         );
         let queued = |place| GhostEvent::PromptLifecycle {
+            sender: None,
             prompt_id: "p".into(),
             state: PromptState::Queued,
             preview: None,

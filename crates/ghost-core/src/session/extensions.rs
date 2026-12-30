@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use ghost_protocol::{session::ChatStatusUpdate, GhostEvent, PromptOrigin};
+use ghost_protocol::{GhostEvent, PromptOrigin, session::ChatStatusUpdate};
 
 use super::{SessionManager, Shared, SinkGone, StatusSink, lock};
 use crate::extensions::Extensions;

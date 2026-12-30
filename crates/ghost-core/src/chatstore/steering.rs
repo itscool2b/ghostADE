@@ -215,7 +215,9 @@ mod tests {
         let db = TestDb::new();
         let chat = db.chat("/project");
         db.turn(&chat, "turn", 1, 0);
-        let row = crate::chatstore::QueuedRow {speed: None, 
+        let row = crate::chatstore::QueuedRow {
+            sender: None,
+            speed: None,
             id: "prompt".into(),
             chat_id: chat.clone(),
             text: "Use the other file".into(),

@@ -683,6 +683,7 @@ impl ChatActor {
 
             self.push(
                 GhostEvent::PromptLifecycle {
+                    sender: other.sender.clone(),
                     prompt_id: other.id.clone(),
                     state: PromptState::Cancelled,
                     preview: None,
@@ -703,6 +704,7 @@ impl ChatActor {
 
         self.push(
             GhostEvent::PromptLifecycle {
+                sender: row.sender.clone(),
                 prompt_id: row.id.clone(),
                 state: PromptState::Queued,
                 preview: Some(CONTINUE_TEXT.into()),
@@ -734,6 +736,7 @@ impl ChatActor {
             self.queue.insert(place, row.clone());
             self.push(
                 GhostEvent::PromptLifecycle {
+                    sender: row.sender.clone(),
                     prompt_id: row.id.clone(),
                     state: PromptState::Queued,
                     preview: Some(cap_chars(row.text.clone(), PREVIEW_CHARS)),

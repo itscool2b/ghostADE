@@ -193,6 +193,7 @@ impl Checks {
                 turn_id,
                 prompt_id,
                 origin,
+                ..
             } => {
                 self.step(&chat_id());
                 // What the turn before it left is checked with this one.

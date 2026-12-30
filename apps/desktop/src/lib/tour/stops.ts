@@ -218,6 +218,15 @@ export const TOUR_STOPS: readonly TourStop[] = [
     try: { ask: "Press Terminal.", next: "Press Chat to come back." },
   },
   {
+    id: "side-chat",
+    topic: "tools",
+    place: "chat",
+    side: "below",
+    title: "Ask in a side chat",
+    body: "Choose a model to read the chat and its files without changing them. Add an answer to your message when you want to share it.",
+    try: { ask: "Open Side chat." },
+  },
+  {
     id: "browser",
     topic: "tools",
     place: "chat",

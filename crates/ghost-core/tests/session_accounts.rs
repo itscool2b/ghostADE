@@ -9,13 +9,13 @@ use std::sync::Arc;
 
 use ghost_core::agent_accounts::{AgentAccountsStore, TokenVault};
 use ghost_drivers::driver::{
-    DriverError, DriverEvent, DriverExit, LoggedCommand, ReadyInfo, ResumeOutcome, SteerResult,
+    DriverError, DriverEvent, DriverExit, LoggedCommand, ReadyInfo, SteerResult,
 };
 use ghost_drivers::testing::{CommandMatch, ScriptedDriver, Step};
 use ghost_process::EnvKey;
 use ghost_protocol::{
     AccountSwitch, Capabilities, ErrorKind, GhostEvent, HoldCause, LimitKind, LimitWindow,
-    PromptOrigin, QueueWait, SessionStatus, StopReason, UsageLimit,
+    PromptOrigin, QueueWait, SessionStatus, StopReason,
 };
 use support::accounts::*;
 use support::*;

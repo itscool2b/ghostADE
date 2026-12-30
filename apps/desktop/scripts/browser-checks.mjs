@@ -122,6 +122,7 @@ export const CHECKS = [
   check("repository-publication"),
   check("set-aside"),
   check("rules"),
+  check("side-chat"),
   check("setup"),
   check("setup-actions"),
   check("sidebar-footer"),

@@ -40,8 +40,7 @@ fn asks(run: &CheckRun) -> (bool, Vec<CheckPart>) {
             .iter()
             .all(|result| result.terminal_id.is_none())
     );
-    let changed = run.changed.clone()
-        .expect("what changed");
+    let changed = run.changed.clone().expect("what changed");
     (changed.by_turn, changed.parts)
 }
 
@@ -385,11 +384,7 @@ async fn a_check_cannot_change_unseen_what_the_next_one_runs() {
             .iter()
             .map(|result| result.state)
             .collect::<Vec<_>>(),
-        [
-            CheckState::Passed,
-            CheckState::Stopped,
-            CheckState::Stopped
-        ]
+        [CheckState::Passed, CheckState::Stopped, CheckState::Stopped]
     );
     let changed = run.changed.clone().expect("what changed");
     assert!(!changed.by_turn);

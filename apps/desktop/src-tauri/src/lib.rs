@@ -84,6 +84,7 @@ pub mod repository_publication_commands;
 pub mod reveal;
 pub mod rules;
 pub mod schedule_commands;
+pub mod saved_prompts;
 pub mod search_commands;
 pub mod sessions;
 pub mod side_chat;

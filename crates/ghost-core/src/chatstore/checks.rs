@@ -1089,6 +1089,7 @@ mod tests {
         asks.run.reason = Some(CheckStop::Command);
         asks.run.results[0].started_at = None;
         asks.run.changed = Some(CheckChanged {
+            by_turn: false,
             parts: vec![CheckPart {
                 what: "package.json, script test".into(),
                 was: Some("vitest run".into()),

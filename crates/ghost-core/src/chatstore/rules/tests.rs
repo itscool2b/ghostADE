@@ -115,6 +115,7 @@ impl Desk {
     }
 
     /// What was sent into `turn` as message `id`.
+    #[allow(clippy::too_many_arguments)] // Mirrors the saved row with an explicit origin.
     fn steers(
         &self,
         chat: &str,
@@ -390,7 +391,7 @@ fn a_prompt_is_read_for_the_words_the_person_typed() {
         mime: "image/png".into(),
     };
     let handoff = "Visible conversation handoff\nUser:\nUse yarn.";
-    let cases: Vec<(&str, Vec<PromptPart>, Option<&str>, Option<&str>)> = vec![
+    let cases = vec![
         (
             "plain",
             vec![text(" Use pnpm. \n")],
@@ -508,14 +509,14 @@ fn a_look_reads_its_time_its_project_and_no_chat_somebody_else_writes_in() {
             project_id: Some(desk.project(&one)),
             ..month.clone()
         }),
-        [second.clone()]
+        std::slice::from_ref(&second)
     );
     assert_eq!(
         read(&Whose {
             not_theirs: HashSet::from([two.clone()]),
             ..month.clone()
         }),
-        [second.clone()]
+        std::slice::from_ref(&second)
     );
     assert_eq!(
         read(&Whose {

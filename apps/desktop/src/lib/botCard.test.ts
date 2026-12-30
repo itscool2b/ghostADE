@@ -765,7 +765,7 @@ describe("what is missing before an address can be made", () => {
   const link = { id: "b", name: "Grok Bot", kind: "grok", created_at: 1 };
   const added = { ...none, bots: [link] } as unknown as Parameters<typeof missingFirst>[0];
   const signedIn = { available: true, signed_in: true };
-  const full = { settled: true, used: 2, limit: 2, paused: [], pairing_paused: false };
+  const full = { settled: true, computers: 2, limit: 2, no_room: true };
   const given = (more: object) => ({ ...added, ...more }) as Parameters<typeof missingFirst>[0];
 
   it("is an account first, wherever the site has them", () => {
@@ -798,11 +798,14 @@ describe("what is missing before an address can be made", () => {
     const on = { enabled: true, plan: full };
     expect(missingFirst(given(on), signedIn, "muse")).toBe("room");
     expect(missingFirst(given(on), signedIn, "")).toBe("room");
-    expect(missingFirst(given(on), signedIn, "grok")).toBeNull();
+    expect(missingFirst(given(on), signedIn, "grok")).toBe("room");
+    expect(missingFirst(given(on), signedIn, "grok", true)).toBeNull();
     expect(
       missingFirst(given({ ...on, plan: { ...full, settled: false } }), signedIn, "muse"),
     ).toBeNull();
-    expect(missingFirst(given({ ...on, plan: { ...full, used: 1 } }), signedIn, "muse")).toBeNull();
+    expect(
+      missingFirst(given({ ...on, plan: { ...full, no_room: false } }), signedIn, "muse"),
+    ).toBeNull();
     // Where the site has no accounts nothing is counted.
     expect(missingFirst(given(on), null, "muse")).toBeNull();
   });

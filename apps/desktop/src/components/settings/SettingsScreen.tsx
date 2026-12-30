@@ -470,6 +470,7 @@ export function SettingsScreen({
       "Panels",
       [
         ["Open context panel", `${key} J`],
+        ["Show or hide side chat", `${key} Shift S`],
         ["Show or hide the browser", `${key} Shift B`],
         ["Show or hide the device", `${key} Shift D`],
         ["Show or hide the game", `${key} Shift G`],

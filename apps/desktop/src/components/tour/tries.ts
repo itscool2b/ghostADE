@@ -50,6 +50,7 @@ const WATCHERS: Readonly<Record<string, () => (() => Far) | null>> = {
     isDrawn(`${TERMINAL}[aria-pressed="true"]`),
     isDrawn(`${TERMINAL}:not([aria-disabled="true"])`),
   ),
+  "side-chat": once(isDrawn('[data-tour="side-chat"][aria-expanded="true"]')),
   browser: once(isDrawn('[data-tour="browser"][aria-expanded="true"]')),
   terminal: once(isDrawn('[data-tour="terminal"][aria-expanded="true"]')),
 };
@@ -72,6 +73,7 @@ export const LATE_PANE_MS = 6_000;
 
 /** What there is to look at in a pane you opened: a first shell says nothing for a second or two. */
 const SIGHTS: Readonly<Record<string, () => boolean>> = {
+  "side-chat": isDrawn(".side-chat-panel"),
   browser: isDrawn(".browser-panel"),
   terminal: () => /\S/.test(drawn(".terminal-panel .xterm-accessibility-tree")?.textContent ?? ""),
 };
@@ -81,6 +83,7 @@ export const shows = (stop: string) => SIGHTS[stop]?.() ?? true;
 
 /** The pane each control of the chat's header opens beside or under the conversation. */
 export const PANES: Readonly<Record<string, string>> = {
+  "side-chat": ".side-chat-panel",
   browser: ".browser-panel",
   "browser-divider": ".browser-panel",
   device: ".device-panel",

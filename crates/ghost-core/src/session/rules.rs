@@ -685,6 +685,7 @@ impl SessionManager {
             self.shared(),
             run::Reader {
                 controls: None,
+                files: false,
                 spec: &reader.spec,
                 model: model.map(|model| (reader.option.clone(), model)),
                 folder: state_dir.join(EMPTY_FOLDER),

@@ -435,7 +435,9 @@ impl SessionManager {
                 text: text.clone(),
                 parts: parts.clone(),
                 origin: ghost_protocol::PromptOrigin::Person,
-                speed: None,
+                speed: sender
+                    .as_ref()
+                    .map(|_| ghost_drivers::driver::PromptSpeed::Ordinary),
                 sender: sender.clone(),
                 reply,
             })

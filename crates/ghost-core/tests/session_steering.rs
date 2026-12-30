@@ -202,6 +202,7 @@ mod helpers {
                     state,
                     detail,
                     step,
+                    ..
                 } => (message_id, String::new(), Some((state, step, detail))),
                 _ => continue,
             };

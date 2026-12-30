@@ -34,6 +34,7 @@ impl SessionManager {
             return Err(SessionError::ShuttingDown);
         }
         self.ask(chat_id, |reply| ChatMsg::Send {
+            speed: Some(ghost_drivers::driver::PromptSpeed::Ordinary),
             text: text.clone(),
             parts: vec![ghost_protocol::PromptPart::Text { text: text.clone() }],
             origin: ghost_protocol::PromptOrigin::Person,

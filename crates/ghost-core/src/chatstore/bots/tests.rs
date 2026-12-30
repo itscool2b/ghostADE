@@ -316,6 +316,7 @@ fn a_waiting_message_keeps_who_sent_it_and_older_rows_read_as_the_persons() {
     let db = TestDb::new();
     let (a, b) = (db.chat("/a"), db.chat("/b"));
     let row = |id: &str, chat: &str, sender: Option<ghost_protocol::PromptSender>| QueuedRow {
+        speed: None,
         parts: Vec::new(),
         id: id.into(),
         chat_id: chat.into(),

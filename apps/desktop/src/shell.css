@@ -173,6 +173,7 @@
       );
   }
 
+  .chat-main:has(.side-chat-panel:not([data-full])) > .chat-view,
   .chat-main:has(.device-panel:not([data-full])) > .chat-view {
     grid-template-columns: minmax(360px, 1fr) minmax(320px, 440px);
   }

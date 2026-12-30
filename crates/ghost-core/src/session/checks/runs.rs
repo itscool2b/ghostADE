@@ -695,6 +695,7 @@ impl SessionManager {
             // Its own start is told once, with the terminal it runs in.
             let started = terminals
                 .start(StartSpec {
+                    masker: own.clone(),
                     chat_id: begin
                         .chat_id
                         .clone()
@@ -773,7 +774,7 @@ impl SessionManager {
             let by_turn = unlike.since.is_some() && unlike.since == begin.turn_id;
             row.sum = Some(unlike.sum.clone());
             row.run.note = Some(words::asks(&row.run.results, by_turn, unlike.sure));
-            row.run.changed = Some(unlike.shown(|text| self.checks_hidden(own, text)));
+            row.run.changed = Some(unlike.shown(by_turn, |text| self.checks_hidden(own, text)));
             return Err(CheckStop::Command);
         }
         self.checks_know(looked).await;
@@ -937,6 +938,9 @@ impl SessionManager {
         };
         if self.shared().is_shutting_down() || self.checks().steps(&chat_id) != begin.step {
             return;
+        }
+        if let Some(extensions) = self.extensions() {
+            extensions.checks_failed(&chat_id);
         }
         if !row.alone && row.run.tries < row.run.most {
             row.run.tries += 1;

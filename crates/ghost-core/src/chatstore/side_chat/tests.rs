@@ -32,6 +32,7 @@ impl<'a> Script<'a> {
         self.db.turn(&self.chat, &self.turn, ordinal, self.seq);
         let turn_id = self.turn.clone();
         self.add(GhostEvent::TurnStarted {
+            sender: None,
             turn_id: turn_id.clone(),
             prompt_id: None,
             origin: None,
@@ -66,7 +67,8 @@ impl<'a> Script<'a> {
                 params![turn_id, status],
             )
             .unwrap();
-        self.add(GhostEvent::TurnEnded {speed: None, 
+        self.add(GhostEvent::TurnEnded {
+            speed: None,
             turn_id,
             stop_reason: StopReason::EndTurn,
             usage: None,
@@ -317,7 +319,9 @@ fn only_what_reached_the_agent_counts_as_said_and_the_last_plan_stands() {
         status,
         priority: None,
     };
-    let sent = |id: &str, state: SteeringState| GhostEvent::SteeringStatus {step: None, 
+    let sent = |id: &str, state: SteeringState| GhostEvent::SteeringStatus {
+        sender: None,
+        step: None,
         message_id: id.into(),
         state,
         detail: None,

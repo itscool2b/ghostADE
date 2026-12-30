@@ -113,6 +113,8 @@ async fn a_command_run_for_an_agent_is_its_chats_and_this_test_is_nobodys() {
     };
     let terminal = terminals
         .start(StartSpec {
+            check: None,
+            masker: Default::default(),
             chat_id: "c7".into(),
             command,
             shell,
