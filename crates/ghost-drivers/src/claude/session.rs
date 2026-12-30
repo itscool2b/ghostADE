@@ -346,7 +346,7 @@ pub(super) fn launch(setup: &SessionSetup, native_id: &str) -> ghost_process::La
         mode(setup.autonomy)
     };
     if setup.native_start.read_only {
-        super::asker::lock(&mut launch);
+        super::asker::lock(&mut launch, setup.native_start.no_tools);
     } else {
         launch.args.extend([
             "--permission-mode".into(),
@@ -2353,6 +2353,7 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
     let rule_files = super::rules::sources(&setup);
     let translator = translate::Translator::with_prefix(&process.spawn_id)
         .with_config_dir(super::rules::config_dir(&setup));
+    let lock = super::asker::Lock::of(setup.native_start.no_tools);
     let mut s = Session {
         sink: process.io.stdin,
         log: process.log,
@@ -2382,7 +2383,7 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
         commands_due: None,
         command_list: None,
         failure: None,
-        lock: super::asker::Lock::default(),
+        lock,
         broken: false,
         stopping: false,
         questions: BTreeMap::new(),

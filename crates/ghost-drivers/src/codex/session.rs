@@ -390,7 +390,8 @@ impl Session {
         let mut params = json!({"cwd":self.setup.agent_folder,"approvalPolicy":approval,"approvalsReviewer":"user","sandbox":sandbox});
         if self.asks_only() {
             let servers = crate::mcp::codex_session(&self.setup.mcp_servers);
-            params["config"] = super::asker::config(&self.own_servers, &servers[crate::mcp::FILES]);
+            params["config"] =
+                super::asker::config(&self.own_servers, servers.get(crate::mcp::FILES));
             // Nothing of it stays in the person's own list.
             params["ephemeral"] = json!(true);
         } else if !self.setup.mcp_servers.is_empty() {
@@ -1929,6 +1930,7 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
     let start = &setup.native_start;
     let supported = crate::driver::NativeStartOptions {
         read_only: start.read_only,
+        no_tools: start.no_tools,
         fork: start.read_only && start.fork,
         ..Default::default()
     };
@@ -1937,7 +1939,8 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
             "Native startup overrides are not supported by the Codex driver yet.",
         ));
     }
-    if start.read_only && !setup.mcp_servers.iter().any(crate::mcp::managed_files) {
+    let reads = start.read_only && !start.no_tools;
+    if reads && !setup.mcp_servers.iter().any(crate::mcp::managed_files) {
         return DriverExit::StartFailed(protocol_error(
             "Ghost's reading tools are missing, so Codex could not read the project's files.",
         ));
@@ -1974,6 +1977,7 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
     let writer = process.io.stdin.clone();
     let init_deadline =
         Instant::now() + setup.timings.open_ceiling.min(setup.launch.startup_timeout);
+    let proof = super::asker::Proof::of(setup.native_start.no_tools);
     let mut s = Session {
         rpc: RpcOut::new(process.io.stdin, false),
         log: process.log,
@@ -2008,7 +2012,7 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
         limits_dirty: false,
         failure: None,
         own_servers: Vec::new(),
-        proof: super::asker::Proof::default(),
+        proof,
         proving: false,
         broken: false,
         modes_asked: false,
