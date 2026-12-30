@@ -21,6 +21,7 @@ import { playNotice } from "../../lib/sounds";
 import { speedLine } from "../../lib/speed";
 import { Modal } from "../chat/Modal";
 import { ImportDialog } from "../import/ImportDialog";
+import { PromptLibrary } from "../prompts/PromptLibrary";
 import { Select } from "../Select";
 import { useWhole } from "../whole";
 import { AppearanceModes } from "./AppearanceModes";
@@ -720,6 +721,7 @@ export function ChatsPage({
         </Card>
       </Section>
       {importing ? <ImportDialog store={chatImports} onClose={() => setImporting(false)} /> : null}
+      <PromptLibrary />
       {deleteDays !== null ? (
         <Modal title="Delete old chats automatically?" onClose={() => reviewDelete(null)}>
           <p>

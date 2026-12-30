@@ -48,6 +48,7 @@ import { agentGone } from "../../lib/moreAgents";
 import type { ProjectTab } from "../../lib/projectTabs";
 import { editorName } from "../../lib/projectTools";
 import { buildOffer, buildPrompt, planRole, type RoleCatalog, roleChoice } from "../../lib/roles";
+import { promptSettings } from "../../lib/savedPrompts";
 import { generalApi } from "../../lib/setup";
 import { speechPlayer } from "../../lib/speech";
 import { speedView } from "../../lib/speed";
@@ -2207,6 +2208,28 @@ export const ChatView = steady(function ChatView({
                     <Kept className="chat-compose-slot" away={pendingRequests.length > 0}>
                       <Composer
                         preferSteer={coordinator}
+                        promptScope={{
+                          project: projectId,
+                          projectName: project ?? null,
+                          agent: state.chat.agent_id,
+                          choices: promptSettings(state.lists),
+                          apply: async (id, choices) => {
+                            if (id !== state.chat?.agent_id) {
+                              chooseAgent(id);
+                              return "Once the agent changes, insert this prompt again to use its settings.";
+                            }
+                            for (const [key, value] of Object.entries(choices.options ?? {})) {
+                              if (!(await store.setOption(key, value)))
+                                return "This agent could not apply all saved settings.";
+                            }
+                            if (
+                              choices.access &&
+                              !(await store.setControl({ type: "access", value: choices.access }))
+                            )
+                              return "The saved access could not be applied.";
+                            return null;
+                          },
+                        }}
                         blocked={
                           gone ||
                           firstPending ||

@@ -584,6 +584,26 @@ export const SURFACES = [
   },
   // The bolt beside the model in each of its states, its row in the model's menu, and the mark of a
   // turn that runs fast.
+  {
+    name: "saved-prompts",
+    query: "preview=settings&page=chats",
+    steps: async (page) => {
+      await page.getByRole("heading", { name: "Saved prompts" }).scrollIntoViewIfNeeded();
+    },
+  },
+  {
+    name: "save-prompt",
+    query: "preview=new-plain&speed=two",
+    steps: async (page) => {
+      await page.getByTestId("new-chat-message").fill("Review {file} for {issue}.");
+      await page.locator(".chat-add-popover > summary").click();
+      await page
+        .locator(".chat-add-popover")
+        .getByText("Save as a prompt", { exact: true })
+        .click();
+      await page.getByRole("dialog").getByLabel("Name", { exact: true }).fill("Review");
+    },
+  },
   { name: "new-speed", query: "preview=new-plain&speed=two" },
   { name: "new-speed-menu", query: "preview=new-plain&speed=three", steps: modelMenu },
   { name: "settings-speed", query: "preview=settings&page=general&agent=codex" },

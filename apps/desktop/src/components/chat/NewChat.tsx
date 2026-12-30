@@ -20,6 +20,7 @@ import type {
   ChatSummary,
   FolderMatches,
   ManagedWorktree,
+  SessionLists,
 } from "../../bindings";
 import { agentLineup } from "../../lib/chat/agentLineup";
 import { agentChoice, type NewChatDraft } from "../../lib/chat/appStore";
@@ -35,11 +36,13 @@ import { blockersFromChats, type FolderBusyApi, folderBusyApi } from "../../lib/
 import { agentVersion, builtInPath } from "../../lib/format";
 import { sameFolder } from "../../lib/gitWorkspace";
 import { LOOSE, lastPlace, NO_FOLDER } from "../../lib/looseChats";
+import { promptSettings } from "../../lib/savedPrompts";
 import type { TerminalTransport } from "../../lib/terminal";
 import { EMPTY_WORKSPACE, listedProjects, type WorkspaceStore } from "../../lib/workspace";
 import { type WorktreeChatApi, worktreeChatApi } from "../../lib/worktreeChat";
 import { type WorktreeRecoveryApi, worktreeRecoveryApi } from "../../lib/worktreeRecovery";
 import { Kept } from "../Kept";
+import { usePromptBox } from "../prompts/usePromptBox";
 import { TerminalSheet } from "../TerminalSheet";
 import { ChatImagesProvider } from "./ChatImages";
 import { projectName } from "./ChatList";
@@ -492,6 +495,7 @@ export function NewChat({
   // Type first: what the person writes before choosing goes to the chat this makes.
   const [message, setMessage] = useState("");
   const messageBox = useRef<HTMLTextAreaElement>(null);
+  const sendingText = useRef<string | null>(null);
   const ghostNode = useRef<HTMLDivElement>(null);
   const dictation = useDictation({
     api: attachmentsApi.dictation,
@@ -569,7 +573,10 @@ export function NewChat({
     const opensIn = terminalSupported(chat.agent_id, agents) ? interfaceChoice : "chat";
     chatInterfaces.set(chat.id, opensIn);
     if (opensIn === "chat") {
-      holdFirstMessage(chat.id, message, { files: context.attachments, api: attachmentsApi });
+      holdFirstMessage(chat.id, sendingText.current ?? message, {
+        files: context.attachments,
+        api: attachmentsApi,
+      });
       setSent(context);
       // The new chat now owns the selection. Do not release those ids on unmount.
       context.consume({
@@ -641,6 +648,28 @@ export function NewChat({
   );
   /** What the line over the box adds to "New chat": the project it starts in. */
   const startsIn = loose ? null : (selectedProject?.name ?? draft.context?.projectName ?? null);
+  const reported = useRef<SessionLists | null>(null);
+  const prompts = usePromptBox({
+    input: messageBox,
+    text: message,
+    setText: setMessage,
+    disabled: terminalMode || starting || dictating,
+    scope: {
+      project: loose ? null : (selectedProject?.id ?? draft.context?.projectId ?? null),
+      projectName: startsIn,
+      agent: selected?.id ?? null,
+      choices: draft.start() ?? {},
+      fresh: true,
+      capture: () => (reported.current ? promptSettings(reported.current) : (draft.start() ?? {})),
+      apply: (id, choices) => {
+        if (!available.some((a) => a.id === id))
+          return "The saved agent is unavailable. Choose an agent here.";
+        if (id !== state.agentId) draft.chooseAgent(id);
+        draft.choose(id, choices);
+        return null;
+      },
+    },
+  });
   const places: SelectChoice[] = [
     ...(canBeLoose
       ? [
@@ -709,6 +738,8 @@ export function NewChat({
           return;
         }
         if (!canCreate || (busy && !allowBusy) || submitted.current) return;
+        sendingText.current = prompts.prepare();
+        if (sendingText.current === null) return;
         if (!workspace) {
           submitted.current = true;
           setSubmitting(true);
@@ -827,6 +858,7 @@ export function NewChat({
             <ContextChips context={files} readOnly={starting} />
           </ChatImagesProvider>
         ) : null}
+        {prompts.view}
         {terminalMode ? (
           <p className="new-chat-terminal-note" data-testid="new-chat-terminal-note">
             {selected?.name ?? "The agent"} opens in its own terminal here: type to it there once it
@@ -839,6 +871,7 @@ export function NewChat({
               className="g-textarea new-chat-message"
               data-testid="new-chat-message"
               aria-label="First message"
+              aria-controls={prompts.menu}
               placeholder={selected ? `Ask ${selected.name} to…` : "What should the agent do?"}
               rows={3}
               value={message}
@@ -850,6 +883,7 @@ export function NewChat({
                 setMessage(event.currentTarget.value);
               }}
               onKeyDown={(event) => {
+                if (prompts.keys(event)) return;
                 // Enter sends, as in a chat; Shift+Enter starts a new line.
                 if (event.key !== "Enter" || event.shiftKey || composing(event.nativeEvent)) return;
                 event.preventDefault();
@@ -857,6 +891,7 @@ export function NewChat({
                 else event.currentTarget.form?.requestSubmit();
               }}
             />
+            {prompts.overlay}
             {dictation?.ghost ? (
               <DictationGhost
                 key={dictation.ghost.key}
@@ -870,12 +905,14 @@ export function NewChat({
         <Kept className="chat-composer-controls new-chat-controls" away={dictation?.open ?? false}>
           {!terminalMode ? (
             <AddMenu
+              prompts={prompts.actions}
               tour={null}
               onAttach={() => void context.pick()}
               attachDisabled={starting || context.busy}
             />
           ) : null}
           <NewChatControls
+            reported={reported}
             agent={selected}
             draft={draft}
             state={state}
@@ -1233,7 +1270,8 @@ export function NewChat({
         ) : null}
         {matched &&
         knownFolder === matched.folder_id &&
-        matched.project_id !== draft.context?.projectId ? (
+        draft.context &&
+        matched.project_id !== draft.context.projectId ? (
           <p className="new-chat-note" data-testid="new-chat-folder-project">
             This folder is in {matched.project_name}, so the chat starts there.
           </p>

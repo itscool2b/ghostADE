@@ -132,6 +132,34 @@ function Account({
   );
 }
 
+/** A saved message is put in the box for review. */
+const savedPrompts: Scene = {
+  moments: [
+    { name: "list", ms: 850, hand: null },
+    ...press("insert"),
+    { name: "message", ms: 2300, hand: null },
+  ],
+  still: "message",
+  draw: ({ since }) => (
+    <Sheet at={[26, 32, 308, 140]}>
+      <In on at={[16, 16]}>
+        <strong>Saved prompts</strong>
+      </In>
+      <In on={!since("message")} at={[16, 56]}>
+        <Segment hand="insert" on>
+          Review my changes
+        </Segment>
+      </In>
+      <In on={since("message")} at={[16, 56, 276]}>
+        Review my changes to {"{file}"}.
+      </In>
+      <In on={since("message")} at={[16, 96, 276]}>
+        <span className="scene-quiet">Tab moves between blanks.</span>
+      </In>
+    </Sheet>
+  ),
+};
+
 const speed: Scene = {
   moments: [
     { name: "ordinary", ms: 850, hand: null },
@@ -581,6 +609,7 @@ export const AGENTS: Readonly<Record<string, Scene>> = {
   "account-switch": accountSwitch,
   composer,
   speed,
+  "saved-prompts": savedPrompts,
   "review-plans": reviewPlans,
   "chat-more": chatMore,
   customize,

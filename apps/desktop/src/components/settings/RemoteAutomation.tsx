@@ -3,6 +3,7 @@ import { useId, useState } from "react";
 import type { RemoteBotLink } from "../../bindings";
 import type { RemoteProject } from "../../lib/remote";
 import { Modal } from "../chat/Modal";
+import { PromptInsert } from "../prompts/PromptInsert";
 import { Select } from "../Select";
 import { CopyField, message, StepDots } from "./RemoteParts";
 import { Notice } from "./SettingsRow";
@@ -144,8 +145,15 @@ export function AutomationSteps({
               ))}
             </Select>
           </label>
-          <label className="settings-field" htmlFor={`${fields}-instruction`}>
-            <span>What its agent does with what is sent</span>
+          <div className="settings-field">
+            <div className="prompt-field-title">
+              <label htmlFor={`${fields}-instruction`}>What its agent does with what is sent</label>
+              <PromptInsert
+                project={project || null}
+                limit={4000}
+                apply={(instruction) => onDraft({ ...draft, instruction })}
+              />
+            </div>
             <textarea
               id={`${fields}-instruction`}
               className="g-textarea"
@@ -155,7 +163,7 @@ export function AutomationSteps({
               placeholder="Fix what the failed check reports, run the tests and commit on the branch."
               onChange={(event) => onDraft({ ...draft, instruction: event.currentTarget.value })}
             />
-          </label>
+          </div>
           <p className="remote-fine">
             What a service sends reaches the agent as data beside this instruction. It is never an
             instruction itself.
