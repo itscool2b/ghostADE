@@ -188,9 +188,9 @@ ${value}`
     context.addFiles(files);
   };
   useLayoutEffect(() => {
-    if (context.ready && chatId && input.current)
+    if (!away && context.ready && chatId && input.current)
       return takeTyping(chatId, input.current, (paste) => takePaste.current?.(paste));
-  }, [context.ready, chatId]);
+  }, [context.ready, chatId, away]);
   const [mentionsFound, setMentionsFound] = useState<{
     readonly chat: string;
     readonly query: string;

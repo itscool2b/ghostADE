@@ -148,7 +148,11 @@ export function useComposerContext(
           payload.position.x / scale,
           payload.position.y / scale,
         );
-        if (under?.closest(".side-chat-panel")) {
+        if (
+          under?.closest(".side-chat-panel") ||
+          (target.closest(".chat-main[data-beside]") &&
+            under?.closest(".chat-view") !== target.closest(".chat-view"))
+        ) {
           setDragging(false);
           return;
         }

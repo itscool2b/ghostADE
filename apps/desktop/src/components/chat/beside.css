@@ -1,0 +1,73 @@
+/* Keep the chat views mounted and keyed identically when the divider comes and goes. */
+.chat-main[data-beside] {
+  --browser-pane-min: 420px;
+  --beside-available: calc(100% - var(--ui-pane-inset));
+  --beside-right: clamp(
+    var(--browser-pane-min),
+    calc(var(--beside-available) * var(--browser-drag-share, var(--beside-share))),
+    calc(var(--beside-available) - var(--browser-pane-min))
+  );
+  display: grid;
+  grid-template-columns: minmax(var(--browser-pane-min), 1fr) var(--beside-right);
+  grid-template-rows: auto minmax(0, 1fr);
+  column-gap: var(--ui-pane-inset);
+  overflow: visible;
+  outline: 2px solid transparent;
+  background-color: transparent;
+}
+
+.chat-main[data-beside] > :not(.chat-view, .browser-resizer) {
+  grid-column: 1 / -1;
+  grid-row: 1;
+}
+
+.chat-main[data-beside] > .browser-resizer {
+  right: var(--beside-right);
+  left: auto;
+}
+
+.chat-main[data-beside] > .chat-view {
+  grid-row: 2;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: var(--ui-pane-radius);
+  outline: var(--ui-pane-edge);
+  background-color: var(--ui-pane-fill);
+}
+
+.chat-view[data-position="left"] {
+  grid-column: 1;
+}
+
+.chat-view[data-position="right"] {
+  grid-column: 2;
+}
+
+.chat-view[data-focused="false"] .chat-header-title,
+.chat-row[data-second] .chat-row-title {
+  color: var(--g-fg-2);
+}
+
+.chat-row[data-second]::before {
+  background-color: var(--g-chosen);
+  opacity: 1;
+  transform: none;
+}
+
+/* One native page or tool pane at a time, with the other conversation kept in place. */
+.chat-main[data-beside]:has(.ui-pane, .changes-panel, .task-panel)
+  > .chat-view[data-focused="true"] {
+  grid-column: 1 / -1;
+  overflow: visible;
+  outline: 2px solid transparent;
+  background-color: transparent;
+}
+
+.chat-main[data-beside]:has(.ui-pane, .changes-panel, .task-panel)
+  > :is(.browser-resizer, .chat-view[data-focused="false"]) {
+  display: none;
+}
+
+@media (forced-colors: active) {
+ .chat-row[data-second]::before {outline: 1px solid CanvasText;}
+}
