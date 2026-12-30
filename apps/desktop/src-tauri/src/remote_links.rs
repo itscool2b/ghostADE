@@ -13,8 +13,10 @@ pub fn remote_set_bot_rights(
     id: String,
     rights: RemoteBotRights,
 ) -> Result<RemoteStatus, AppError> {
-    let _ = (id, rights);
-    Ok(crate::remote::service(&app)?.status())
+    let _ = (app, id, rights);
+    Err(AppError::invalid_argument(
+        "This copy of Ghost cannot do that yet.",
+    ))
 }
 
 /// Pauses a bot's link or lets it go on; without an id, every bot of the open workspace, and what
@@ -26,8 +28,10 @@ pub fn remote_pause_bots(
     id: Option<String>,
     paused: bool,
 ) -> Result<RemoteStatus, AppError> {
-    let _ = (id, paused);
-    Ok(crate::remote::service(&app)?.status())
+    let _ = (app, id, paused);
+    Err(AppError::invalid_argument(
+        "This copy of Ghost cannot do that yet.",
+    ))
 }
 
 /// What a bot did, newest first; `before` is the id of the oldest one already shown.
@@ -35,5 +39,7 @@ pub fn remote_pause_bots(
 #[specta::specta]
 pub async fn remote_bot_log(id: String, before: Option<String>) -> Result<RemoteBotLog, AppError> {
     let _ = (id, before);
-    Ok(RemoteBotLog::default())
+    Err(AppError::invalid_argument(
+        "This copy of Ghost cannot do that yet.",
+    ))
 }

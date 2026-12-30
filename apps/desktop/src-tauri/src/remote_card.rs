@@ -11,15 +11,20 @@ use crate::error::AppError;
 #[tauri::command(async)]
 #[specta::specta]
 pub fn remote_open_bot_card(app: tauri::AppHandle, kind: String) -> Result<RemoteStatus, AppError> {
-    let _ = kind;
-    Ok(crate::remote::service(&app)?.status())
+    let _ = (app, kind);
+    Err(AppError::invalid_argument(
+        "This copy of Ghost cannot do that yet.",
+    ))
 }
 
 /// Closes the card. Its address names nothing any more; a link that was approved stays.
 #[tauri::command(async)]
 #[specta::specta]
 pub fn remote_close_bot_card(app: tauri::AppHandle) -> Result<RemoteStatus, AppError> {
-    Ok(crate::remote::service(&app)?.status())
+    let _ = app;
+    Err(AppError::invalid_argument(
+        "This copy of Ghost cannot do that yet.",
+    ))
 }
 
 /// The person's answer to the program that asks (`RemoteBotAsk::id`), with what its link may do.
@@ -32,6 +37,8 @@ pub fn remote_answer_bot_ask(
     approve: bool,
     rights: RemoteBotRights,
 ) -> Result<RemoteStatus, AppError> {
-    let _ = (ask, approve, rights);
-    Ok(crate::remote::service(&app)?.status())
+    let _ = (app, ask, approve, rights);
+    Err(AppError::invalid_argument(
+        "This copy of Ghost cannot do that yet.",
+    ))
 }
