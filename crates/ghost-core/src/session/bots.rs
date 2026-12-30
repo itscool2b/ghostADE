@@ -9,7 +9,7 @@ use std::sync::Arc;
 use futures::future::join_all;
 use ghost_protocol::PromptSender;
 use ghost_protocol::remote::RemoteBotLog;
-use ghost_protocol::session::PromptAck;
+use ghost_protocol::session::{PromptAck, QueuedPrompt};
 use tokio::runtime::Handle;
 
 use super::actor::{BotMsg, ChatMsg, storage_error};
@@ -123,6 +123,26 @@ impl SessionManager {
                 request_id: request_id.to_owned(),
                 reply,
             })
+        })
+        .await
+    }
+
+    /// The messages that wait in the chat, the next one first.
+    pub async fn queue(&self, chat_id: &str) -> Result<Vec<QueuedPrompt>, SessionError> {
+        self.ask(chat_id, |reply| {
+            ChatMsg::Bots(BotMsg::Queue { hold: false, reply })
+        })
+        .await
+    }
+
+    /// Holds every message that waits, until somebody sends the queue on ([`Self::resume_queue`]).
+    /// Answers the queue after the change.
+    pub async fn hold_queue(&self, chat_id: &str) -> Result<Vec<QueuedPrompt>, SessionError> {
+        if self.shared().is_shutting_down() {
+            return Err(SessionError::ShuttingDown);
+        }
+        self.ask(chat_id, |reply| {
+            ChatMsg::Bots(BotMsg::Queue { hold: true, reply })
         })
         .await
     }

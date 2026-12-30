@@ -9,6 +9,7 @@ mod controls;
 mod conversation;
 mod coordinator;
 mod customization_queue;
+mod find_code;
 mod folder_context;
 mod folder_resolution;
 mod memory;

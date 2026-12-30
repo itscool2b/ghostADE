@@ -9,6 +9,8 @@ mod identity;
 mod initialize;
 mod inspect;
 mod instructions;
+mod listing;
+pub(crate) use listing::Listing;
 mod new_chat;
 pub(crate) use new_chat::{NewChatPlan, NewChatRequest};
 pub(crate) use records::unchanged_since_review;

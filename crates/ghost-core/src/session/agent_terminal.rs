@@ -63,12 +63,12 @@ fn type_title(terminal: &str, command: &str) -> String {
     format!("Type into terminal {terminal} ({})", one_line(command))
 }
 
-/// What a command printed since the agent last read it, as the agent reads it: plain, cut, and
-/// with the project's secrets masked.
-fn new_output(terminal: &Terminal, masker: &Masker) -> String {
+/// What a command printed since the agent last read it, as the agent reads it: plain, with the
+/// project's secrets hidden, and cut. The secrets are those the command was started with and those
+/// of `now`, so what the project's variables come to later never shows one.
+fn new_output(terminal: &Terminal, now: &Masker) -> String {
     let (bytes, skipped) = terminal.take_for_agent();
-    let text = agent_terminals::agent_text(&bytes);
-    let text = masker.mask(&text).unwrap_or(text);
+    let text = agent_terminals::agent_text(&bytes, &now.keeping(terminal.masker()));
     let mut shown = String::new();
     if skipped > 0 {
         shown.push_str(&format!(
@@ -234,7 +234,10 @@ impl SessionManager {
         }
         let env = self.deps().env.get().await;
         let shell = pick_shell(agent_terminals::shells(&env), text_arg(arguments, "shell"))?;
-        let title = run_title(&command);
+        // Hidden before it is cut to a title: the card would hide only a whole secret.
+        let (project, _) = self.command_env(chat_id).await;
+        let shown = Masker::new(&project).mask(&command);
+        let title = run_title(shown.as_deref().unwrap_or(&command));
         let input = serde_json::json!({
             "command": command,
             "shell": shell.label,
@@ -253,7 +256,6 @@ impl SessionManager {
             set_env.extend(agent_terminals::wsl_env(&env, &names));
         }
         set_env.extend(project.command_vars());
-        let masker = Masker::new(&project);
         let terminal = terminals
             .start(StartSpec {
                 chat_id: chat_id.to_owned(),
@@ -262,6 +264,7 @@ impl SessionManager {
                 folder: folder.to_path_buf(),
                 env,
                 set_env,
+                masker: Masker::new(&project),
                 guard,
             })
             .await
@@ -283,8 +286,15 @@ impl SessionManager {
             answer.push_str(&unread);
         }
         answer.push('\n');
-        answer.push_str(&new_output(&terminal, &masker));
+        answer.push_str(&new_output(&terminal, &Masker::default()));
         Ok(answer)
+    }
+
+    /// [`new_output`] with the project's secrets as they are now, where they can be read; those
+    /// the command was started with are hidden whether they can or not.
+    async fn unread_output(&self, chat_id: &str, terminal: &Terminal) -> String {
+        let (project, _) = self.command_env(chat_id).await;
+        new_output(terminal, &Masker::new(&project))
     }
 
     async fn terminal_read(
@@ -306,10 +316,9 @@ impl SessionManager {
         let waited = terminal
             .wait(needle.as_deref(), tokio::time::Instant::now() + wait)
             .await;
-        let (project, _) = self.command_env(chat_id).await;
         let mut answer = state_line(&terminal, waited, needle.as_deref(), false);
         answer.push('\n');
-        answer.push_str(&new_output(&terminal, &Masker::new(&project)));
+        answer.push_str(&self.unread_output(chat_id, &terminal).await);
         Ok(answer)
     }
 
@@ -339,7 +348,8 @@ impl SessionManager {
         if !info.running {
             return Err(format!("Terminal {name} has ended, so it takes no input."));
         }
-        let title = type_title(&info.name, &info.command);
+        let running = terminal.masker().mask(&info.command);
+        let title = type_title(&info.name, running.as_deref().unwrap_or(&info.command));
         let input = serde_json::json!({
             "terminal": info.name,
             "command": info.command,
@@ -353,10 +363,9 @@ impl SessionManager {
         let waited = terminal
             .wait(None, tokio::time::Instant::now() + Duration::from_secs(2))
             .await;
-        let (project, _) = self.command_env(chat_id).await;
         let mut answer = state_line(&terminal, waited, None, false);
         answer.push('\n');
-        answer.push_str(&new_output(&terminal, &Masker::new(&project)));
+        answer.push_str(&self.unread_output(chat_id, &terminal).await);
         Ok(answer)
     }
 
@@ -376,10 +385,9 @@ impl SessionManager {
                 .wait(None, tokio::time::Instant::now() + Duration::from_secs(5))
                 .await;
         }
-        let (project, _) = self.command_env(chat_id).await;
         let mut answer = state_line(&terminal, Waited::Ended, None, false);
         answer.push('\n');
-        answer.push_str(&new_output(&terminal, &Masker::new(&project)));
+        answer.push_str(&self.unread_output(chat_id, &terminal).await);
         Ok(answer)
     }
 
@@ -559,6 +567,53 @@ mod tests {
             type_title("t2", "tail -f `ls -t | head -1`"),
             "Type into terminal t2 (tail -f `ls -t | head -1`)"
         );
+    }
+
+    #[tokio::test]
+    async fn a_command_keeps_hiding_the_secrets_it_was_started_with() {
+        let vars = ghost_process::process_env();
+        let env = std::sync::Arc::new(ghost_process::ResolvedEnv {
+            vars,
+            source: ghost_process::EnvSource::Fallback {
+                reason: "test".into(),
+            },
+            warnings: Vec::new(),
+            resolved_at_ms: 0,
+        });
+        let shell = agent_terminals::shells(&env).remove(0);
+        let value = ["started", "with", "this", "one"].join("-");
+        let given = ChatEnv::new(
+            None,
+            vec![crate::project_env::OpenVar {
+                name: "TOKEN".into(),
+                secret: true,
+                value: Some(value.clone().into()),
+                updated_at: 0,
+            }],
+        );
+        let rt = tokio::runtime::Handle::current();
+        let spawner = ghost_process::Spawner::new(
+            ghost_process::LeftoverRegistry::disabled(),
+            rt.clone(),
+        );
+        let folder = tempfile::tempdir().expect("a folder");
+        let terminal = AgentTerminals::new(spawner, rt)
+            .start(StartSpec {
+                chat_id: "chat".into(),
+                command: format!("echo {value}"),
+                shell,
+                folder: folder.path().to_path_buf(),
+                env,
+                set_env: agent_terminals::quiet_env(),
+                masker: Masker::new(&given),
+                guard: Box::new(()),
+            })
+            .await
+            .expect("a command");
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+        assert_eq!(terminal.wait(None, deadline).await, Waited::Ended);
+        // The project's variables could not be read again since, or the secret is gone there.
+        assert_eq!(new_output(&terminal, &Masker::default()), "[secret TOKEN]");
     }
 
     #[test]

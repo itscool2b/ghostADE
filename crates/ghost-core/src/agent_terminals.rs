@@ -29,6 +29,8 @@ use serde::Serialize;
 use tokio::io::AsyncReadExt;
 use tokio::sync::watch;
 
+use crate::project_env::Masker;
+
 /// Commands that run at once in one chat.
 pub const MAX_RUNNING_PER_CHAT: usize = 4;
 /// Commands that run at once in the app, apart from the person's own terminals.
@@ -355,6 +357,9 @@ pub struct Terminal {
     control: Mutex<Option<ProcessControl>>,
     /// Where the agent's next read starts.
     agent_offset: Mutex<u64>,
+    /// Hides the secrets the command was started with, for as long as anybody reads it: it may
+    /// print them whatever became of them in the project.
+    masker: Masker,
     /// The chat's folder, held until the command ends.
     guard: Mutex<Option<Box<dyn Send + Sync>>>,
 }
@@ -362,6 +367,10 @@ pub struct Terminal {
 impl Terminal {
     pub fn info(&self) -> AgentTerminalInfo {
         lock(&self.info).clone()
+    }
+
+    pub(crate) fn masker(&self) -> &Masker {
+        &self.masker
     }
 
     fn running(&self) -> bool {
@@ -446,6 +455,8 @@ pub struct StartSpec {
     /// Set after the scrub: the project's variables, the worktree's port, and what keeps
     /// programs from waiting on a pager or a prompt.
     pub set_env: Vec<(OsString, OsString)>,
+    /// Hides the secrets among them in what the agent reads.
+    pub masker: Masker,
     /// Holds the folder while the command runs.
     pub guard: Box<dyn Send + Sync>,
 }
@@ -555,6 +566,7 @@ impl AgentTerminals {
                 input: Mutex::new(None),
                 control: Mutex::new(None),
                 agent_offset: Mutex::new(0),
+                masker: spec.masker,
                 guard: Mutex::new(Some(spec.guard)),
             });
             terminals.push(Arc::clone(&terminal));
@@ -834,9 +846,9 @@ pub const AGENT_CHARS: usize = 30_000;
 const AGENT_HEAD_CHARS: usize = 4_000;
 
 /// Output as an agent reads it: UTF-8, without colour and cursor codes, each line as it was
-/// left after any carriage returns (a progress bar's last state), and cut to [`AGENT_CHARS`]
-/// with its start and end kept.
-pub fn agent_text(bytes: &[u8]) -> String {
+/// left after any carriage returns (a progress bar's last state), its secrets hidden, and only
+/// then cut to [`AGENT_CHARS`] with its start and end kept: half a secret is not known as one.
+pub fn agent_text(bytes: &[u8], masker: &Masker) -> String {
     let text = strip_codes(&String::from_utf8_lossy(bytes));
     let mut lines = Vec::new();
     for line in text.split('\n') {
@@ -846,7 +858,8 @@ pub fn agent_text(bytes: &[u8]) -> String {
             None => line,
         });
     }
-    cut(&lines.join("\n"))
+    let text = lines.join("\n");
+    cut(masker.mask(&text).as_deref().unwrap_or(&text))
 }
 
 fn cut(text: &str) -> String {
@@ -985,7 +998,10 @@ mod tests {
     #[test]
     fn an_agent_reads_plain_lines() {
         let raw = b"\x1b[32mok\x1b[0m 3 tests\r\n10%\r50%\r100%\ndone\x1b]0;title\x07!\n";
-        assert_eq!(agent_text(raw), "ok 3 tests\n100%\ndone!\n");
+        assert_eq!(
+            agent_text(raw, &Masker::default()),
+            "ok 3 tests\n100%\ndone!\n"
+        );
     }
 
     #[test]
@@ -995,11 +1011,35 @@ mod tests {
             "a".repeat(AGENT_HEAD_CHARS),
             "b".repeat(AGENT_CHARS * 2)
         );
-        let cut = agent_text(text.as_bytes());
+        let cut = agent_text(text.as_bytes(), &Masker::default());
         assert!(cut.starts_with(&"a".repeat(AGENT_HEAD_CHARS)));
         assert!(cut.ends_with(&"b".repeat(100)));
         assert!(cut.contains("characters left out"));
         assert!(cut.chars().count() < AGENT_CHARS + 100);
+    }
+
+    #[test]
+    fn a_secret_where_long_output_is_cut_is_hidden_whole() {
+        let secret = ["cut", "right", "through", "the", "middle"].join("-");
+        let env = crate::project_env::ChatEnv::new(
+            None,
+            vec![crate::project_env::OpenVar {
+                name: "TOKEN".into(),
+                secret: true,
+                value: Some(secret.clone().into()),
+                updated_at: 0,
+            }],
+        );
+        // Every place the edge can fall in it.
+        for before in 0..=secret.len() {
+            let text = format!(
+                "{}{secret}{}",
+                "a".repeat(AGENT_HEAD_CHARS - before),
+                "b".repeat(AGENT_CHARS * 2)
+            );
+            let shown = agent_text(text.as_bytes(), &Masker::new(&env));
+            assert!(!shown.contains(&secret[..4]), "{before} before the edge");
+        }
     }
 
     #[test]
@@ -1106,6 +1146,7 @@ mod tests {
             folder: folder.into(),
             env: real_env(),
             set_env: quiet_env(),
+            masker: Masker::default(),
             guard: Box::new(()),
         }
     }
@@ -1186,7 +1227,8 @@ mod tests {
         // The agent reads at an offset of its own, which the windows' reads do not move.
         let (bytes, skipped) = terminal.take_for_agent();
         assert_eq!(skipped, 0);
-        assert!(agent_text(&bytes).contains("hello-from-the-agent"));
+        let text = agent_text(&bytes, &Masker::default());
+        assert!(text.contains("hello-from-the-agent"));
         assert!(terminal.take_for_agent().0.is_empty());
         // Started, then ended, in that order, however fast the command was. The end is told
         // just after readers can see it (its folder is let go first), so it may come a moment

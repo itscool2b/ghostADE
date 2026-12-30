@@ -61,6 +61,15 @@ pub(crate) enum BotMsg {
     },
     /// Leaves a line in the chat.
     Note { line: String },
+    /// Answers the messages that wait, the next one first; with `hold`, once all of them are held.
+    Queue {
+        hold: bool,
+        reply: oneshot::Sender<Result<Vec<QueuedPrompt>, SessionError>>,
+    },
+    /// Answers what hides the secrets the chat's agent was given.
+    Masker {
+        reply: oneshot::Sender<Result<crate::project_env::Masker, SessionError>>,
+    },
 }
 
 impl BotMsg {
@@ -69,6 +78,8 @@ impl BotMsg {
             BotMsg::Ask { reply, .. } => drop(reply.send(Err(error))),
             BotMsg::TakeBack { reply, .. } => drop(reply.send(Err(error))),
             BotMsg::Stop { reply, .. } => drop(reply.send(Err(error))),
+            BotMsg::Queue { reply, .. } => drop(reply.send(Err(error))),
+            BotMsg::Masker { reply } => drop(reply.send(Err(error))),
             BotMsg::Note { .. } => {}
         }
     }
@@ -106,6 +117,16 @@ impl ChatActor {
                     None,
                 );
                 self.flush();
+            }
+            BotMsg::Queue { hold, reply } => {
+                if hold {
+                    self.hold_queue(HoldCause::Bot);
+                }
+                drop(reply.send(Ok(self.queued_prompts())));
+            }
+            BotMsg::Masker { reply } => {
+                let given = self.env.as_ref().map(|env| env.masker.clone());
+                drop(reply.send(Ok(given.unwrap_or_default())));
             }
         }
     }
