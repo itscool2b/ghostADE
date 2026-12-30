@@ -54,9 +54,40 @@ and every part of Ghost reachable from the phone. Android is a later, separate a
    reuses its id when the host supports retry receipts.
 9. **Forget a computer** in Settings: its key is deleted here and the computer stops accepting it.
 
-Each of these needs the computer's Ghost to offer it (`ready.features`: `control`, `review`, `memory`,
-`screens`, `tasks`, `attachments`, `chat_images_v1`, `chat_accounts_v1`, `message_ids_v1`). With an older Ghost the app leaves the control out and never sends
-the operation.
+A computer advertises the controls a phone may use in `ready.features`. Along with `control`,
+`review`, `memory`, `screens`, `tasks`, `attachments`, `chat_images_v1`, `chat_accounts_v1`
+and `message_ids_v1`, Ghost offers these choices where available.
+
+- **No folder** in New work starts a chat in **Chats**, above the projects. Work on its own
+  branch still needs a project. A phone discovers Chats in the computer's project list.
+- **Speed** appears with the model and thinking level when the agent offers it and the computer
+  advertises `speed_v1`. The phone asks before choosing a speed the computer marks as faster.
+- **Link a bot** in the Inbox uses `bot_asks_v1`. Compare the number with the one the bot
+  shows. Approving requires device authentication. A missing number, a withdrawn question or
+  a locked phone grants no access. New grants cover chat work. Additional rights are a separate
+  choice on the computer.
+- **Checks** under a turn open the end of the masked output. **Send to the agent** sends the
+  failure only while that run is current. **Send now** directs text to a particular running
+  turn when the agent accepts it. The ordinary send button still queues. A chat waiting for its
+  usage limit shows the time it will continue and offers **Go on now** and **Do not**.
+- **Schedules** appears in a project and in New work. The phone can turn a schedule off or
+  start it once after confirmation and device authentication. The computer checks the schedule
+  version and applies its saved permissions. These schedule, check, limit and steering actions
+  use `phone_work_v1`, offered only to the iPhone app.
+
+### Earlier versions
+
+The connection stays at protocol version 1. The ready messages from the desktop tests are kept
+in `apps/ios/GhostKit/Tests/GhostWireTests/Fixtures`.
+
+| Data from the computer | What the 0.31 phone reads |
+| --- | --- |
+| Ready, pairing and notifications | Feature names are strings. Unknown names enable no actions. No bot request is subscribed to until the phone asks. |
+| Overview, chat and project folders | Chats without a folder have ordinary string IDs. Optional marks, snooze times and extra project flags can be ignored. |
+| Chat status, snapshots and live work | Optional continuation times, other outstanding permission requests and sender details are additional fields. Existing fields still decode. |
+| Model and thinking choices | The new speed choices and cost notices can be ignored. |
+| Turn start and end, steering status and queue | Unknown origins fall back to the previous text-based display. Additional sender, step, position and speed fields can be ignored. |
+| Schedule and check details | Responses only follow an explicit request from a newer phone. |
 
 ## Notifications
 

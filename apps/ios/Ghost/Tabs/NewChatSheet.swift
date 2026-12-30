@@ -118,6 +118,12 @@ struct NewChatSheet: View {
                         .fieldGround()
                     }
                 }
+                if computer.offersPhoneWork, let project, !asTask {
+                    ScheduleButton(computer: computer, project: project) { route in
+                        dismiss()
+                        opened(route)
+                    }
+                }
                 field("Agent") {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
