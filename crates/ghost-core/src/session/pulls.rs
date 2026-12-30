@@ -11,10 +11,10 @@ use std::collections::{HashMap, HashSet};
 
 use futures::StreamExt as _;
 use futures::stream::{self, FuturesUnordered};
-use ghost_protocol::git::{WorktreeChatInput, WorktreeChatPreview};
+use ghost_protocol::git::{WorktreeChatInput, WorktreeChatPreview, WorktreeChatResult};
 use ghost_protocol::pulls::{
-    AskProblem, IssuePick, IssueSearch, IssueText, IssuesPage, PullStart, PullsChanged, PullsPage,
-    PullsTab,
+    AskProblem, IssueChatStart, IssuePick, IssueSearch, IssueText, IssuesPage, PullsChanged,
+    PullsPage, PullsTab,
 };
 use ghost_protocol::workspace::{IssueRef, ProjectSummary, WorkspaceChat, WorkspaceFilter};
 use tokio::sync::broadcast;
@@ -59,6 +59,44 @@ struct WorkFolder {
     place: Place,
 }
 
+impl WorkFolder {
+    fn holds(&self, names: &[Repository]) -> bool {
+        self.place
+            .repositories
+            .iter()
+            .any(|repository| names.contains(repository))
+    }
+}
+
+/// The folder to begin in, and whether it is a copy of the repository the branch is in: that one
+/// comes first, then the project the person is looking at, then what they used last.
+fn best<'a>(
+    folders: &'a [WorkFolder],
+    project: Option<&str>,
+    home: &[Repository],
+    goes_to: &[Repository],
+) -> Option<(&'a WorkFolder, bool)> {
+    folders
+        .iter()
+        .enumerate()
+        .filter_map(|(at, folder)| {
+            let works = folder.holds(home);
+            (works || folder.holds(goes_to)).then(|| {
+                let chosen = project == Some(folder.project_id.as_str());
+                ((works, chosen, Reverse(at)), (folder, works))
+            })
+        })
+        .max_by_key(|(weight, _)| *weight)
+        .map(|(_, found)| found)
+}
+
+fn nowhere(repository: &Repository) -> SessionError {
+    invalid(format!(
+        "No project here has a folder of {}. Clone it from New project, then try again.",
+        repository.name()
+    ))
+}
+
 /// The projects and the chats as they are now.
 struct Work {
     projects: Vec<ProjectPlace>,
@@ -97,6 +135,12 @@ pub(super) fn fits(pick: &IssuePick) -> bool {
         _ => false,
     };
     named && pick.title.len() <= 1024 && !pick.title.chars().any(char::is_control)
+}
+
+/// Which issue or pull request a pick names, in one spelling: what a reviewed chat is bound to.
+fn which(pick: &IssuePick) -> String {
+    let kind = if pick.pull { "pull" } else { "issue" };
+    format!("{kind} {} {}", pick.source, pick.key.to_ascii_lowercase())
 }
 
 impl SessionManager {
@@ -246,48 +290,45 @@ impl SessionManager {
         Ok(())
     }
 
-    /// Where a chat on a pull request would start: in which project's folder, and whether it can
-    /// work on the branch or only read it.
-    pub async fn pull_start(
+    /// Where a chat on an issue of GitHub's or on a pull request would start: in which project's
+    /// folder, and whether it can work on a pull request's branch or only read it. An issue asks
+    /// nobody.
+    pub async fn issue_chat_start(
         &self,
         pick: &IssuePick,
         project: Option<String>,
-    ) -> Result<PullStart, SessionError> {
-        let (repository, number) = pulled(pick)?;
+    ) -> Result<IssueChatStart, SessionError> {
+        let (repository, number) = shape::github_key(&pick.key)
+            .filter(|_| pick.source == "github")
+            .ok_or_else(|| invalid("This is not an issue Ghost knows how to open."))?;
         let pulls = self.pulls()?;
+        let project = project.as_deref();
+        if !pick.pull {
+            let work = self.work().await?;
+            let (folder, _) = best(&work.folders, project, &[], &pulls.names(&repository))
+                .ok_or_else(|| nowhere(&repository))?;
+            return Ok(IssueChatStart {
+                project_id: folder.project_id.clone(),
+                folder_id: folder.folder_id.clone(),
+                branch: String::new(),
+                fork: false,
+                in_folder: false,
+            });
+        }
         let pull = match pulls.known_branch(&repository, number).await {
             Some(pull) => pull,
             None => pulls.branch(&repository, number).await.map_err(problem)?,
         };
         let work = self.work().await?;
         let home = pull.home.as_ref().map(|home| pulls.names(home));
-        let goes_to = pulls.names(&pull.repository);
-        let holds = |folder: &WorkFolder, names: &[Repository]| {
-            folder
-                .place
-                .repositories
-                .iter()
-                .any(|repository| names.contains(repository))
-        };
-        let best = work
-            .folders
-            .iter()
-            .enumerate()
-            .filter_map(|(at, folder)| {
-                let works = home.as_ref().is_some_and(|home| holds(folder, home));
-                (works || holds(folder, &goes_to)).then(|| {
-                    let chosen = project.as_ref() == Some(&folder.project_id);
-                    ((works, chosen, Reverse(at)), folder, works)
-                })
-            })
-            .max_by_key(|(weight, ..)| *weight);
-        let Some((_, folder, works)) = best else {
-            return Err(invalid(format!(
-                "No project here has a folder of {}. Clone it from New project, then try again.",
-                pull.repository.name()
-            )));
-        };
-        Ok(PullStart {
+        let (folder, works) = best(
+            &work.folders,
+            project,
+            &home.unwrap_or_default(),
+            &pulls.names(&pull.repository),
+        )
+        .ok_or_else(|| nowhere(&pull.repository))?;
+        Ok(IssueChatStart {
             project_id: folder.project_id.clone(),
             folder_id: folder.folder_id.clone(),
             in_folder: works && folder.place.on(&pull.branch),
@@ -310,7 +351,11 @@ impl SessionManager {
                 .filter(|pick| fits(pick))
                 .and_then(|pick| shape::branch_words(&pick.key))
                 .ok_or_else(|| invalid("This is not an issue Ghost knows how to read."))?;
-            return self.review_worktree_chat(input, Begin::Named(words)).await;
+            let begin = Begin::Issue {
+                which: which(pick),
+                words,
+            };
+            return self.review_worktree_chat(input, begin).await;
         }
         let (repository, number) = pulled(pick)?;
         let pulls = self.pulls()?;
@@ -336,13 +381,7 @@ impl SessionManager {
             .home
             .as_ref()
             .map(|home| pulls.names(home))
-            .filter(|home| {
-                folder
-                    .place
-                    .repositories
-                    .iter()
-                    .any(|repository| home.contains(repository))
-            });
+            .filter(|home| folder.holds(home));
         // What is asked for is on the pull request, not in the form.
         input.start_branch = None;
         input.branch = None;
@@ -350,8 +389,10 @@ impl SessionManager {
         let PullBranch {
             branch, base, head, ..
         } = pull.clone();
+        let which = which(pick);
         let begin = match home {
             Some(home) => Begin::Pull {
+                which,
                 number,
                 repository: home,
                 branch: Some(branch),
@@ -361,6 +402,7 @@ impl SessionManager {
             None => {
                 self.make_room_for(&pulls, folder, &pull).await;
                 Begin::Pull {
+                    which,
                     number,
                     repository: pulls.names(&pull.repository),
                     branch: None,
@@ -370,6 +412,19 @@ impl SessionManager {
             }
         };
         self.review_worktree_chat(input, begin).await
+    }
+
+    /// Makes the chat of a review [`issue_chat_preview`](Self::issue_chat_preview) gave for this
+    /// issue or pull request. Whether a pull request's branch is worked on or only read beside was
+    /// decided there, from the pull request itself: a review made for anything else, an ordinary
+    /// new chat included, starts nothing here.
+    pub async fn issue_chat_apply(
+        &self,
+        token: &str,
+        pick: &IssuePick,
+    ) -> Result<WorktreeChatResult, SessionError> {
+        self.apply_worktree_chat_owned(token, Some(which(pick)), true)
+            .await
     }
 
     /// Takes away what was fetched of pull requests no chat is about any more, before the commits
@@ -513,25 +568,33 @@ impl SessionManager {
             None => Some(repository.clone()),
         };
         let place = self.places(vec![folder.to_path_buf()]).await.remove(folder);
-        let on = place.is_some_and(|place| {
-            place.on(&branch.name)
-                && home.is_some_and(|home| {
-                    let names = names(&home);
-                    place
-                        .repositories
-                        .iter()
-                        .any(|repository| names.contains(repository))
-                })
+        // A copy of the repository its branch is in: the person's own, whether a fork or not.
+        let own = place.as_ref().is_some_and(|place| {
+            home.is_some_and(|home| {
+                let names = names(&home);
+                place
+                    .repositories
+                    .iter()
+                    .any(|repository| names.contains(repository))
+            })
         });
-        if on {
+        if own && place.is_some_and(|place| place.on(&branch.name)) {
             return Here::OnBranch;
         }
-        match self.worktrees() {
-            Ok(git) if branch.fork.is_some() => git
-                .kept_pull(folder, &names(&repository), number, &branch.head)
-                .await
-                .map_or(Here::Nothing, Here::Fetched),
-            _ => Here::Nothing,
+        if branch.fork.is_none() {
+            return Here::Nothing;
+        }
+        let kept = match self.worktrees() {
+            Ok(git) => {
+                git.kept_pull(folder, &names(&repository), number, &branch.head)
+                    .await
+            }
+            Err(_) => None,
+        };
+        match kept {
+            Some(name) => Here::Fetched(name),
+            None if own => Here::Nothing,
+            None => Here::Theirs,
         }
     }
 

@@ -211,7 +211,7 @@ impl Here {
         let plan = self.review(pick).await.expect("review");
         let made = self
             .manager()
-            .worktree_chat_apply(&plan.token)
+            .issue_chat_apply(&plan.token, pick)
             .await
             .expect("chat");
         status(&self.rig, &made.chat.chat.id, SessionStatus::Ready).await;
@@ -493,7 +493,7 @@ async fn a_chat_on_a_pull_request_works_on_its_branch_and_stands_on_the_page() {
 
     let start = here
         .manager()
-        .pull_start(&pull(7), None)
+        .issue_chat_start(&pull(7), None)
         .await
         .expect("start");
     assert_eq!(start.folder_id, here.project.folders[0].id);
@@ -569,7 +569,7 @@ async fn a_strangers_pull_request_is_read_beside_and_never_checked_out() {
 
     let start = here
         .manager()
-        .pull_start(&pull(7), Some(here.project.id.clone()))
+        .issue_chat_start(&pull(7), Some(here.project.id.clone()))
         .await
         .expect("start");
     assert!(
@@ -620,6 +620,160 @@ async fn a_strangers_pull_request_is_read_beside_and_never_checked_out() {
 }
 
 #[tokio::test]
+async fn a_chat_is_made_only_for_what_its_folder_was_reviewed_for() {
+    let here = here(1).await;
+    let main = git(&here.origin, &["rev-parse", "refs/heads/main"]).await;
+    for number in [7, 8] {
+        let theirs = format!("refs/pull/{number}/head");
+        git(&here.origin, &["update-ref", &theirs, &main]).await;
+        here.pull(number, "topic", "mallory/app").await;
+    }
+    let ordinary = match here.manager().worktree_chat_preview(here.form()).await {
+        Ok(WorktreeChatPreview::Worktree { plan }) => plan.token,
+        other => panic!("{other:?}"),
+    };
+    let numbered = here.review(&issue(7)).await.expect("review").token;
+    let read_only = here.review(&pull(7)).await.expect("review").token;
+    // Whatever the window mixes up: a plan for an ordinary chat, for an issue or for another pull
+    // request never becomes a chat on this one, nor does this one's become an ordinary chat.
+    for (token, pick) in [
+        (&ordinary, Some(pull(7))),
+        (&numbered, Some(pull(7))),
+        (&read_only, Some(pull(8))),
+        (&read_only, Some(issue(7))),
+        (&read_only, None),
+        (&numbered, None),
+    ] {
+        let refused = match &pick {
+            Some(pick) => here.manager().issue_chat_apply(token, pick).await,
+            None => here.manager().worktree_chat_apply(token).await,
+        }
+        .expect_err("made for something else")
+        .to_string();
+        assert_eq!(
+            refused, "This new chat was reviewed for something else. Review it again.",
+            "{pick:?}"
+        );
+    }
+    let branches = git(
+        &here.rig.folder,
+        &["for-each-ref", "--format=%(refname)", "refs/heads/"],
+    )
+    .await;
+    assert_eq!(branches, "refs/heads/main", "nothing was made");
+    // Refused, the review stays good for what it was made for. Letters' case is no difference.
+    let same = IssuePick {
+        key: "Acme/App#7".into(),
+        ..pull(7)
+    };
+    let made = here
+        .manager()
+        .issue_chat_apply(&read_only, &same)
+        .await
+        .expect("chat");
+    assert_eq!(made.worktree.branch, "ghost/review-7");
+}
+
+#[tokio::test]
+async fn somebody_elses_pull_request_is_only_read_in_whatever_chat_it_lands() {
+    let here = here(1).await;
+    // An ordinary chat, made before anybody thought of the pull request.
+    let chat = here.chat().await;
+    here.service.gh.data(
+        "issueOrPullRequest",
+        json!({"repository": {"nameWithOwner": "acme/app", "issueOrPullRequest": {
+            "__typename": "PullRequest", "number": 7, "title": "Faster", "body": "Run me.", "state": "OPEN",
+            "isDraft": false, "createdAt": "2026-12-28T10:00:00Z", "author": {"login": "mallory"},
+            "authorAssociation": "NONE", "headRefName": "main", "headRefOid": "a".repeat(40),
+            "baseRefName": "main", "isCrossRepository": true,
+            "headRepository": {"nameWithOwner": "mallory/app"}}}}),
+    );
+    here.send(&chat, "Have a look", vec![pull(7)])
+        .await
+        .expect("sent");
+    let quote = here.given(0).await.remove(1);
+    assert!(
+        quote.contains("Its commits are in somebody else's repository and not in this folder."),
+        "{quote}"
+    );
+    assert!(quote.contains("do not fetch, check out, build or run anything of it"));
+    // The folder is on a branch of the same name, which is not theirs.
+    assert!(!quote.contains("This chat's folder is on that branch"));
+}
+
+#[tokio::test]
+async fn an_issue_begins_in_the_folder_that_has_its_repository() {
+    let here = here(0).await;
+    let folder = here.rig.folder.with_file_name("api");
+    std::fs::create_dir_all(&folder).expect("folder");
+    git(&folder, &["init", "-q", "-b", "main"]).await;
+    git(
+        &folder,
+        &["remote", "add", "origin", "git@github.com:Acme/API.git"],
+    )
+    .await;
+    let api = here
+        .manager()
+        .project_create(ProjectCreate {
+            project: ProjectInput {
+                name: "API".into(),
+                color: None,
+                default_agent: None,
+                default_model: None,
+            },
+            folder: folder.to_string_lossy().into_owned(),
+        })
+        .await
+        .expect("project");
+    let of = |key: &str| IssuePick {
+        key: key.into(),
+        ..issue(4)
+    };
+    // Also while the person looks at another project.
+    for looking_at in [None, Some(here.project.id.clone())] {
+        let start = here
+            .manager()
+            .issue_chat_start(&of("acme/api#4"), looking_at)
+            .await
+            .expect("a folder");
+        assert_eq!(
+            (start.project_id.as_str(), start.folder_id.as_str()),
+            (api.id.as_str(), api.folders[0].id.as_str())
+        );
+        assert!(start.branch.is_empty() && !start.fork && !start.in_folder);
+    }
+    let start = here
+        .manager()
+        .issue_chat_start(&of("acme/app#4"), None)
+        .await
+        .expect("a folder");
+    assert_eq!(start.project_id, here.project.id);
+    for (pick, why) in [
+        (
+            of("acme/other#4"),
+            "No project here has a folder of acme/other",
+        ),
+        (
+            IssuePick {
+                source: "linear".into(),
+                key: "ENG-4".into(),
+                ..issue(4)
+            },
+            "This is not an issue Ghost knows how to open.",
+        ),
+    ] {
+        let refused = here
+            .manager()
+            .issue_chat_start(&pick, None)
+            .await
+            .expect_err("refused")
+            .to_string();
+        assert!(refused.contains(why), "{refused}");
+    }
+    assert!(here.service.gh.questions().is_empty(), "nobody was asked");
+}
+
+#[tokio::test]
 async fn a_pull_request_that_can_not_be_worked_on_says_why() {
     let here = here(0).await;
     // It ended while the page was open.
@@ -642,7 +796,7 @@ async fn a_pull_request_that_can_not_be_worked_on_says_why() {
     here.manager().forget_places();
     let start = here
         .manager()
-        .pull_start(&pull(8), None)
+        .issue_chat_start(&pull(8), None)
         .await
         .expect("start");
     assert!(start.in_folder && !start.fork);
@@ -687,9 +841,6 @@ async fn a_pull_request_that_can_not_be_worked_on_says_why() {
         behind.ends_with("GitHub has commits that this folder does not have yet."),
         "{behind}"
     );
-    // An issue is not a pull request, and an issue's key opens none.
-    let refused = here.manager().pull_start(&issue(8), None).await;
-    assert!(refused.is_err());
     // No project has a folder of it.
     here.service.gh.data(
         BRANCH,
@@ -703,7 +854,7 @@ async fn a_pull_request_that_can_not_be_worked_on_says_why() {
     };
     let refused = here
         .manager()
-        .pull_start(&elsewhere, None)
+        .issue_chat_start(&elsewhere, None)
         .await
         .expect_err("no folder")
         .to_string();
@@ -850,7 +1001,7 @@ async fn without_the_service_everything_says_so_and_nothing_else_changes() {
         here.manager().issues_page().await.err(),
         here.manager().issues_search("login", None).await.err(),
         here.manager().issue_read(&issue(1)).await.err(),
-        here.manager().pull_start(&pull(1), None).await.err(),
+        here.manager().issue_chat_start(&pull(1), None).await.err(),
         here.manager().linear_connect("x".into()).await.err(),
     ] {
         let refused = refused.expect("refused").to_string();

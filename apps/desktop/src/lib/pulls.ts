@@ -4,6 +4,7 @@ import {
   type AskProblem,
   type AskTrouble,
   commands,
+  type IssueChatStart,
   type IssuePick,
   type IssueRef,
   type IssueRow,
@@ -14,12 +15,12 @@ import {
   type PullGroup,
   type PullReason,
   type PullRow,
-  type PullStart,
   type PullsChanged,
   type PullsPage,
   type PullsTab,
   type WorktreeChatInput,
   type WorktreeChatPreview,
+  type WorktreeChatResult,
 } from "../bindings";
 import { errorMessage } from "./errors";
 import { settle } from "./ipc";
@@ -43,10 +44,12 @@ export interface PullsApi {
   stop(tab: PullsTab): Promise<void>;
   search(words: string, projectId: string | null): Promise<IssueSearch>;
   read(pick: IssuePick): Promise<IssueText>;
-  /** Where a chat on a pull request would start. */
-  start(pick: IssuePick, projectId: string | null): Promise<PullStart>;
+  /** Where a chat on an issue of GitHub's or on a pull request would start. */
+  start(pick: IssuePick, projectId: string | null): Promise<IssueChatStart>;
   /** Reviews a new chat's folder for an issue or a pull request, as New chat does for any other. */
   preview(input: WorktreeChatInput, pick: IssuePick): Promise<WorktreeChatPreview>;
+  /** Makes the chat of a review that was made for this one; Rust refuses any other. */
+  apply(token: string, pick: IssuePick): Promise<WorktreeChatResult>;
   linearConnect(key: string): Promise<void>;
   linearDisconnect(): Promise<void>;
   /** Whose issues are listed: a team's, or with `null` those assigned to the person. */
@@ -66,8 +69,9 @@ export const pullsApi: PullsApi = {
   stop: (tab) => nothing(settle(commands.pullsStop(tab))),
   search: (words, projectId) => settle(commands.issuesSearch(words, projectId)),
   read: (pick) => settle(commands.issueRead(pick)),
-  start: (pick, projectId) => settle(commands.pullStart(pick, projectId)),
+  start: (pick, projectId) => settle(commands.issueChatStart(pick, projectId)),
   preview: (input, pick) => settle(commands.issueChatPreview(input, pick)),
+  apply: (token, pick) => settle(commands.issueChatApply(token, pick)),
   linearConnect: (key) => nothing(settle(commands.linearConnect(key))),
   linearDisconnect: () => nothing(settle(commands.linearDisconnect())),
   linearTeam: (team) => nothing(settle(commands.linearTeam(team))),

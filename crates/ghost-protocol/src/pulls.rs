@@ -293,11 +293,12 @@ pub struct IssueText {
     pub others: u32,
 }
 
-/// Where a chat on a pull request starts.
+/// Where a chat on an issue or a pull request starts.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
-pub struct PullStart {
+pub struct IssueChatStart {
     pub project_id: String,
     pub folder_id: String,
+    /// The pull request's; empty for an issue, whose chat gets a branch of its own.
     pub branch: String,
     /// Somebody else's repository: the chat reads and reviews, on a branch of its own.
     pub fork: bool,

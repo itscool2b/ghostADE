@@ -174,6 +174,56 @@ impl Rig {
     }
 }
 
+/// Once for real, and only by hand: what GitHub says of one repository through the `gh` of this
+/// computer. It only reads, and it prints counts and nothing anybody wrote.
+#[tokio::test]
+#[ignore = "asks GitHub through this computer's gh; GHOST_REAL_PULLS=owner/repository names one"]
+async fn the_real_github_answers_for_one_repository() {
+    let name = std::env::var("GHOST_REAL_PULLS").expect("GHOST_REAL_PULLS=owner/repository");
+    let dir = tempfile::tempdir().unwrap();
+    let env = EnvResolver::fixed(ghost_process::ResolvedEnv {
+        vars: ghost_process::process_env(),
+        source: ghost_process::EnvSource::Fallback {
+            reason: "one real look".into(),
+        },
+        warnings: Vec::new(),
+        resolved_at_ms: 0,
+    });
+    let pulls = Pulls::open(
+        dir.path(),
+        env,
+        LeftoverRegistry::disabled(),
+        Err("No key is kept here.".into()),
+    );
+    let names = [name.as_str()];
+    let began = Instant::now();
+    for tab in [PullsTab::Pulls, PullsTab::Issues] {
+        pulls.refresh(tab, want(&names, true)).await;
+        while lock(&pulls.known).half(tab).round.is_some() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+    let took = began.elapsed();
+    let page = pulls.pulls_page(&projects(&names), &[]).await;
+    let issues = pulls.issues_page(&projects(&names), &[]).await;
+    assert!(page.problem.is_none(), "{:?}", page.problem);
+    assert!(issues.problem.is_none(), "{:?}", issues.problem);
+    let of = |group| page.pulls.iter().filter(|row| row.group == group).count();
+    println!(
+        "{} open pull requests, {} listed: {} need the person, {} wait, {} drafts; {} ended lately; {} with checks; {} open issues, {} listed; {} ms",
+        page.repositories[0].open,
+        page.repositories[0].listed,
+        of(PullGroup::NeedsYou),
+        of(PullGroup::Waiting),
+        of(PullGroup::Drafts),
+        of(PullGroup::Done),
+        page.pulls.iter().filter(|row| row.checks.is_some()).count(),
+        issues.repositories[0].open,
+        issues.repositories[0].listed,
+        took.as_millis(),
+    );
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_round_asks_lists_and_details_and_the_next_opening_shows_them_at_once() {
     let rig = rig();

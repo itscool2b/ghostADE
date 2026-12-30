@@ -10,9 +10,10 @@ use crate::{
     state::AppState,
 };
 use ghost_core::session::SessionManager;
-use ghost_protocol::git::{WorktreeChatInput, WorktreeChatPreview};
+use ghost_protocol::git::{WorktreeChatInput, WorktreeChatPreview, WorktreeChatResult};
 use ghost_protocol::pulls::{
-    IssuePick, IssueSearch, IssueText, IssuesPage, PullStart, PullsChanged, PullsPage, PullsTab,
+    IssueChatStart, IssuePick, IssueSearch, IssueText, IssuesPage, PullsChanged, PullsPage,
+    PullsTab,
 };
 use tauri::{Emitter, Manager, State, Webview};
 
@@ -112,18 +113,18 @@ pub async fn issue_read(
     Ok(manager(&state)?.issue_read(&pick).await?)
 }
 
-/// Where a chat on a pull request would start.
+/// Where a chat on an issue of GitHub's or on a pull request would start.
 #[tauri::command]
 #[specta::specta]
-pub async fn pull_start(
+pub async fn issue_chat_start(
     state: State<'_, AppState>,
     pick: IssuePick,
     project_id: Option<String>,
-) -> Result<PullStart, AppError> {
-    Ok(manager(&state)?.pull_start(&pick, project_id).await?)
+) -> Result<IssueChatStart, AppError> {
+    Ok(manager(&state)?.issue_chat_start(&pick, project_id).await?)
 }
 
-/// Reviews a new chat's worktree for an issue or a pull request; `worktree_chat_apply` makes it.
+/// Reviews a new chat's worktree for an issue or a pull request; `issue_chat_apply` makes it.
 #[tauri::command]
 #[specta::specta]
 pub async fn issue_chat_preview(
@@ -132,6 +133,17 @@ pub async fn issue_chat_preview(
     pick: IssuePick,
 ) -> Result<WorktreeChatPreview, AppError> {
     Ok(state.sessions()?.issue_chat_preview(input, &pick).await?)
+}
+
+/// Makes the chat of a review that was made for this issue or pull request, and for no other.
+#[tauri::command]
+#[specta::specta]
+pub async fn issue_chat_apply(
+    state: State<'_, AppState>,
+    token: String,
+    pick: IssuePick,
+) -> Result<WorktreeChatResult, AppError> {
+    Ok(state.sessions()?.issue_chat_apply(&token, &pick).await?)
 }
 
 /// Tries the person's key for Linear and keeps it in secure storage when Linear takes it. The key
