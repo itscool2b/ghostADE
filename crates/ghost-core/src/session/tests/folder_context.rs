@@ -396,3 +396,92 @@ async fn repo_scope_is_per_chat_rejects_overlaps_and_limits_git_to_selected_fold
     );
     rig.manager.shutdown_all(Duration::from_secs(2)).await;
 }
+
+#[tokio::test]
+async fn selected_repo_scope_cannot_expand_when_a_project_gets_more_folders() {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let (inner, _) = ScriptedDriver::new(vec![
+        ready_step("scoped-reader"),
+        Step::Expect(CommandMatch::Shutdown),
+        Step::Exit(DriverExit::Closed),
+    ]);
+    let mut spec = ghost_agents::get("mock").unwrap().clone();
+    spec.kind = ghost_protocol::DriverKind::Claude;
+    let rig = rig_with_spec(
+        Arc::new(OneDriver(Mutex::new(Some(Box::new(ObserveFolders {
+            inner,
+            seen: seen.clone(),
+        }))))),
+        WriterConfig::STANDARD,
+        Knobs::STANDARD,
+        spec,
+    );
+    let project = rig
+        .manager
+        .project_create(ProjectCreate {
+            project: ProjectInput {
+                name: "Scoped folders".into(),
+                color: None,
+                default_agent: None,
+                default_model: None,
+            },
+            folder: rig.folder.to_string_lossy().into_owned(),
+        })
+        .await
+        .unwrap();
+    let mut ids = Vec::new();
+    for name in ["first", "second"] {
+        let place = rig._dir.path().join(name);
+        std::fs::create_dir(&place).unwrap();
+        ids.push(
+            rig.manager
+                .project_add_folder(&project.id, &place.to_string_lossy())
+                .await
+                .unwrap()
+                .id,
+        );
+    }
+    let request = ProjectChatCreate {
+        folder_id: project.folders[0].id.clone(),
+        agent_id: "mock".into(),
+        allow_busy_folder: false,
+    };
+    let chat = rig
+        .manager
+        .repos_create(request, Default::default(), vec![ids[0].clone()])
+        .await
+        .unwrap()
+        .chat;
+    status(&rig, &chat.id, SessionStatus::Ready).await;
+    assert_eq!(
+        *lock(&seen),
+        vec![rig._dir.path().join("first").canonicalize().unwrap()]
+    );
+    rig.manager.repo_select(&chat.id, vec![]).await.unwrap();
+    assert_eq!(
+        rig.manager
+            .chat_folder_context(&chat.id)
+            .await
+            .unwrap()
+            .additional
+            .len(),
+        1
+    );
+    rig.manager.stop(&chat.id).await.unwrap();
+    eventually("stopped", || !rig.manager.shared().live.contains(&chat.id)).await;
+    let later = rig._dir.path().join("later");
+    std::fs::create_dir(&later).unwrap();
+    rig.manager
+        .project_add_folder(&project.id, &later.to_string_lossy())
+        .await
+        .unwrap();
+    assert!(
+        rig.manager
+            .chat_folder_context(&chat.id)
+            .await
+            .unwrap()
+            .additional
+            .is_empty()
+    );
+    rig.manager.shutdown_all(Duration::from_secs(2)).await;
+}

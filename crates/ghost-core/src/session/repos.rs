@@ -96,6 +96,11 @@ impl SessionManager {
                 let found = path
                     .canonicalize()
                     .map_err(|_| invalid("A selected folder is no longer available."))?;
+                if crate::fsutil::plain_path(path) != crate::fsutil::plain_path(&found) {
+                    return Err(invalid(
+                        "A selected folder now points elsewhere. Locate it again before sharing.",
+                    ));
+                }
                 seen.push(live::normalize_path(found));
             }
             check_distinct(&seen)?;
@@ -109,17 +114,20 @@ impl SessionManager {
         &self,
         primary: &str,
         others: &[String],
-        allow_busy: bool,
     ) -> Result<Vec<PathBuf>, SessionError> {
         let paths = self.repo_paths(primary, others).await?;
-        if !allow_busy {
-            for id in others {
-                if !self.chat_create_preview(id).await?.busy_chats.is_empty() {
-                    return Err(invalid(
-                        "Another chat is working in an additional folder. Wait for it to finish.",
-                    ));
-                }
-            }
+        let extra = self
+            .spellings(paths.iter().skip(1).cloned().collect())
+            .await;
+        let active = &self.shared().live;
+        if active
+            .holders(&extra)
+            .iter()
+            .any(|id| active.busy(id, self.shared().knobs.busy_settle))
+        {
+            return Err(invalid(
+                "Another chat is working in an additional folder. Wait for it to finish.",
+            ));
         }
         Ok(paths)
     }
