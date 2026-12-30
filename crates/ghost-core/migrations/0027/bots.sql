@@ -1,0 +1,1 @@
+-- Bots: what each link did, kept on this computer only.

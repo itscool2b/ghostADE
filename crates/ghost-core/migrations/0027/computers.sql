@@ -1,0 +1,1 @@
+-- Other computers running Ghost that this one can open.

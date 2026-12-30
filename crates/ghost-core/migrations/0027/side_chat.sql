@@ -1,0 +1,1 @@
+-- Side chats: they belong to a chat and can change nothing.
