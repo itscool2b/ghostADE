@@ -305,7 +305,11 @@ function Preview({ world }: { readonly world: World }) {
           data-testid="automations-button"
           aria-haspopup="dialog"
           aria-expanded={open}
-          onClick={() => setOpen(true)}
+          onClick={(event) => {
+            // Match the sidebar button, which takes focus even on WebKit.
+            event.currentTarget.focus();
+            setOpen(true);
+          }}
         >
           Automations
         </button>
