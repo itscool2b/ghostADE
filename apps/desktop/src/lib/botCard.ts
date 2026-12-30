@@ -373,6 +373,7 @@ export function missingFirst(
   status: Pick<RemoteStatus, "enabled" | "devices" | "bots" | "automations" | "plan">,
   standing: Standing,
   kind: string,
+  replace = false,
   here = false,
 ): Missing | null {
   if (here && (kind === "hermes" || kind === "openclaw")) return null;
@@ -381,7 +382,8 @@ export function missingFirst(
   const added = status.devices.length + status.bots.length + status.automations.length;
   if (!status.enabled && added > 0) return "remote-access";
   const { plan } = status;
-  if (accounts && plan?.settled && plan.no_room) return "room";
+  if (accounts && plan?.settled && plan.no_room && !(replace && linkedBefore(kind, status.bots)))
+    return "room";
   return null;
 }
 
@@ -429,6 +431,7 @@ export function cardView({
   mine,
   link,
   here,
+  replace = false,
   now,
 }: {
   readonly status: RemoteStatus | null;
@@ -437,6 +440,7 @@ export function cardView({
   readonly mine: boolean;
   readonly link: string | null;
   readonly here: boolean;
+  readonly replace?: boolean;
   readonly now: number;
 }): CardView {
   if (!status) return "reading";
@@ -452,7 +456,7 @@ export function cardView({
     return "ended";
   }
   if (card?.state === "refused" || card?.state === "failed") return card.state;
-  const missing = missingFirst(status, account, kind, here);
+  const missing = missingFirst(status, account, kind, replace, here);
   if (missing) return missing;
   // A bot on this computer is given no address that could be over.
   return mine && !here && (!card || card.state === "expired") ? "ended" : "send";

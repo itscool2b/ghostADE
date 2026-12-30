@@ -17,6 +17,7 @@
 
 pub mod client;
 pub mod link;
+pub mod mcp;
 pub mod place;
 pub mod proof;
 pub mod tools;

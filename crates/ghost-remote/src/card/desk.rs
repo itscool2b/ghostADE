@@ -258,10 +258,8 @@ impl Desk<'_> {
                 self.shut(&question);
             }
             Became::Approved => {
-                if let Some(link) = &question.bot {
-                    self.registry.end_link(link);
-                }
-                self.registry.settle(ask, Became::Ending, self.now);
+                self.registry
+                    .revoke_sign_in(ask, question.bot.as_deref(), self.now);
                 self.state
                     .reply(ask, &question.at, Says::No, self.now + NO_MS);
                 if let Some(card) = &mut self.state.card

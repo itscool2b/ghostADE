@@ -364,7 +364,7 @@ async function speak(
   // The computer's room knows its links and their keys. This path is the room's alone: the
   // Worker's own router has no such word, so nobody outside can speak to a room this way.
   const headers = new Headers({ Authorization: `Bearer ${part}` });
-  for (const name of ["Content-Type", "Mcp-Protocol-Version"]) {
+  for (const name of ["Content-Type", "Mcp-Protocol-Version", "Mcp-Method", "Mcp-Name"]) {
     const value = request.headers.get(name);
     if (value !== null) headers.set(name, value);
   }
