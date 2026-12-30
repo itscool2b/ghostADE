@@ -49,9 +49,11 @@ import {
   changes,
   eventually,
   hide,
+  listened,
   PATIENT,
   REST,
   reached,
+  Silence,
   settled,
   toTop,
   until,
@@ -1622,62 +1624,94 @@ const WIDTHS = new Set([320, 390, 744, 844, 1024, 1280, 1440, 3840]);
  */
 async function windows({ open, base, name }) {
   const found = {};
+  const reported = [];
+  const tab = async (options) => {
+    const { page, failures } = await open({ reducedMotion: "reduce", ...options });
+    reported.push(failures);
+    return page;
+  };
+  const strip = 62;
   /** Lying down, an iPhone keeps 47 to 62px at both sides for its camera. Only Chromium plays one. */
-  const lying = async () => {
-    const { page, failures } = await open({
-      reducedMotion: "reduce",
-      hasTouch: true,
-      isMobile: true,
-    });
-    const strip = 62;
-    const phone = await page.context().newCDPSession(page);
+  const phone = async () => {
+    const page = await tab({ hasTouch: true, isMobile: true });
+    const session = await page.context().newCDPSession(page);
     const insets = { left: strip, right: strip, top: 0, bottom: 21 };
-    await phone.send("Emulation.setSafeAreaInsetsOverride", { insets });
-    for (const address of ["", ...ADDRESSES]) {
-      await page.goto(`${base}/${address}`);
-      await ready(page);
-      for (const [width, height] of [
-        [667, 375],
-        [844, 390],
-        [956, 440],
-      ]) {
-        await resize(page, width, height);
-        await settled(page);
-        for (const words of await besideCamera(page, strip)) {
-          found[words] ??= [];
-          found[words].push(`beside the camera of /${address} at ${width} by ${height}`);
-        }
-      }
-    }
-    assert.deepEqual(failures, []);
+    await session.send("Emulation.setSafeAreaInsetsOverride", { insets });
+    return page;
   };
-  const walk = async (addresses, hand) => {
-    const { page, failures } = await open({
-      reducedMotion: "reduce",
-      ...(hand === "finger" && { hasTouch: true, isMobile: true }),
-    });
-    const sizes = hand === "finger" ? TOUCHED : POINTED;
+  const visit = async (page, address, sizes, look) => {
+    const faults = [];
+    await page.goto(`${base}/${address}`);
+    await ready(page);
+    for (const [width, height] of sizes) {
+      await resize(page, width, height);
+      await settled(page);
+      for (const fault of await look(page)) faults.push([fault, `${width} by ${height}`]);
+    }
+    return faults;
+  };
+  /**
+   * One tab through all of these addresses. On a walk as long as this Chromium now and then locks up on
+   * GitHub's Linux machines: its drawing thread waits for a frame that never gets ready, the page waits
+   * for that thread, and nothing asked of it is answered (Chromium 153). So an address whose tab fell
+   * silent is walked again from its start in a new tab, and there it has to answer.
+   */
+  const walk = async ({ addresses, sizes, opens, look, where }) => {
+    let page = await opens();
     for (const address of addresses) {
-      await page.goto(`${base}/${address}`);
-      await ready(page);
-      for (const [width, height] of address ? sizes.filter(([w]) => WIDTHS.has(w)) : sizes) {
-        await resize(page, width, height);
-        await settled(page);
-        for (const fault of await misfits(page)) {
-          found[fault] ??= [];
-          found[fault].push(`/${address} at ${width} by ${height}, with a ${hand}`);
-        }
+      const visited = () => listened(page, visit(page, address, sizes(address), look));
+      const faults = await visited().catch(async (error) => {
+        if (!(error instanceof Silence)) throw error;
+        console.log(
+          `${name} windows: ${error.message}, so /${address} is walked again in a new tab`,
+        );
+        page
+          .context()
+          .close()
+          .catch(() => undefined);
+        page = await opens();
+        return visited();
+      });
+      for (const [fault, size] of faults) {
+        found[fault] ??= [];
+        found[fault].push(where(address, size));
       }
     }
-    assert.deepEqual(failures, []);
   };
+  const few = (sizes) => sizes.filter(([width]) => WIDTHS.has(width));
+  const hands = [
+    ["finger", TOUCHED, { hasTouch: true, isMobile: true }],
+    ["pointer", POINTED, {}],
+  ];
   await Promise.all([
-    walk([""], "finger"),
-    walk([""], "pointer"),
-    walk(ADDRESSES, "finger"),
-    walk(ADDRESSES, "pointer"),
-    ...(name === "chromium" ? [lying()] : []),
+    ...hands.flatMap(([hand, sizes, options]) =>
+      [[""], ADDRESSES].map((addresses) =>
+        walk({
+          addresses,
+          sizes: (address) => (address ? few(sizes) : sizes),
+          opens: () => tab(options),
+          look: misfits,
+          where: (address, size) => `/${address} at ${size}, with a ${hand}`,
+        }),
+      ),
+    ),
+    ...(name === "chromium"
+      ? [
+          walk({
+            addresses: ["", ...ADDRESSES],
+            sizes: () => [
+              [667, 375],
+              [844, 390],
+              [956, 440],
+            ],
+            opens: phone,
+            look: (page) => besideCamera(page, strip),
+            where: (address, size) => `beside the camera of /${address} at ${size}`,
+          }),
+        ]
+      : []),
   ]);
+  assert.deepEqual(reported.flat(), []);
   assert.deepEqual(found, {}, "everything stands in its place in every window");
 }
 
@@ -2073,6 +2107,13 @@ const HALVES = {
   moves: { moving, stories, film, glide, waking, others },
 };
 const PASSES = { ...HALVES.looks, ...HALVES.moves };
+/**
+ * What Chromium is started with for a pass. On the long walks of `windows` it locks up in one round of
+ * eight on GitHub's Linux machines, and in one of fifty with this switch, Chromium's own for tests:
+ * each frame is done before the next one begins. Those pages stand still, so nothing they show depends
+ * on it. What a page that still falls silent asks for is in `windows`.
+ */
+const STARTED_WITH = { windows: ["--run-all-compositor-stages-before-draw"] };
 const [engineAsked, passAsked] = process.argv.slice(2);
 assert.ok(!engineAsked || ENGINES[engineAsked], `no such engine: ${engineAsked}`);
 assert.ok(!passAsked || PASSES[passAsked] || HALVES[passAsked], `no such pass: ${passAsked}`);
@@ -2085,7 +2126,10 @@ try {
     if (engineAsked && engineAsked !== name) continue;
     for (const [pass, run] of Object.entries(HALVES[passAsked] ?? PASSES)) {
       if (PASSES[passAsked] && passAsked !== pass) continue;
-      const browser = await engine.launch({ headless: true });
+      const browser = await engine.launch({
+        headless: true,
+        ...(name === "chromium" && { args: STARTED_WITH[pass] }),
+      });
       const began = Date.now();
       const pages = [];
       /** A page of its own, which may ask no other server for anything and must report no error. */

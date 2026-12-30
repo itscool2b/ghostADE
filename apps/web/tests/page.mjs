@@ -36,6 +36,15 @@ const jump = (page, selector, block) =>
   );
 export const bring = (page, selector, block = "center") => jump(page, selector, block);
 export const toTop = (page) => jump(page);
+/**
+ * From here on this page jumps wherever it is sent. When something is in the way of a press Playwright
+ * scrolls and presses again, and on a page that glides that press may come down on what it meant and be
+ * let go of beside it.
+ */
+export const jumps = (page) =>
+  page.evaluate(() => {
+    document.documentElement.style.scrollBehavior = "auto";
+  });
 
 /** Asks until the answer is yes. It asks from here, so it works where scripts are off too. */
 export async function eventually(page, ask, what, patient = PATIENT) {
@@ -48,6 +57,37 @@ export async function eventually(page, ask, what, patient = PATIENT) {
 /** Waits until the page answers yes. */
 export const until = (page, ask, argument, what, patient) =>
   eventually(page, () => page.evaluate(ask, argument), what, patient);
+
+/** A page that answers nothing any more, not even slowly. */
+export class Silence extends Error {}
+const SILENT = 30_000;
+
+/** Does something with a page for as long as the page answers at all: once a second it is asked. */
+export async function listened(page, work) {
+  let heard = Date.now();
+  let asked = false;
+  let pulse;
+  const silence = new Promise((_, fail) => {
+    pulse = setInterval(() => {
+      if (Date.now() - heard > SILENT)
+        fail(new Silence(`a page answered nothing for ${SILENT / 1000} s`));
+      if (asked) return;
+      asked = true;
+      page
+        .evaluate(() => null)
+        .catch(() => undefined)
+        .then(() => {
+          heard = Date.now();
+          asked = false;
+        });
+    }, 1000);
+  });
+  try {
+    return await Promise.race([work, silence]);
+  } finally {
+    clearInterval(pulse);
+  }
+}
 
 /**
  * Gives the keyboard to something in a fold that has just been opened. A fold opens with a motion, and
