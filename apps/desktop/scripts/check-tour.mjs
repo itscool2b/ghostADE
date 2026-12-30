@@ -195,13 +195,22 @@ function measure() {
 
 /**
  * Keeps what every card says of the count from the moment it stands, in `tourCounts`, and how many
- * times the tour's offer came, in `tourOffers`.
+ * times the tour's offer came, in `tourOffers`, and came into view, in `tourEntrances`.
  */
 function counting() {
   const said = new Map();
   const offers = new Set();
   window.tourCounts = () => [...said.values()];
   window.tourOffers = () => offers.size;
+  let entrances = 0;
+  window.tourEntrances = () => entrances;
+  document.addEventListener(
+    "animationstart",
+    ({ target, animationName }) => {
+      if (animationName === "tour-card-in" && offers.has(target)) entrances += 1;
+    },
+    true,
+  );
   new MutationObserver(() => {
     for (const offer of document.querySelectorAll('[data-testid="tour-offer"]')) offers.add(offer);
     for (const card of document.querySelectorAll('[data-testid="tour-card"][data-placed]')) {
@@ -488,6 +497,8 @@ async function flight(browser, label, look, command) {
   assert.match(waiting.layer.background, /rgba\(0, 0, 0, 0\)|transparent/, what("no fill"));
   await t.audit("the offer");
   assert.equal(await page.evaluate(() => window.tourOffers()), 1, what("it is offered once"));
+  const entrances = await page.evaluate(() => window.tourEntrances());
+  assert.ok(entrances <= 1, what(`the offer comes into view once, and not ${entrances} times`));
 
   await offer.getByRole("button", { name: "Take the tour" }).click();
   const flown = [];

@@ -7,8 +7,8 @@ import { createServer } from "node:http";
 import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import AxeBuilder from "@axe-core/playwright";
 import sharp from "sharp";
+import AxeBuilder from "../../desktop/scripts/audit.mjs";
 import { chromium, firefox, webkit } from "../../desktop/scripts/engines.mjs";
 import { directoryId, GROUPS, relatedFeature } from "../app/feature-catalog.ts";
 import {
@@ -108,8 +108,10 @@ async function homeAppearance(page, colour) {
 const ready = (page) =>
   page.waitForFunction(() => document.documentElement.hasAttribute("data-ready"));
 
+/** The page's own rest: the film's bar always runs, and with scripts off nothing in it can be waited for. */
 const audit = async (page, where, include) => {
-  let builder = new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]);
+  const rest = () => settled(page);
+  let builder = new AxeBuilder({ page, rest }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]);
   if (include) builder = builder.include(include);
   const axe = await builder.analyze();
   assert.deepEqual(

@@ -7,7 +7,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateSync } from "node:zlib";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder, { settled as atRest } from "../../desktop/scripts/audit.mjs";
 import { chromium, firefox, webkit } from "../../desktop/scripts/engines.mjs";
 import { fewAtOnce } from "../../desktop/scripts/lanes.mjs";
 import { freePort } from "../../desktop/scripts/preview-server.mjs";
@@ -64,18 +64,6 @@ async function dot(page, x, y) {
   const [, red, green, blue] = inflateSync(Buffer.concat(parts));
   return `rgb(${red}, ${green}, ${blue})`;
 }
-
-/**
- * Until what moves has come to rest. What runs for good, as a spinner does, is not waited for, nor
- * is what stands in a closed part: Firefox never ends that.
- */
-const atRest = (page) =>
-  page.waitForFunction(() =>
-    document.getAnimations().every(({ playState, effect }) => {
-      const goesOn = effect.getTiming().iterations === Infinity;
-      return playState !== "running" || goesOn || !effect.target.checkVisibility();
-    }),
-  );
 
 /**
  * What an iPhone's Safari shows behind its bars. It looks for a fixed box at the middle of the

@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import AxeBuilder from "@axe-core/playwright";
+import Audit, { settled } from "./audit.mjs";
 import {
   annotation,
   CHECKS,
@@ -57,12 +59,72 @@ test("every check there is runs, by itself or as part of another", async () => {
 });
 
 test("a check audits a page that stands (audit.mjs), not one that is still fading in", async () => {
-  const files = (await readdir(scripts)).filter((file) => /^check-.*\.mjs$/.test(file));
   const around = [];
-  for (const file of files)
-    if ((await readFile(join(scripts, file), "utf8")).includes("@axe-core/playwright"))
-      around.push(file);
+  for (const [folder, checks] of [
+    [scripts, /^check-.*\.mjs$/],
+    [tests, /\.mjs$/],
+  ])
+    for (const file of await readdir(folder))
+      if (checks.test(file) && /@axe-core/.test(await readFile(join(folder, file), "utf8")))
+        around.push(file);
   assert.deepEqual(around, []);
+});
+
+test("a page stands only in a frame that is drawn (audit.mjs)", async () => {
+  // As Playwright asks: at once, and then in every frame, with the same argument.
+  const asks = async (given) => {
+    const said = [];
+    const page = {
+      waitForFunction: async (stands, asked) => {
+        for (const animations of given) {
+          globalThis.document = { getAnimations: () => animations };
+          said.push(stands(asked));
+        }
+      },
+    };
+    try {
+      await settled(page);
+    } finally {
+      delete globalThis.document;
+    }
+    return said;
+  };
+  const one = (playState, iterations, visible) => ({
+    playState,
+    effect: { getTiming: () => ({ iterations }), target: { checkVisibility: () => visible } },
+  });
+  const [over, comes, turns, shut] = [
+    one("finished", 1, true),
+    one("running", 1, true),
+    one("running", Infinity, true),
+    one("running", 1, false),
+  ];
+  assert.deepEqual(await asks([[], []]), [false, true], "between two frames it is not known");
+  assert.deepEqual(await asks([[over], [comes], [comes, turns], [over]]), [
+    false,
+    false,
+    false,
+    true,
+  ]);
+  assert.deepEqual(await asks([[], [turns, shut]]), [false, true]);
+});
+
+test("what an audit finds has to be there on a page that has come to rest", async (t) => {
+  const wrong = { violations: [{ id: "color-contrast" }] };
+  const right = { violations: [] };
+  const page = { waitForFunction: async () => undefined };
+  for (const [looks, answer] of [
+    [[right], right],
+    [[wrong, right], right],
+    [[wrong, wrong, right], right],
+    [[wrong, wrong, wrong], wrong],
+  ]) {
+    const given = [...looks];
+    const axe = t.mock.method(AxeBuilder.prototype, "analyze", async () => given.shift());
+    assert.equal(await new Audit({ page }).analyze(), answer);
+    assert.equal(axe.mock.callCount(), looks.length);
+    axe.mock.restore();
+  }
 });
 
 test("a check takes the page's clock in a context of its own (clock.mjs)", async () => {

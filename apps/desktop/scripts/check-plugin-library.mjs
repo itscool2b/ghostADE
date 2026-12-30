@@ -23,13 +23,7 @@ const { values } = parseArgs({ options: { server: { type: "string" } } });
 const server = await previewServer(values.server);
 const url = server.url;
 
-/** Audits once every finite animation has ended, as the other checks do. */
 async function audit(page, what) {
-  await page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
-  );
   assert.deepEqual((await new AxeBuilder({ page }).analyze()).violations, [], what);
 }
 

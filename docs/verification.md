@@ -97,8 +97,12 @@ A check that holds on a machine of any speed is written so:
 - It waits for what is to be so, not for a number of milliseconds.
 - What has to happen before an answer comes, happens while the fixture holds that answer
   (`window.lateAnswers`, `src/dev/late.ts`), or while the page's clock stands (`page.clock`).
-- It audits through `scripts/audit.mjs`, which lets the page come to rest first. What fades in has
-  another contrast on its way.
+- It audits through `scripts/audit.mjs`, the site's tests too, which lets the page come to rest first.
+  What fades in has another contrast on its way.
+- It waits for a motion with `settled` from the same file. Between two frames WebKit already says that a
+  motion is over while the page is still drawn halfway, and a slow machine can take seconds to its next
+  frame.
+- It asks a page that goes on by itself for everything at once. Between two questions it has gone on.
 - It takes the page's clock through `scripts/clock.mjs`, in a browser context of its own. Playwright gives
   the clock to the whole context, and whatever opens there later is drawn by a timer and not by the screen.
 
