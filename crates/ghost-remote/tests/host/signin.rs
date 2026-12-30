@@ -934,6 +934,39 @@ async fn a_phone_that_can_show_it_is_told_who_asks() {
     );
 }
 
+/// No remote access is needed for a local link. A relay cannot claim to be the local helper,
+/// even if given both halves of the link by mistake.
+#[tokio::test]
+async fn local_card_does_not_enable_the_relay_or_accept_calls_from_it() {
+    let rig = rig().await;
+    let link = rig
+        .service
+        .link_bot("hermes", &usual(), None)
+        .expect("local link");
+    assert!(!rig.service.status().enabled);
+    let door = Door::of(&rig).await;
+    let result = door.call(&link.url, "chats", json!({})).await;
+    assert_eq!(result["error"], false, "{result}");
+    let (bot, token) = reference(&link.url);
+    let mut relay = online(&rig).await;
+    relay
+        .send(format!(
+            "b{}",
+            json!({ "rid": "r1", "bot": bot, "token": token,
+        "tool": "chats", "args": {}, "here": true, "from": "person" })
+        ))
+        .await;
+    let answer = relay.next().await;
+    let answer: Value = serde_json::from_str(
+        answer
+            .strip_prefix('b')
+            .expect("no local link sent to the relay"),
+    )
+    .expect("json");
+    assert_eq!(answer["error"], true, "{answer}");
+    assert_eq!(rig.service.status().bots[0].calls, 1);
+}
+
 /// A bot on this computer: its calls come through the door, and nothing of it needs the relay.
 #[tokio::test]
 async fn a_link_made_here_is_linked_by_its_first_call_at_the_door() {

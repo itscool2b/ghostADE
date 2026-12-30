@@ -321,7 +321,7 @@ impl Gate for Linked {
 }
 
 fn linked(shared: &Arc<Shared>, scope: &str, bot: &str, limited: bool, came: Came) -> Arc<Linked> {
-    let command = lock(&shared.registry).here_only(bot);
+    let command = lock(&shared.registry).program_link(bot);
     Arc::new(Linked {
         shared: shared.clone(),
         bot: bot.to_owned(),
