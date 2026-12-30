@@ -18,6 +18,7 @@ pub use composer::{Photo, prepare_photo};
 mod agent_accounts;
 mod agent_installations;
 mod agent_terminal;
+mod bots;
 mod catalogs;
 mod changes;
 mod cloning;
@@ -59,6 +60,7 @@ mod worktree_chat;
 mod worktree_run;
 mod worktree_setup;
 
+pub use bots::{BotAct, BotAnswer, BotAsked, BotBooks, BotCard, BotKnown, BotNumber, BotsKept};
 pub use closing::{Closing, Finishing, Leaving, Of, Stops, Unfinished, WorkKind};
 pub use config_library::LibraryRoots;
 pub use plugin_library::{PluginFacts, PluginRefreshPause, assemble as assemble_plugin_library};
@@ -1184,6 +1186,7 @@ impl SessionManager {
             text: text.clone(),
             parts: vec![ghost_protocol::PromptPart::Text { text: text.clone() }],
             origin,
+            sender: None,
             reply,
         })
         .await

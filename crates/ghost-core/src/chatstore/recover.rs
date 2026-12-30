@@ -814,6 +814,7 @@ mod tests {
                 held: false,
                 created_at: 1,
                 origin: ghost_protocol::PromptOrigin::Person,
+                sender: None,
             },
         )
         .expect("queue");
