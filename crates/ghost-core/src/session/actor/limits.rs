@@ -700,6 +700,9 @@ impl ChatActor {
         row.text = CONTINUE_TEXT.into();
         row.parts = Vec::new();
         row.origin = PromptOrigin::Continuation;
+        // The sender's speed applied to their original message only. The automatic continuation
+        // follows its own rule, even when the stopped message explicitly requested Fast.
+        row.speed = None;
         let row = row.clone();
 
         self.push(
