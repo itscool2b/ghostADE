@@ -13,9 +13,7 @@
     {
       "src": "https://onghost.dev/icon-192.png",
       "mimeType": "image/png",
-      "sizes": [
-        "192x192"
-      ]
+      "sizes": ["192x192"]
     }
   ],
   "remotes": [
