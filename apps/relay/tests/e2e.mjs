@@ -652,11 +652,14 @@ async function botFlow(address) {
       "queue",
       "find",
       "wake_me",
+      "usage",
+      "checks",
+      "plan",
     ],
   );
   assert.deepEqual(
     Object.keys(listed.find((entry) => entry.name === "send").inputSchema.properties),
-    ["chat", "folder", "agent", "text", "wait", "now", "once"],
+    ["chat", "folder", "agent", "text", "wait", "now", "once", "files"],
   );
 
   const chats = await tool("chats");

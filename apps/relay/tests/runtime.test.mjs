@@ -249,8 +249,8 @@ test("reports health and hides everything else", async () => {
   assert.deepEqual(await health.json(), {
     ok: true,
     protocol: 1,
-    tools: 12,
-    full_tools: 19,
+    tools: 16,
+    full_tools: 26,
     second_tools: 7,
     second_full_tools: 11,
     first_tools: 8,
@@ -1236,6 +1236,9 @@ test("lists the current tools to a bot whose computer answers them", async () =>
     "queue",
     "find",
     "wake_me",
+    "usage",
+    "checks",
+    "plan",
   ]);
   assert.deepEqual(names(fullOnly), [
     ...names(ordinary),
@@ -1245,9 +1248,21 @@ test("lists the current tools to a bot whose computer answers them", async () =>
     "memory",
     "new_project",
     "history",
+    "run",
+    "factory",
+    "automation",
   ]);
   assert.deepEqual(names(complete), [...names(fullOnly), "ship"]);
-  assert.deepEqual(names(readOnly), ["inbox", "chats", "projects", "read", "wait", "find"]);
+  assert.deepEqual(names(readOnly), [
+    "inbox",
+    "chats",
+    "projects",
+    "read",
+    "wait",
+    "find",
+    "usage",
+    "checks",
+  ]);
   assert.ok(JSON.stringify({ tools: ordinary }).length <= 6500);
   assert.ok(JSON.stringify({ tools: complete }).length <= 14000);
   for (const tool of complete) {
