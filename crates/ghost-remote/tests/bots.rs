@@ -735,6 +735,35 @@ impl Backend for App {
         })
     }
 
+    fn saved_prompt<'a>(
+        &'a self,
+        project: Option<&'a str>,
+        name: &'a str,
+        values: &'a std::collections::BTreeMap<String, String>,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        Box::pin(async move {
+            self.step(format!("prompt {}", project.unwrap_or("global")))
+                .await;
+            if name != "Review" {
+                return Err(gone("saved prompt"));
+            }
+            Ok(format!(
+                "Review {}",
+                values.get("thing").ok_or_else(|| gone("value"))?
+            ))
+        })
+    }
+
+    fn create_loose<'a>(
+        &'a self,
+        _agent_id: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<WorkspaceChat, BackendError>> {
+        Box::pin(async move {
+            self.step("create loose".into()).await;
+            self.makes("f3", "New chat")
+        })
+    }
+
     fn find_code<'a>(
         &'a self,
         project: &'a str,

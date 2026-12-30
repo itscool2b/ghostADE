@@ -139,3 +139,30 @@ async fn only_a_visible_pending_plan_may_be_answered_once_and_never_on_the_bots_
     assert!(serde_json::from_str::<Value>(&cut).unwrap()["request"].is_null());
     rig.refused(&link, "plan", accept).await;
 }
+
+#[tokio::test]
+async fn a_saved_prompt_stays_in_its_chosen_project_and_a_loose_task_needs_unrestricted_projects() {
+    let rig = Rig::new().await;
+    let link = rig.bot("Muse", Rights::CHATS);
+    let filled =
+        json!({"project":"Shop","prompt":"Review","values":{"thing":"the cart"},"once":"cart"});
+    let loose = json!({"no_folder":true,"goal":"Explain access"});
+    rig.set(&link, Rights::CHATS, Some(&["p1"]), None);
+    for args in [
+        loose.clone(),
+        json!({"no_folder":true,"project":"Shop","goal":"Mix"}),
+        json!({"project":"p2","prompt":"Review","values":{"thing":"hidden"}}),
+        json!({"project":"p1","goal":"Another","prompt":"Review"}),
+    ] {
+        rig.refused(&link, "task", args).await;
+    }
+    assert!(rig.app.did().is_empty());
+    rig.done(&link, "task", filled.clone()).await;
+    rig.done(&link, "task", filled).await;
+    assert_eq!(rig.app.sent().len(), 1);
+    assert!(rig.app.sent()[0].1.contains("Review the cart"));
+    assert!(rig.app.did().contains(&"prompt p1".into()));
+    rig.set(&link, Rights::CHATS, None, None);
+    rig.done(&link, "task", loose).await;
+    assert!(rig.app.did().contains(&"create loose".into()));
+}
