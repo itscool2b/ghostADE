@@ -4,6 +4,7 @@ use crate::chatstore::composer::{ComposerCommand, FILE_PREFIX, selection_note, s
 use ghost_protocol::{
     PromptPart,
     composer::{ComposerAttachment, ComposerInput, FileMention},
+    workspace::IssueRef,
 };
 use sha2::{Digest as _, Sha256};
 use std::{
@@ -37,10 +38,13 @@ fn invalid(message: impl Into<String>) -> SessionError {
 }
 
 fn validate_annotations(input: &ComposerInput, limit: usize) -> Result<(), SessionError> {
-    if input.annotations.len() + input.attachments.len() > MAX_ITEMS {
+    if input.annotations.len() + input.attachments.len() + input.issues.len() > MAX_ITEMS {
         return Err(invalid(
-            "Send up to eight attachments and selections at a time.",
+            "Send up to eight attachments, selections and issues at a time.",
         ));
+    }
+    if !input.issues.iter().all(super::pulls::fits) {
+        return Err(invalid("This is not an issue Ghost knows how to read."));
     }
     let mut size = input.text.len();
     for note in &input.annotations {
@@ -415,15 +419,31 @@ impl SessionManager {
         chat_id: &str,
         input: ComposerInput,
     ) -> Result<PromptAck, SessionError> {
-        let (text, parts) = self.prepare_composer_input(chat_id, input).await?;
-        self.ask(chat_id, |reply| ChatMsg::Send {
-            text: text.clone(),
-            parts: parts.clone(),
-            origin: ghost_protocol::PromptOrigin::Person,
-            speed: None,
-            reply,
-        })
-        .await
+        self.composer_send_by(chat_id, input, None).await
+    }
+
+    /// The same for a message a linked bot sends in the person's name: `sender` is kept with it.
+    pub async fn composer_send_by(
+        &self,
+        chat_id: &str,
+        input: ComposerInput,
+        sender: Option<ghost_protocol::PromptSender>,
+    ) -> Result<PromptAck, SessionError> {
+        let (text, parts, issue) = self.prepare_composer_input(chat_id, input).await?;
+        let sent = self
+            .ask(chat_id, |reply| ChatMsg::Send {
+                text: text.clone(),
+                parts: parts.clone(),
+                origin: ghost_protocol::PromptOrigin::Person,
+                speed: sender
+                    .as_ref()
+                    .map(|_| ghost_drivers::driver::PromptSpeed::Ordinary),
+                sender: sender.clone(),
+                reply,
+            })
+            .await?;
+        self.began_with(chat_id, issue).await;
+        Ok(sent)
     }
 
     pub async fn composer_steer(
@@ -432,21 +452,38 @@ impl SessionManager {
         expected_turn_id: String,
         input: ComposerInput,
     ) -> Result<ghost_protocol::composer::SteeringAck, SessionError> {
-        let (text, parts) = self.prepare_composer_input(chat_id, input).await?;
-        self.ask(chat_id, |reply| ChatMsg::Steer {
-            expected_turn_id: expected_turn_id.clone(),
-            text: text.clone(),
-            parts: parts.clone(),
-            reply,
-        })
-        .await
+        self.composer_steer_by(chat_id, expected_turn_id, input, None)
+            .await
     }
 
+    /// The same for a linked bot, as [`Self::composer_send_by`].
+    pub async fn composer_steer_by(
+        &self,
+        chat_id: &str,
+        expected_turn_id: String,
+        input: ComposerInput,
+        sender: Option<ghost_protocol::PromptSender>,
+    ) -> Result<ghost_protocol::composer::SteeringAck, SessionError> {
+        let (text, parts, issue) = self.prepare_composer_input(chat_id, input).await?;
+        let sent = self
+            .ask(chat_id, |reply| ChatMsg::Steer {
+                expected_turn_id: expected_turn_id.clone(),
+                text: text.clone(),
+                parts: parts.clone(),
+                sender: sender.clone(),
+                reply,
+            })
+            .await?;
+        self.began_with(chat_id, issue).await;
+        Ok(sent)
+    }
+
+    /// The words shown, the parts the agent is given, and the first issue among them.
     pub(super) async fn prepare_composer_input(
         &self,
         chat_id: &str,
         input: ComposerInput,
-    ) -> Result<(String, Vec<PromptPart>), SessionError> {
+    ) -> Result<(String, Vec<PromptPart>, Option<IssueRef>), SessionError> {
         if self.shared().is_shutting_down() {
             return Err(SessionError::ShuttingDown);
         }
@@ -477,6 +514,8 @@ impl SessionManager {
             })
             .await
             .map_err(|e| invalid(e.to_string()))?;
+        let quoted = self.quoted_issues(&folder, &input.issues).await?;
+        let issue = quoted.first().map(|quoted| quoted.issue.clone());
         let (text, parts) = self
             .deps()
             .rt
@@ -486,6 +525,13 @@ impl SessionManager {
                 // attachment-only prompts. Continuations preserve every subsequent part verbatim.
                 let mut parts = vec![PromptPart::Text { text: input.text }];
                 let mut payload_bytes = display.len();
+                // Right after the person's words, each in a part of its own: what others wrote is
+                // never joined to them (`pulls/quote.rs`).
+                for issue in quoted {
+                    display.push_str(&issue.shown);
+                    payload_bytes += issue.text.len();
+                    parts.push(PromptPart::Text { text: issue.text });
+                }
                 let mut image_bytes = 0usize;
                 let mut seen = HashSet::new();
                 let mut attachments = attachments.into_iter();
@@ -586,7 +632,7 @@ impl SessionManager {
             })
             .await
             .map_err(|_| invalid("The message context could not be prepared."))??;
-        Ok((text, parts))
+        Ok((text, parts, issue))
     }
 
     pub(super) async fn composer_folder(&self, chat_id: &str) -> Result<PathBuf, SessionError> {
@@ -606,7 +652,8 @@ impl SessionManager {
     }
 }
 
-pub(super) fn restricted(path: &Path) -> bool {
+/// A credential or private-key file, by its name: never attached, shown or pushed by Ghost itself.
+pub(crate) fn restricted(path: &Path) -> bool {
     path.components().any(|part| {
         let name = part.as_os_str().to_string_lossy().to_ascii_lowercase();
         matches!(
@@ -995,7 +1042,8 @@ fn photo_name(name: &str, extension: &str) -> String {
     )
 }
 
-fn checked_mention(folder: &Path, relative: &str) -> Result<PathBuf, SessionError> {
+/// Where `relative` really is, when that is inside `folder` and no private place.
+pub(super) fn checked_mention(folder: &Path, relative: &str) -> Result<PathBuf, SessionError> {
     let path = Path::new(relative);
     if relative.is_empty()
         || relative.len() > 4096
@@ -1092,6 +1140,12 @@ fn preview_file(
     })
 }
 
+/// What looking through a folder leaves out by its name: hidden files, installed packages and what
+/// was built.
+pub(super) fn passed_over(name: &str) -> bool {
+    name.starts_with('.') || matches!(name, "node_modules" | "target" | "dist" | "vendor")
+}
+
 fn search(folder: &Path, query: &str) -> Result<Vec<FileMention>, SessionError> {
     let root = folder
         .canonicalize()
@@ -1111,9 +1165,7 @@ fn search(folder: &Path, query: &str) -> Result<Vec<FileMention>, SessionError> 
                 break;
             }
             let name = entry.file_name().to_string_lossy().into_owned();
-            if name.starts_with('.')
-                || matches!(name.as_str(), "node_modules" | "target" | "dist" | "vendor")
-            {
+            if passed_over(&name) {
                 continue;
             }
             let Ok(kind) = entry.file_type() else {

@@ -5,6 +5,7 @@ import type { Transport } from "../../lib/chat/transport";
 import { busyElsewhere, moveChat } from "../../lib/chatMove";
 import { errorMessage } from "../../lib/errors";
 import { blockersFromChats, type FolderBusyApi } from "../../lib/folderBusy";
+import { asideText } from "../../lib/snooze";
 import { deletionDate, isLoose, listedProjects, type WorkspaceStore } from "../../lib/workspace";
 import { Select } from "../Select";
 import { FolderBusy } from "./FolderBusy";
@@ -62,6 +63,7 @@ export function ChatActionsDialog({
   store,
   transport,
   onChanged,
+  onSetAside,
   onClose,
 }: {
   readonly entry: WorkspaceChat;
@@ -71,6 +73,8 @@ export function ChatActionsDialog({
   readonly store: WorkspaceStore;
   readonly transport: Transport;
   readonly onChanged: (chat: ChatSummary) => void;
+  /** Asks until when the chat is set aside, in a dialog of its own (SetAside.tsx). */
+  readonly onSetAside?: () => void;
   readonly onClose: () => void;
 }) {
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
@@ -162,6 +166,7 @@ export function ChatActionsDialog({
       },
     );
   };
+  const wake = store.api.wake;
   const remove = store.api.deleteArchived;
   const auto = entry.auto_archived_at;
   const deletion = deletionDate(entry, autoDeleteDays);
@@ -247,6 +252,21 @@ export function ChatActionsDialog({
           >
             {entry.pinned ? "Unpin chat" : "Pin chat"}
           </button>
+          {chat.snoozed && wake ? (
+            <button
+              type="button"
+              className="g-button"
+              disabled={saving}
+              onClick={() => save(() => wake(chat.id))}
+            >
+              Bring back
+            </button>
+          ) : null}
+          {onSetAside && !entry.archived ? (
+            <button type="button" className="g-button" disabled={saving} onClick={onSetAside}>
+              Set aside…
+            </button>
+          ) : null}
           <button
             type="button"
             className="g-button"
@@ -269,13 +289,15 @@ export function ChatActionsDialog({
             </button>
           ) : null}
           <p>
-            {entry.pinned
-              ? "Pinned chats are protected from cleanup."
-              : deletion
-                ? `Automatically archived. Eligible for deletion on ${deletion.toLocaleDateString()}. Restore or pin to keep it.`
-                : auto != null
-                  ? "Automatically archived. Automatic deletion is off."
-                  : "Chats you archive yourself stay saved until you delete them."}
+            {chat.snoozed
+              ? `${asideText(chat.snoozed, Date.now())}.`
+              : entry.pinned
+                ? "Pinned chats are protected from cleanup."
+                : deletion
+                  ? `Automatically archived. Eligible for deletion on ${deletion.toLocaleDateString()}. Restore or pin to keep it.`
+                  : auto != null
+                    ? "Automatically archived. Automatic deletion is off."
+                    : "Chats you archive yourself stay saved until you delete them."}
           </p>
         </div>
         {loose ? null : (

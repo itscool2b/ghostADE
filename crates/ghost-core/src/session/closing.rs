@@ -196,6 +196,9 @@ pub struct Stops {
     /// Commands agents left running, as they were typed. They end with Ghost, always, so on their
     /// own they are never worth a question.
     pub commands: Vec<String>,
+    /// Where the project's own checks run: chats, or a folder's name for those from a project's
+    /// page. Ghost began them, and can again, so they are never worth a question either.
+    pub checks: Vec<String>,
 }
 
 impl Stops {
@@ -271,15 +274,19 @@ impl Stops {
                 listed(many)
             )),
         }
+        if let Some(checks) = self.checks_said() {
+            paragraphs.push(format!("{} end too.", capital(&checks)));
+        }
         Some(paragraphs.join("\n\n"))
     }
 
     /// What a page says beside its button before anyone presses it: the question's words, and
-    /// also a command alone, which ends without a question. `None` when nothing ends.
+    /// also a command or the project's checks alone, which end without a question. `None` when
+    /// nothing ends.
     pub fn ahead(&self, leaving: Leaving) -> Option<String> {
         let doing = leaving.doing();
-        self.question(leaving)
-            .or_else(|| match self.commands.as_slice() {
+        self.question(leaving).or_else(|| {
+            let commands = match self.commands.as_slice() {
                 [] => None,
                 [one] => Some(format!(
                     "{doing} ends a command an agent left running: {one}"
@@ -289,7 +296,28 @@ impl Stops {
                     many.len(),
                     listed(many)
                 )),
-            })
+            };
+            match (commands, self.checks_said()) {
+                (commands, None) => commands,
+                (None, Some(checks)) => Some(format!("{doing} ends {checks}.")),
+                (Some(commands), Some(checks)) => {
+                    Some(format!("{commands}\n\n{} end too.", capital(&checks)))
+                }
+            }
+        })
+    }
+
+    /// "the checks that run in “Fix login”".
+    fn checks_said(&self) -> Option<String> {
+        match self.checks.as_slice() {
+            [] => None,
+            [one] => Some(format!("the checks that run in {one}")),
+            many => Some(format!(
+                "the checks that run in {} places ({})",
+                many.len(),
+                listed(many)
+            )),
+        }
     }
 
     /// The refusal of a switch to another profile, which stops chats by itself but closes no
@@ -572,6 +600,19 @@ impl SessionManager {
         for command in &mut stops.commands {
             *command = cut_line(command, COMMAND_CHARS);
         }
+        for (chat, folder) in shared.checks.running() {
+            let name = match chat.map(|chat| shared.state(&chat)) {
+                Some(Some(state)) => chat_name(state.title.as_deref(), &state.agent_name),
+                Some(None) => chat_name(None, ""),
+                None => match folder.file_name() {
+                    Some(name) => chat_name(Some(&name.to_string_lossy()), ""),
+                    None => "a project".into(),
+                },
+            };
+            if !stops.checks.contains(&name) {
+                stops.checks.push(name);
+            }
+        }
         stops
     }
 
@@ -787,6 +828,47 @@ mod tests {
             Some("Restarting ends 2 commands agents left running: pnpm dev and cargo watch")
         );
         assert_eq!(Stops::default().ahead(Leaving::Restart), None);
+    }
+
+    /// Ghost began the project's checks itself, so they are named and never a reason to ask.
+    #[test]
+    fn checks_that_run_are_told_but_never_asked_about() {
+        let one = Stops {
+            checks: names(&["“Fix login”"]),
+            ..Stops::default()
+        };
+        assert!(one.is_empty());
+        assert_eq!(one.question(Leaving::Quit), None);
+        assert_eq!(
+            one.ahead(Leaving::Restart).as_deref(),
+            Some("Restarting ends the checks that run in “Fix login”.")
+        );
+        let beside = Stops {
+            commands: names(&["pnpm dev"]),
+            checks: names(&["“Fix login”", "“site”"]),
+            ..Stops::default()
+        };
+        assert_eq!(beside.question(Leaving::Quit), None);
+        assert_eq!(
+            beside.ahead(Leaving::Quit).as_deref(),
+            Some(
+                "Quitting ends a command an agent left running: pnpm dev\n\nThe checks that run in \
+                 2 places (“Fix login” and “site”) end too."
+            )
+        );
+        let asked = Stops {
+            working: names(&["“Docs”"]),
+            ..beside
+        };
+        assert_eq!(
+            asked.question(Leaving::Quit).as_deref(),
+            Some(
+                "“Docs” is working. Quitting stops it. What it wrote is kept; send a message to go \
+                 on.\n\nA command an agent left running ends too: pnpm dev\n\nThe checks that run \
+                 in 2 places (“Fix login” and “site”) end too."
+            )
+        );
+        assert!(asked.within(&asked));
     }
 
     #[test]

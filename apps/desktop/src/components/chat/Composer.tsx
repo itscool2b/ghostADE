@@ -567,6 +567,7 @@ export function AddMenu({
       label="Add to message"
       tour={tour ?? undefined}
       className="chat-add-popover"
+      round
       tip={`Add ${adds.slice(0, -1).join(", ")} or ${adds.at(-1)}`}
       trigger={<Plus size={16} aria-hidden="true" />}
     >
@@ -667,10 +668,14 @@ export function AddMenu({
 
 /**
  * The send control. Idle: the send disc. While a turn runs, a typed message goes in one pill: an
- * agent that steers (Codex) offers "Steer" beside the Queue disc; one that takes messages only
- * between turns (Claude Code, Pi) says "After this turn" there instead, calm text and no dead
- * control, and the Queue disc is what Enter does. While the agent starts, the same calm words say
- * the message goes once it has started, not that it is queued.
+ * agent that reads messages in its turn (Claude Code, Codex, Pi) offers "Steer" beside the Queue
+ * disc, and nothing stops for it; one that takes them only between turns (every ACP agent) says
+ * "After this turn" there instead, calm text and no dead control. The Queue disc is what Enter
+ * does with both. While the agent starts, the same calm words say the message goes once it has
+ * started, not that it is queued.
+ *
+ * A project's coordinator is there to be told things, so Enter steers it and Queue is the other
+ * way. One that cannot be steered offers "Stop and send", which says what it ends.
  */
 export function SendControls({
   status,
@@ -716,7 +721,11 @@ export function SendControls({
           data-testid="composer-steer"
           disabled={disabled}
           onClick={onSteer}
-          title={liveFirst ? "Queue after this turn" : "Send this message into the running turn"}
+          title={
+            liveFirst
+              ? "Queue after this turn"
+              : "Send this message into the running turn. Nothing stops."
+          }
         >
           {liveFirst ? "Queue" : "Steer"}
         </button>
@@ -728,9 +737,9 @@ export function SendControls({
           disabled={disabled}
           data-testid="composer-redirect"
           onClick={onRedirect}
-          title="Interrupt the coordinator and send this message next. Enter queues it instead."
+          title={`Stops the turn and what ${agentName} runs in the background, then sends this message. Enter queues it instead.`}
         >
-          Interrupt and send
+          Stop and send
         </button>
       ) : afterTurn ? (
         <span
@@ -760,7 +769,7 @@ export function SendControls({
         aria-describedby={(afterTurn && !onRedirect) || afterStart ? after : undefined}
         title={
           liveFirst
-            ? "Steer the running coordinator (Enter)"
+            ? "Steer the running coordinator. Nothing stops. (Enter)"
             : afterStart
               ? `Send once ${agentName} has started (Enter)`
               : afterTurn

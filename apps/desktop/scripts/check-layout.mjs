@@ -151,11 +151,17 @@ export const MODES = [
   "settings&page=remote&remote=on&setting=Automations",
   "settings&page=remote&setting=Bots",
   "settings&page=remote&setting=Automations",
+  // The computers this one uses: their tab with one in each state, and none; then the whole window
+  // with one in the place of a chat, and one that cannot be there.
+  "settings&page=remote&remote=on&setting=Computers&computers=studio:ready:2,attic:away,old:removed",
+  "settings&page=remote&setting=Computers",
+  "computers&open=studio",
+  "computers&open=studio&computers=studio:elsewhere,attic:asleep",
   // The Ghost account on it: leading the page signed out, then following the lists, and what
-  // the page says of a plan that is over its limit.
+  // the page says on a computer the plan has no room for.
   "settings&page=remote&remote=on&account=out&plan=unsigned",
   "settings&page=remote&remote=on&account=plus&plan=room",
-  "settings&page=remote&remote=on&account=free&plan=over",
+  "settings&page=remote&remote=on&account=free&plan=full",
   "settings&page=privacy",
   "setup",
   "agents",
@@ -250,6 +256,11 @@ export const MODES = [
   "instructions-drift",
   "instructions-large",
   "instructions-review",
+  // Rules from your chats on it: an agent reading, eight that wait for an answer, and words, names
+  // and places as long as they get.
+  "instructions&rules=asked",
+  "instructions&rules=eight",
+  "instructions&rules=long",
   // Settings' "Delete all Ghost data": the review, worktrees with unsaved work, and macOS
   // with the Trash.
   "delete-data",

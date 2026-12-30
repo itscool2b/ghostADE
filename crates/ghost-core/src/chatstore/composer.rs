@@ -1,9 +1,11 @@
 //! Composer metadata on the profile writer. Image hashes require matching chat-owned metadata.
 use super::{StoreError, files::Attachments, rows};
+use crate::pulls::quote;
 use ghost_protocol::{
     PromptPart,
     composer::{
         ChatImageContext, ComposerAttachment, ComposerInput, MessageAnnotation, MessageFile,
+        MessageIssue,
     },
 };
 use rusqlite::{Connection, OptionalExtension as _, params};
@@ -58,6 +60,7 @@ pub(crate) struct MessageParts {
     pub images: Vec<PromptPart>,
     pub annotations: Vec<MessageAnnotation>,
     pub files: Vec<MessageFile>,
+    pub issues: Vec<MessageIssue>,
     pub typed_units: Option<u32>,
 }
 
@@ -73,6 +76,13 @@ pub(crate) fn prompt_summary<'a>(prompt: &'a str, parts: &'a [PromptPart]) -> &'
         _ => return visible,
     };
     let suffix = &prompt[words.len()..];
+    // "Work on this issue" says nothing about which one.
+    if let Some(PromptPart::Text { text }) = rest.first()
+        && (words.trim().is_empty() || quote::READY_WORDS.contains(&words.trim()))
+        && let Some(title) = quote::summary(text)
+    {
+        return title;
+    }
     let name = match rest.first() {
         Some(PromptPart::Image { .. }) => suffix
             .strip_prefix("\n\n[Image: ")
@@ -95,7 +105,7 @@ pub(crate) fn prompt_summary<'a>(prompt: &'a str, parts: &'a [PromptPart]) -> &'
 // Its first line identifies the selection. Page data is confined to the following lines.
 // Keep the user's instruction in its own part immediately before its page reference.
 // Never split on anything inside a note or the (untrusted) captured HTML.
-const NOTE: &str = "\n\nUser request for the following browser selection:\n";
+pub(crate) const NOTE: &str = "\n\nUser request for the following browser selection:\n";
 pub(crate) fn selection_note(note: &str) -> String {
     format!("{NOTE}{note}")
 }
@@ -112,6 +122,7 @@ fn message_media(parts: Vec<PromptPart>) -> ComposerReply {
     let mut images = Vec::new();
     let mut annotations = Vec::new();
     let mut files = Vec::new();
+    let mut issues: Vec<MessageIssue> = Vec::new();
     let typed_units = match parts.first() {
         Some(PromptPart::Text { text }) => Some(text.encode_utf16().count() as u32),
         Some(PromptPart::Image { .. }) => Some(0),
@@ -135,6 +146,12 @@ fn message_media(parts: Vec<PromptPart>) -> ComposerReply {
                             bytes: body.len() as u32,
                             text_units: body.encode_utf16().count() as u32,
                         });
+                    }
+                    continue;
+                }
+                if let Some(issue) = quote::read_back(&text) {
+                    if issues.len() < 8 {
+                        issues.push(issue);
                     }
                     continue;
                 }
@@ -164,10 +181,12 @@ fn message_media(parts: Vec<PromptPart>) -> ComposerReply {
         }
     }
     ComposerReply::ImageParts(MessageParts {
-        typed_units: typed_units.filter(|_| !images.is_empty() || !files.is_empty()),
+        typed_units: typed_units
+            .filter(|_| !images.is_empty() || !files.is_empty() || !issues.is_empty()),
         images,
         annotations,
         files,
+        issues,
     })
 }
 
@@ -194,6 +213,11 @@ impl ComposerCommand {
                         .iter()
                         .chain(&input.mentions)
                         .map(String::len)
+                        .sum::<usize>()
+                    + input
+                        .issues
+                        .iter()
+                        .map(|pick| pick.key.len() + pick.title.len() + 64)
                         .sum::<usize>()
                     + 512
             }

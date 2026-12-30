@@ -2001,12 +2001,215 @@ describe("prompts and the session", () => {
         frame(CHAT, 0, [ev.session({ status: "cancelling", queue_wait: { reason: "stopping" } })]),
       );
     expect(store.getSnapshot().session?.queue_wait).toEqual({ reason: "stopping" });
-    // A refusal says why in the header; a prompt that already went is simply dropped.
+    // A refusal says why on the message's row, not in the header; a prompt that already went is
+    // simply dropped, and what was said of it goes with it.
     await store.sendNow("p1");
-    expect(store.getSnapshot().actionError).toBe("Wait for the chat change.");
+    expect(store.getSnapshot().actionError).toBeNull();
+    expect(store.getSnapshot().queueError).toEqual({
+      promptId: "p1",
+      message: "Wait for the chat change.",
+    });
     gone = true;
     await store.sendNow("p1");
     expect(store.getSnapshot().queue).toEqual([row("p2", "two")]);
+    expect(store.getSnapshot().queueError).toBeNull();
+  });
+
+  it("says why a queued message could not be read, moved or removed on its row, until something works", async () => {
+    const refuse = () => Promise.reject(new CommandError("invalid_argument", "Not now."));
+    const queue = [
+      { prompt_id: "p1", preview: "one", held: false, created_at: 1 },
+      { prompt_id: "p2", preview: "two", held: false, created_at: 2 },
+    ];
+    const fake = new FakeTransport({
+      queuedText: refuse,
+      moveQueued: refuse,
+      cancelQueued: refuse,
+      editQueued: async () => queue,
+    });
+    const store = await opened(fake, historyPage(CHAT, []), 0, { queue });
+    const said = { promptId: "p1", message: "Not now." };
+    for (const act of [
+      () => store.queuedText("p1"),
+      () => store.moveQueued("p1", 1),
+      () => store.cancelQueued("p1"),
+    ]) {
+      await act();
+      expect(store.getSnapshot().queueError).toEqual(said);
+      expect(store.getSnapshot().actionError).toBeNull();
+      expect(store.getSnapshot().queue).toEqual(queue);
+      await store.editQueued("p2", "two");
+      expect(store.getSnapshot().queueError).toBeNull();
+    }
+  });
+});
+
+describe("Send now into a turn that takes the message", () => {
+  const row = (id: string, held = false): QueuedPrompt => ({
+    prompt_id: id,
+    preview: `words of ${id}`,
+    held,
+    created_at: 1,
+  });
+  const queued = (id: string, held: boolean, place?: number): GhostEvent => ({
+    type: "prompt_lifecycle",
+    prompt_id: id,
+    state: "queued",
+    preview: `words of ${id}`,
+    held,
+    ...(place === undefined ? {} : { place }),
+  });
+  /** A chat whose agent works, with these messages waiting, and a Send now that waits for its answer. */
+  async function working(queue: readonly QueuedPrompt[]) {
+    const gate: { answer: (queue: QueuedPrompt[]) => void; refuse: (error: unknown) => void } = {
+      answer: () => {},
+      refuse: () => {},
+    };
+    const fake = new FakeTransport({
+      sendNow: () =>
+        new Promise((resolve, reject) => {
+          gate.answer = resolve;
+          gate.refuse = reject;
+        }),
+    });
+    const store = await opened(fake, historyPage(CHAT, []), 0, {
+      queue: [...queue],
+      open_turn_id: "t1",
+      session: sessionInfo({ status: "running", queue_wait: { reason: "working" } }),
+    });
+    let seq = 0;
+    const frames = (...events: GhostEvent[]) => {
+      fake.lastAttach().onFrame(frame(CHAT, seq, events));
+      seq += events.length;
+    };
+    const ids = () => store.getSnapshot().queue.map((item) => item.prompt_id);
+    return { store, fake, gate, frames, ids };
+  }
+
+  it("takes the message out of the queue at once and does not join again for the answer", async () => {
+    const { store, fake, gate, frames, ids } = await working([row("p1"), row("p2")]);
+    const said = store.getSnapshot().said;
+    const sending = store.sendNow("p1");
+    frames(
+      ev.lifecycle("p1", "cancelled"),
+      { type: "steering_status", message_id: "m1", state: "pending", detail: null },
+      ev.user("m1", "words of p1"),
+    );
+    expect(ids()).toEqual(["p2"]);
+    // What the frames said is what the answer says, though the core wrote the times itself.
+    gate.answer([{ ...row("p2"), created_at: 77 }]);
+    await sending;
+    await settled();
+    expect(ids()).toEqual(["p2"]);
+    expect(fake.attaches).toHaveLength(1);
+    expect(store.getSnapshot().queueError).toBeNull();
+    expect(store.getSnapshot().said).toBe(said + 1);
+    store.close();
+  });
+
+  it("puts a message the turn did not take back where the core says, with the reason on its row", async () => {
+    const { store, fake, gate, frames, ids } = await working([row("p1"), row("p2"), row("p3")]);
+    const said = store.getSnapshot().said;
+    const sending = store.sendNow("p2");
+    frames(ev.lifecycle("p2", "cancelled"));
+    expect(ids()).toEqual(["p1", "p3"]);
+    frames(queued("p2", false, 0));
+    expect(ids()).toEqual(["p2", "p1", "p3"]);
+    gate.refuse(new CommandError("option_invalid", "It is first in the queue."));
+    await sending;
+    await settled();
+    expect(ids()).toEqual(["p2", "p1", "p3"]);
+    expect(store.getSnapshot().queueError).toEqual({
+      promptId: "p2",
+      message: "It is first in the queue.",
+    });
+    // Nothing went to the agent, so nothing carries the person to the chat's end.
+    expect(store.getSnapshot().said).toBe(said);
+    expect(fake.attaches).toHaveLength(1);
+    // It goes with the next turn: what was said of it goes too, also when it comes back later.
+    frames(ev.lifecycle("p2", "started"));
+    expect(store.getSnapshot().queueError).toBeNull();
+    store.close();
+  });
+
+  it("keeps the reason when the answer comes before the frame that brings the message back", async () => {
+    const { store, gate, frames, ids } = await working([row("p1"), row("p2")]);
+    const sending = store.sendNow("p1");
+    frames(ev.lifecycle("p1", "cancelled"));
+    gate.refuse(new CommandError("option_invalid", "Held, so it is not sent twice."));
+    await sending;
+    frames(queued("p1", true, 0));
+    expect(ids()).toEqual(["p1", "p2"]);
+    expect(store.getSnapshot().queue[0]?.held).toBe(true);
+    expect(store.getSnapshot().queueError?.promptId).toBe("p1");
+    store.close();
+  });
+
+  it("holds only the message the agent may have read, not those that wait behind it", async () => {
+    const { store, fake, frames } = await working([row("p1"), row("p2")]);
+    const holds = () => store.getSnapshot().queue.map((item) => [item.prompt_id, item.held]);
+    frames(
+      queued("sent", true, 0),
+      ev.session({
+        status: "running",
+        queue_held: true,
+        queue_wait: { reason: "held", after: "unconfirmed" },
+      }),
+    );
+    expect(holds()).toEqual([
+      ["sent", true],
+      ["p1", false],
+      ["p2", false],
+    ]);
+    // Whether something else holds those too, only the snapshot says.
+    await settled();
+    expect(fake.attaches).toHaveLength(2);
+    store.close();
+  });
+
+  it("still holds every message at once for a stop, and for a limit that brings one back", async () => {
+    for (const after of ["stop", "usage_limit"] as const) {
+      const { store, fake, frames } = await working([row("p1"), row("p2")]);
+      frames(
+        ...(after === "usage_limit" ? [queued("p0", true, 0)] : []),
+        ev.session({
+          status: "ready",
+          queue_held: true,
+          queue_wait: { reason: "held", after },
+        }),
+      );
+      expect(store.getSnapshot().queue.every((item) => item.held)).toBe(true);
+      await settled();
+      expect(fake.attaches).toHaveLength(1);
+      store.close();
+    }
+  });
+
+  it("puts what came back where the core says, also between others and when it still stood there", async () => {
+    const { store, fake, frames, ids } = await working([row("p1"), row("p2"), row("p3")]);
+    frames(queued("new", false, 1));
+    expect(ids()).toEqual(["p1", "new", "p2", "p3"]);
+    frames(queued("p3", false, 0));
+    expect(ids()).toEqual(["p3", "p1", "new", "p2"]);
+    // A place past the end is the end.
+    frames(queued("p3", false, 9));
+    expect(ids()).toEqual(["p1", "new", "p2", "p3"]);
+    // An older core says no place: a new one waits last, as before.
+    frames(queued("last", false));
+    expect(ids()).toEqual(["p1", "new", "p2", "p3", "last"]);
+    await settled();
+    expect(fake.attaches).toHaveLength(1);
+    store.close();
+  });
+
+  it("does not join again for a held message whose turn ran when the core says where it waits", async () => {
+    const { store, fake, frames, ids } = await working([row("p2")]);
+    frames(ev.turnEnded("t0"), ev.turnStarted("t9", "p1"), ev.turnEnded("t9", "error"));
+    frames(queued("p1", true, 0));
+    expect(ids()).toEqual(["p1", "p2"]);
+    await settled();
+    expect(fake.attaches).toHaveLength(1);
+    store.close();
   });
 });
 

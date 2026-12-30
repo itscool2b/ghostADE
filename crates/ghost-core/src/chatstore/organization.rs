@@ -49,6 +49,16 @@ pub(crate) enum OrganizationCommand {
         id: String,
         archived: bool,
     },
+    /// Sets a chat aside until then, or without a time until it needs the person. The chat's actor
+    /// says whether it may be.
+    SnoozeChat {
+        id: String,
+        until: Option<Millis>,
+    },
+    /// Brings a chat back that was set aside.
+    WakeChat {
+        id: String,
+    },
     /// Sets or clears the model a chat names for one kind of work. Validated by the caller.
     SetChatRole {
         id: String,
@@ -130,7 +140,10 @@ impl OrganizationCommand {
                 expected_path,
                 identity,
             } => folder_id.len() + expected_path.as_os_str().len() + identity.bytes(),
-            Self::PinChat { id, .. } | Self::ArchiveChat { id, .. } => id.len(),
+            Self::PinChat { id, .. }
+            | Self::ArchiveChat { id, .. }
+            | Self::SnoozeChat { id, .. }
+            | Self::WakeChat { id } => id.len(),
             Self::SetChatRole { id, choice, .. } => {
                 id.len()
                     + choice.as_ref().map_or(0, |choice| {
@@ -250,6 +263,10 @@ pub(crate) fn execute(
                 "UPDATE chats SET pinned=?2,updated_at=?3,device_id=?4 WHERE id=?1 AND deleted=0",
                 params![id, pinned, now, device],
             )?)?;
+            // A chat one pins or puts away is not set aside any more.
+            if pinned {
+                super::snooze::forget(conn, &id)?;
+            }
             id
         }
         OrganizationCommand::ArchiveChat { id, archived } => {
@@ -257,6 +274,15 @@ pub(crate) fn execute(
                 "UPDATE chats SET archived=?2,auto_archived_at=NULL,updated_at=?3,device_id=?4 WHERE id=?1 AND deleted=0",
                 params![id, archived, now, device],
             )?)?;
+            super::snooze::forget(conn, &id)?;
+            id
+        }
+        OrganizationCommand::SnoozeChat { id, until } => {
+            super::snooze::set(conn, &id, now, until)?;
+            id
+        }
+        OrganizationCommand::WakeChat { id } => {
+            super::snooze::end(conn, device, &id, now)?;
             id
         }
         OrganizationCommand::SetChatRole { id, role, choice } => {
@@ -305,7 +331,11 @@ pub(crate) fn execute(
                         |row| row.get(0),
                     )?;
                     let has_session: bool = conn.query_row(
-                        "SELECT EXISTS(SELECT 1 FROM agent_sessions WHERE chat_id=?1)",
+                        concat!(
+                            "SELECT EXISTS(SELECT 1 FROM agent_sessions s JOIN chats c ON c.id=s.chat_id WHERE c.id=?1 AND NOT ",
+                            super::import::untouched!(),
+                            ")"
+                        ),
                         [&id],
                         |row| row.get(0),
                     )?;

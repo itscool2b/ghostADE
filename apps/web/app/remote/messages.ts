@@ -192,7 +192,10 @@ export function draftFor(client: object, device: string, chat: string | null): D
   return draft;
 }
 
-/** Follow the host's queue ids. Identical messages, photos and edits remain distinct. */
+/**
+ * Follow the host's queue ids. Identical messages, photos and edits remain distinct. A message that
+ * came back from the agent or its turn waits where the host says, not behind the others.
+ */
 export function updateQueue(snapshot: ChatSnapshot, event: GhostEvent): ChatSnapshot {
   if (event.type !== "prompt_lifecycle" && event.type !== "turn_started") return snapshot;
   if (!event.prompt_id) return snapshot;
@@ -200,13 +203,14 @@ export function updateQueue(snapshot: ChatSnapshot, event: GhostEvent): ChatSnap
   const index = queue.findIndex((row) => row.prompt_id === event.prompt_id);
   if (event.type === "prompt_lifecycle" && event.state === "queued") {
     const previous = queue[index];
-    queue[index < 0 ? queue.length : index] = {
+    if (index !== -1) queue.splice(index, 1);
+    queue.splice(event.place ?? (index < 0 ? queue.length : index), 0, {
       prompt_id: event.prompt_id,
       preview: event.preview ?? previous?.preview ?? "",
       held: event.held ?? previous?.held ?? false,
       created_at: previous?.created_at ?? Date.now(),
       origin: event.origin,
-    };
+    });
   } else if (index !== -1) queue.splice(index, 1);
   else return snapshot;
   return { ...snapshot, queue };

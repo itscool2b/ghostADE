@@ -206,10 +206,10 @@ goes through the relay Worker (`apps/relay`). The Cloudflare resources are liste
 deleted with it.
 React/TypeScript handles interfaces. Optional local AGENTS.md and CLAUDE.md files are ignored by
 Git. When present, the lint gate requires both files to be identical; a clean checkout needs neither.
-Installers are unsigned preview builds: publisher signing is deferred at the owner's request. They
+Windows and macOS installers are signed by their publisher, and Apple has notarized the Mac's. They
 are published on this repository's Releases page and listed with their checksums at
-[onghost.dev/download](https://onghost.dev/download); [docs/releases.md](releases.md) says
-how. Ghost is open source under the [MIT License](../LICENSE).
+[onghost.dev/download](https://onghost.dev/download), and Homebrew and Scoop install the same files;
+[docs/releases.md](releases.md) says how. Ghost is open source under the [MIT License](../LICENSE).
 
 Current source includes native agent drivers, the desktop workspace, onboarding, project and Git
 controls, a per-agent Plugin library, remote access, readable chat export and portable folder

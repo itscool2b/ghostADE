@@ -430,7 +430,7 @@
   gap: var(--g-space-8);
 }
 
-/* A consent: the checkbox and its sentence. */
+/* A sentence with its checkbox: a consent, a rule to add. */
 .settings-check {
   display: flex;
   align-items: flex-start;
@@ -442,8 +442,8 @@
   cursor: pointer;
 }
 
-/* The shell draws dialog checkboxes with no margin; keep the box on the sentence's first line. */
-.g-dialog .settings-check > input[type="checkbox"]:not([role="switch"]) {
+/* The shell draws checkboxes with no margin; keep the box on the sentence's first line. */
+.settings-check > input[type="checkbox"]:not([role="switch"]) {
   margin-top: var(--g-space-2);
 }
 

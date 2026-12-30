@@ -1,0 +1,184 @@
+/*
+ * The page of pull requests and issues (PullsPage.tsx; docs/pull-requests.md): the shared surface
+ * over the window (overlay-panel.css) with two tabs and its filter under a head that stays, then
+ * sections of a heading and one card of rows (graphite.css, "parts"). What the rows hold was written
+ * by strangers: it is text, it is cut, and it wraps anywhere.
+ */
+
+/* ------------------------------------------------------------------------- the head */
+
+/* When it last asked, beside the button that asks again. */
+.pulls-asked {
+  color: var(--g-fg-3);
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-meta);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* The tabs at the left, whose rows are shown at the right; under each other where it is narrow. */
+.pulls-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--g-space-8) var(--g-space-16);
+}
+
+.pulls-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--g-space-8) var(--g-space-16);
+}
+
+.pulls-mine {
+  display: flex;
+  align-items: center;
+  gap: var(--g-space-8);
+  color: var(--g-fg-2);
+  font-size: var(--g-text-ui);
+  line-height: var(--g-leading-ui);
+  cursor: pointer;
+}
+
+.pulls-project,
+.pulls-team {
+  width: auto;
+  min-width: 132px;
+  max-width: 220px;
+  height: var(--g-control);
+}
+
+/* ------------------------------------------------------------------------- the rows */
+
+/* Its name opens what it says: words that answer the hand, two lines of them at most. */
+.pulls-title {
+  padding: 0;
+  border: 0;
+  border-radius: var(--g-radius-6);
+  background-color: transparent;
+  font-family: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.pulls-title > bdi {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+@media (hover: hover) {
+  .pulls-title:hover {
+    text-decoration-line: underline;
+    text-decoration-color: var(--g-line-strong);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+}
+
+/* How it stands, what it is and its chat: three things on one line, each whole where it wraps. */
+.pulls-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--g-space-12);
+  margin-top: var(--g-space-2);
+  text-wrap: wrap;
+}
+
+.pulls-standing {
+  color: var(--g-fg-2);
+}
+
+/* What the first forty of a card leave out: one quiet line under it. */
+.pulls-more {
+  margin: var(--g-space-8) auto 0 0;
+}
+
+/* What is over folds under what is open, a section's distance from it. */
+.pulls-list > * + .pulls-done,
+.pulls-list > :is(.g-empty, .pulls-wait) + .g-section {
+  margin-top: var(--g-space-40);
+}
+
+.pulls-done .g-card {
+  margin-top: var(--g-space-8);
+}
+
+.pulls-foot {
+  display: grid;
+  gap: var(--g-space-4);
+  margin-top: var(--g-space-24);
+  color: var(--g-fg-3);
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-meta);
+  overflow-wrap: anywhere;
+}
+
+.pulls-foot > p {
+  margin: 0;
+}
+
+/* ------------------------------------------------------------------------- the states */
+
+.pulls-wait {
+  display: flex;
+  align-items: center;
+  gap: var(--g-space-8);
+  color: var(--g-fg-2);
+  font-size: var(--g-text-ui);
+  line-height: var(--g-leading-ui);
+}
+
+.pulls-wait p,
+.pulls-none {
+  margin: 0;
+}
+
+.pulls-none {
+  color: var(--g-fg-3);
+}
+
+/* ------------------------------------------------------------------------- the reader */
+
+.issue-reader-rows,
+.linear-key {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--g-space-16);
+}
+
+.issue-reader-about {
+  margin: 0;
+  color: var(--g-fg-3);
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-meta);
+  overflow-wrap: anywhere;
+}
+
+/* A stranger's words as they were typed: every line break stays, and nothing in them is drawn. */
+.issue-reader-text {
+  color: var(--g-fg-1);
+  font-size: var(--g-text-ui);
+  line-height: var(--g-leading-ui);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.linear-key > p {
+  margin: 0;
+  color: var(--g-fg-2);
+}
+
+/* What is said of the field stands with it. */
+.linear-key-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--g-space-6);
+}
+
+.linear-key-field > p {
+  margin: 0;
+}

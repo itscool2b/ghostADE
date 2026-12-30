@@ -12,7 +12,8 @@
 #   grok  its ACP server is asked what it advertises (initialize only: no account, no model).
 #   pi    its RPC mode is asked the commands Ghost sends and given two turns against the
 #         scripted model on this machine (pi-contract.mjs): no key, nothing spent. Then Ghost's
-#         control extension is run in it, answering approvals and a plan (pi-control.mjs).
+#         control extension is run in it, answering approvals and a plan, and holding a side
+#         chat's Pi to reading (pi-control.mjs).
 #   omp   its ACP server is given turns against the same scripted model, and answers to a form of
 #         each kind it can ask and to a plan (omp-contract.mjs).
 # It writes what each step printed to /evidence and exits 0 whenever it got that far: the job

@@ -1,6 +1,7 @@
 import {
   type ChatMove,
   type ChatRole,
+  type ChatSummary,
   commands,
   type ProjectChatCreate,
   type ProjectCreate,
@@ -13,6 +14,7 @@ import {
 } from "../bindings";
 import { errorMessage } from "./errors";
 import { settle } from "./ipc";
+import { soonestFirst } from "./snooze";
 
 /** Earliest eligibility only. The host also checks open views, queued work and dependencies. */
 export function deletionDate(entry: WorkspaceChat | undefined, days: number): Date | null {
@@ -21,6 +23,26 @@ export function deletionDate(entry: WorkspaceChat | undefined, days: number): Da
     Math.max(entry.auto_archived_at, entry.chat.updated_at) + days * 86_400_000,
   );
   return Number.isFinite(date.getTime()) ? date : null;
+}
+
+/** The sidebar's lists: the projects' chats, those set aside until later, and the archive. */
+export type ChatListView = "chats" | "snoozed" | "archived";
+
+/**
+ * Those lists, each chat as it is now (`live`) and in the workspace's order; what is set aside
+ * stands by when it comes back. This is the one place that leaves a chat out of a list: what looks
+ * a chat up by its id (an open chat, the palette, a notification) reads all of them.
+ */
+export function chatLists(
+  entries: readonly Pick<WorkspaceChat, "chat" | "archived">[],
+  live: ReadonlyMap<string, ChatSummary>,
+): Readonly<Record<ChatListView, readonly ChatSummary[]>> {
+  const lists: Record<ChatListView, ChatSummary[]> = { chats: [], snoozed: [], archived: [] };
+  for (const entry of entries) {
+    const chat = live.get(entry.chat.id) ?? entry.chat;
+    lists[entry.archived ? "archived" : chat.snoozed ? "snoozed" : "chats"].push(chat);
+  }
+  return { ...lists, snoozed: soonestFirst(lists.snoozed) };
 }
 
 /**
@@ -57,6 +79,9 @@ export const workspaceApi = {
   setRole: (id: string, role: ChatRole, choice: RoleModel | null) =>
     settle(commands.chatSetRole(id, role, choice)),
   archive: (id: string, archived: boolean) => settle(commands.chatArchive(id, archived)),
+  /** Sets a chat aside until a time, or without one until it needs somebody. */
+  snooze: (id: string, until: number | null) => settle(commands.chatSnooze(id, until)),
+  wake: (id: string) => settle(commands.chatWake(id)),
   maintain: () => settle(commands.chatMaintenance()),
   deleteArchived: (id: string, updatedAt: number) => settle(commands.chatDelete(id, updatedAt)),
   move: (id: string, request: ChatMove) => settle(commands.chatMove(id, request)),
@@ -77,7 +102,7 @@ export const workspaceApi = {
   /** Opens the chat's folder in the computer's own file manager. */
   showFiles: (id: string) => settle(commands.chatShowFiles(id)),
 };
-type Cleanup = "maintain" | "deleteArchived";
+type Cleanup = "maintain" | "deleteArchived" | "snooze" | "wake";
 /** What a chat without a folder needs. Where they are missing, New chat asks for a folder. */
 type Loose = "createLoose" | "makeProject" | "deleteLoose" | "showFiles";
 export type WorkspaceApi = Omit<typeof workspaceApi, Cleanup | Loose> &

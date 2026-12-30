@@ -1200,6 +1200,7 @@ mod tests {
             turn_id: id.into(),
             prompt_id: None,
             origin: None,
+            sender: None,
         };
         let ended = |id: &str| GhostEvent::TurnEnded {
             turn_id: id.into(),

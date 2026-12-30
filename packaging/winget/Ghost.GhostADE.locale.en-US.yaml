@@ -1,0 +1,28 @@
+# Made by .github/scripts/package-manifests.mjs from the files of the last release.
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
+
+PackageIdentifier: Ghost.GhostADE
+PackageVersion: 0.31.0
+PackageLocale: en-US
+Publisher: Ghost
+PublisherUrl: https://onghost.dev
+PublisherSupportUrl: https://github.com/itscool2b/ghostADE/issues
+PrivacyUrl: https://onghost.dev/privacy
+PackageName: Ghost ADE
+PackageUrl: https://onghost.dev
+License: MIT
+LicenseUrl: https://github.com/itscool2b/ghostADE/blob/main/LICENSE
+Copyright: Copyright 2026 BASH.AI LLC
+ShortDescription: One home for all your coding agents.
+Description: Ghost runs your coding agents through their own harnesses, with local chats and reviewed Git workspaces in one desktop app. Everything stays on your computer.
+Moniker: ghost-ade
+Tags:
+  - agents
+  - ai
+  - coding
+  - developer-tools
+  - git
+ReleaseNotesUrl: https://github.com/itscool2b/ghostADE/releases/tag/v0.31.0
+InstallationNotes: Ghost updates itself, so 'winget upgrade --all' passes over it.
+ManifestType: defaultLocale
+ManifestVersion: 1.28.0

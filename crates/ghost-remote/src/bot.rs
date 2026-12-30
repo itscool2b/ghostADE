@@ -5,11 +5,26 @@
 //! it to the bot. The first one, here, is what a relay from before it lists
 //! (`apps/relay/src/tools-first.json`): a copy of the app and the relay are updated apart, so
 //! each answers the other's set.
+//!
+//! What a link may do is one table ([`rules`]) that every call passes, and one wall around the
+//! app ([`fence`]) that whatever a tool does passes again, step by step. The first lines of
+//! [`rules`] say what a new tool has to write, and where.
 
+pub(crate) mod fence;
 mod lean;
+pub mod log;
+pub(crate) mod once;
 mod place;
+pub mod preview;
+pub mod rules;
+pub(crate) mod within;
 
-pub(crate) use lean::{HandedBy, Handover, NIGHT_BUDGET, NIGHT_HOURS, queue_task, start_task};
+pub(crate) use fence::THE_PERSONS;
+pub(crate) use lean::{
+    HandedBy, Handover, NIGHT_BUDGET, NIGHT_HOURS, Place, pick_project, queue_task, start_task,
+};
+pub use rules::{NO_SHIPPING, NOT_ALLOWED, Needs, READ_ONLY};
+pub use within::Caller;
 
 use std::{sync::Arc, time::Duration};
 
@@ -53,8 +68,8 @@ pub const FULL_TOOLS: [&str; 13] = [
     "write_memory",
 ];
 
-/// What a bot link may do, chosen when it is made and kept with it (`crate::registry::Bot`).
-/// The computer checks it on every call, whatever the relay listed.
+/// What a bot link may do, chosen when it is made, changed on its page in Settings, and kept with
+/// it (`crate::registry::Bot`). The computer checks it on every call, whatever the relay listed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Rights {
     /// Every tool, where a link without it has the chat tools only.
@@ -66,7 +81,8 @@ pub struct Rights {
     /// what they do, unless the link's owner chose so. It also sets an access level other than
     /// `ask`, which approves on the person's behalf.
     pub approve: bool,
-    /// May set a chat's access to full access (`full_auto`).
+    /// May set a chat's access to full access (`full_auto`). Only with `full` and `approve`: a chat
+    /// that never asks is approved in advance.
     pub full_access: bool,
     /// May commit, push and open pull requests.
     pub ship: bool,
@@ -102,13 +118,15 @@ impl Rights {
             full_access: bot.full_access,
             ship: bot.ship,
             ship_unasked: bot.ship_unasked,
-            forms: bot.forms,
+            // Only for a bot whose address proved who it is: what a form in its chat says the
+            // person answered is that bot's word alone.
+            forms: bot.forms && bot.client.as_ref().is_some_and(|client| client.proven),
         }
         .coherent()
     }
 
     /// The parts that only mean something together, made to fit: a read-only link has no more
-    /// than reading, and full access is a choice only full control has.
+    /// than reading, and full access is a choice only full control has, where it may approve too.
     pub fn coherent(self) -> Self {
         if self.read_only {
             return Self {
@@ -117,7 +135,7 @@ impl Rights {
             };
         }
         Self {
-            full_access: self.full_access && self.full,
+            full_access: self.full_access && self.full && self.approve,
             ship_unasked: self.ship_unasked && self.ship,
             ..self
         }
@@ -136,15 +154,10 @@ pub const READ_TOOLS: [&str; 9] = [
     "read_chat",
     "wait_for_chat",
 ];
-/// What a read-only link is told when it asks for more.
-pub const READ_ONLY: &str = "This link only reads. Its owner can create one that may send messages in Ghost: Settings, Remote access.";
 /// What a link that may not approve is told when it tries to.
 pub const NO_APPROVAL: &str = "This link may not answer what an agent asks (a permission or a question) or loosen a chat's access: its person does, in Ghost or on their phone. You may decline what it asks (answer with neither option nor text), or tell your person it waits.";
 /// What a link that may not turn on full access is told when it tries to.
 pub const NO_FULL_ACCESS: &str = "This link may not turn on full access (full_auto). Use ask or auto_edit, or ask your person to change it in Ghost.";
-
-/// What a link without full control is told when it asks for more.
-pub const NOT_ALLOWED: &str = "This link has the chat tools only. Its owner can create a full control link in Ghost: Settings, Remote access.";
 
 /// The current tools every bot link has, and the ones only a full-control link has.
 pub use lean::{CHAT_TOOLS as LEAN_CHAT_TOOLS, FULL_TOOLS as LEAN_FULL_TOOLS};
@@ -153,35 +166,20 @@ pub use lean::{CHAT_TOOLS as LEAN_CHAT_TOOLS, FULL_TOOLS as LEAN_FULL_TOOLS};
 /// A relay that knows the number lists that set; one that does not lists the first.
 pub const TOOLS_VERSION: u32 = 6;
 
-fn chat_tool(tool: &str) -> bool {
-    CHAT_TOOLS.contains(&tool) || lean::CHAT_TOOLS.contains(&tool)
-}
-
-fn full_tool(tool: &str) -> bool {
-    FULL_TOOLS.contains(&tool) || lean::FULL_TOOLS.contains(&tool)
-}
-
 /// Whether `tool` is one the relay offers at all. A name outside is refused before anything runs.
 pub fn known(tool: &str) -> bool {
-    chat_tool(tool) || full_tool(tool)
+    rules::of(tool).is_some()
 }
 
-/// Whether a link with `rights` may call `tool` at all. What a call asks for (an approval, full
-/// access) is checked in the call.
+/// Whether a link with `rights` may call `tool` at all ([`rules::RULES`]). What a call asks for
+/// (an approval, full access, a project, a start) is checked where it reaches the app ([`fence`]).
 pub fn allowed(tool: &str, rights: Rights) -> bool {
-    if rights.read_only {
-        return READ_TOOLS.contains(&tool);
-    }
-    chat_tool(tool) || (rights.full && full_tool(tool))
+    rules::of(tool).is_some_and(|rule| rule.needs.met_by(rights))
 }
 
 /// Why a link with `rights` may not call `tool`, in words for its bot.
 pub fn refusal(tool: &str, rights: Rights) -> &'static str {
-    if rights.read_only && known(tool) {
-        READ_ONLY
-    } else {
-        NOT_ALLOWED
-    }
+    rules::of(tool).map_or(NOT_ALLOWED, |rule| rule.needs.refusal(rights))
 }
 
 /// The longest project memory a bot may write, in bytes: the app's own limit for the brief, which
@@ -211,10 +209,17 @@ pub struct Answer {
     pub task: Option<Box<crate::registry::Task>>,
     /// A picture that goes with the text (`look`).
     pub image: Option<Box<crate::backend::Picture>>,
+    /// Why it did not work, as one of a few fixed words ([`log::reason`]): what the link's log may
+    /// keep. The text may name anything, so the log never holds it.
+    pub why: Option<&'static str>,
+    /// What the log says of the call, where the tool's own words would not be true: it only asked.
+    pub says: Option<&'static str>,
+    /// The signals it says (`inbox`), by their numbers: its bot has them once it has the answer.
+    pub heard: Vec<i64>,
 }
 
 impl Answer {
-    fn ok(text: impl Into<String>) -> Self {
+    pub(crate) fn ok(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
             error: false,
@@ -222,22 +227,34 @@ impl Answer {
             acted: false,
             task: None,
             image: None,
+            why: None,
+            says: None,
+            heard: Vec::new(),
         }
     }
 
-    fn failed(text: impl Into<String>) -> Self {
+    pub(crate) fn failed(text: impl Into<String>) -> Self {
         Self {
-            text: text.into(),
             error: true,
-            chat: None,
-            acted: false,
-            task: None,
-            image: None,
+            ..Self::ok(text)
         }
+    }
+
+    /// A failure whose reason the link's log can say.
+    pub(crate) fn failed_for(why: &'static str, text: impl Into<String>) -> Self {
+        Self {
+            why: Some(why),
+            ..Self::failed(text)
+        }
+    }
+
+    /// The link may not do that.
+    fn refused(text: impl Into<String>) -> Self {
+        Self::failed_for("refused", text)
     }
 
     /// The same answer, as one about `chat`.
-    fn about(mut self, chat: &str, acted: bool) -> Self {
+    pub(crate) fn about(mut self, chat: &str, acted: bool) -> Self {
         self.chat = Some(chat.to_owned());
         self.acted = acted;
         self
@@ -246,7 +263,7 @@ impl Answer {
 
 impl From<BackendError> for Answer {
     fn from(error: BackendError) -> Self {
-        Self::failed(error.message)
+        Self::failed_for(error.code, error.message)
     }
 }
 
@@ -373,8 +390,12 @@ fn arguments<T: for<'de> Deserialize<'de>>(args: &Value) -> Result<T, Answer> {
     } else {
         args.clone()
     };
-    serde_json::from_value(args)
-        .map_err(|error| Answer::failed(format!("The tool's arguments are not valid: {error}.")))
+    serde_json::from_value(args).map_err(|error| {
+        Answer::failed_for(
+            "invalid",
+            format!("The tool's arguments are not valid: {error}."),
+        )
+    })
 }
 
 fn message(text: &str) -> Result<(), Answer> {
@@ -460,11 +481,19 @@ pub(crate) async fn hold_access(
         .await
         .map(|_| ())
         .map_err(|error| {
-            Answer::failed(format!(
-                "Chat {chat_id} was made, but its access could not be held to {lowered}, so nothing was sent to it: {}",
-                error.message
-            ))
+            Answer::failed_for(
+                error.code,
+                format!(
+                    "Chat {chat_id} was made, but its access could not be held to {lowered}, so nothing was sent to it: {}",
+                    error.message
+                ),
+            )
         })
+}
+
+/// The computer as what the person did not ask for reaches it ([`Backend::for_links`]).
+pub(crate) fn for_links(backend: &Arc<dyn Backend>) -> Arc<dyn Backend> {
+    backend.for_links().unwrap_or_else(|| Arc::clone(backend))
 }
 
 /// A bot link's own queue of work for tonight, as its calls reach it (`task` with
@@ -476,6 +505,33 @@ pub trait Later: std::marker::Send + Sync {
     fn cancel(&self, id: &str) -> bool;
     /// What this link left for tonight, oldest first.
     fn queued(&self) -> Vec<crate::registry::Queued>;
+    /// The call comes from the `ghost` command: a person or their script, not an assistant.
+    fn typed(&self) -> bool {
+        false
+    }
+    /// Shows this link's person in `chat` what `act` would do, and does it once they allow it
+    /// ([`preview`]). Answers at once: that it waits, or what came of it where the link may do it
+    /// unasked.
+    fn ask_first<'a>(
+        &'a self,
+        _chat: &'a str,
+        _act: Arc<dyn preview::Act>,
+    ) -> crate::backend::BoxFuture<'a, Answer> {
+        Box::pin(async { Answer::refused("Nobody can be asked for that here.") })
+    }
+    /// What came of what this link asked its person for in the last day, oldest first: the chat,
+    /// and what to say of it.
+    fn outcomes(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
+    /// What this link has not heard of yet, oldest first, each thing once.
+    fn missed(&self) -> crate::backend::BoxFuture<'_, Vec<crate::signals::Item>> {
+        Box::pin(async { Vec::new() })
+    }
+    /// Whether this link's bot is told by itself when something happens.
+    fn woken(&self) -> bool {
+        false
+    }
 }
 
 pub async fn call(
@@ -488,7 +544,7 @@ pub async fn call(
 ) -> Answer {
     let rights = rights.coherent();
     if known(tool) && !allowed(tool, rights) {
-        return Answer::failed(refusal(tool, rights));
+        return Answer::refused(refusal(tool, rights));
     }
     let answer = if lean::CHAT_TOOLS.contains(&tool) || lean::FULL_TOOLS.contains(&tool) {
         lean::run(backend, owner, tool, args, rights, later).await
@@ -664,7 +720,7 @@ async fn run(
         "respond_to_request" => {
             let args: Respond = arguments(args)?;
             match args.option_id {
-                Some(_) if !rights.approve => Err(Answer::failed(NO_APPROVAL)),
+                Some(_) if !rights.approve => Err(Answer::refused(NO_APPROVAL)),
                 Some(option) => {
                     backend
                         .permission(&args.chat_id, &args.request_id, Some(option))
@@ -713,10 +769,13 @@ async fn run(
                     "Started chat {id} with {}. The agent is working on the message; call wait_for_chat with this chat id.",
                     created.chat.agent_name
                 ))),
-                Err(error) => Err(Answer::failed(format!(
-                    "Chat {id} was created, but its first message was not sent: {} Send it with send_message.",
-                    error.message
-                ))),
+                Err(error) => Err(Answer::failed_for(
+                    error.code,
+                    format!(
+                        "Chat {id} was created, but its first message was not sent: {} Send it with send_message.",
+                        error.message
+                    ),
+                )),
             }
         }
         "create_project" => {
@@ -776,10 +835,10 @@ async fn run(
             }
             // Any level that asks less than "ask" approves on the person's behalf.
             if args.access != "ask" && !rights.approve {
-                return Err(Answer::failed(NO_APPROVAL));
+                return Err(Answer::refused(NO_APPROVAL));
             }
             if args.access == "full_auto" && !rights.full_access {
-                return Err(Answer::failed(NO_FULL_ACCESS));
+                return Err(Answer::refused(NO_FULL_ACCESS));
             }
             act(
                 backend,
@@ -893,15 +952,14 @@ fn find<'a>(overview: &'a Overview, chat_id: &str) -> Result<&'a ChatSummary, An
         .iter()
         .map(|entry| &entry.chat)
         .find(|chat| chat.id == chat_id)
-        .ok_or_else(|| {
-            Answer::failed("There is no chat with that id. List the chats for their ids.")
-        })
+        .ok_or_else(|| Answer::failed_for("not_found", fence::NO_CHAT))
 }
 
 async fn read(backend: &Arc<dyn Backend>, chat_id: &str, turns: usize) -> Result<String, Answer> {
     let overview = backend.overview().await?;
     let chat = find(&overview, chat_id)?;
     let page = backend.history(chat_id, u32::MAX).await?;
+    backend.shown(chat, &page.items);
     Ok(render::chat(chat, &page.items, turns))
 }
 
@@ -925,7 +983,7 @@ async fn wait(
     let deadline = tokio::time::Instant::now() + timeout;
     let timed_out = loop {
         let overview = backend.overview().await?;
-        if render::settled(find(&overview, chat_id)?) {
+        if render::settled(find(&overview, chat_id)?, backend.only_bots_ask(chat_id)) {
             break false;
         }
         match tokio::time::timeout_at(deadline, changes.changed()).await {
@@ -974,7 +1032,7 @@ fn chats(overview: &Overview) -> String {
             render::title(&entry.chat),
             project,
             entry.chat.agent_name,
-            render::status(&entry.chat)
+            render::listed(&entry.chat, crate::host::now())
         ));
     }
     if open.len() > LISTED_CHATS {

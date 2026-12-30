@@ -47,6 +47,7 @@ import {
   chatDetach,
   chatEditQueued,
   chatForceStop,
+  chatGoOnAfterLimit,
   chatHistory,
   chatInterrupt,
   chatLists,
@@ -72,8 +73,10 @@ import {
   storageStatus,
 } from "../ipc";
 import { type MobileStore, mobileStore } from "../mobile";
+import { type MoreAgentsApi, moreAgentsApi } from "../moreAgents";
 import { type ProjectToolsApi, projectToolsApi } from "../projectTools";
 import { type SearchTransport, searchApi } from "../search";
+import { type SideApi, sideApi } from "../sideChats";
 import { type TerminalTransport, updateTerminalTransport } from "../terminal";
 import { type WorktreeRunApi, worktreeRunApi } from "../worktreeRun";
 import { type WorktreeSetupApi, worktreeSetupApi } from "../worktreeSetup";
@@ -98,11 +101,14 @@ export interface Transport {
   readonly agentTerminals?: AgentTerminalApi;
   /** Added agent accounts, for continuing a chat past a usage limit on another one. */
   readonly accounts?: AgentAccountsApi;
+  /** Agents the person adds themselves. Absent: none can be added, and none is offered. */
+  readonly moreAgents?: MoreAgentsApi;
   /** A chat's file names, checked against its folder and opened in the person's editor. */
   readonly files?: FileLinkApi;
   /** Run in a worktree chat: the folder setup's Run command, with the worktree's ports. */
   readonly run?: WorktreeRunApi;
   /** The browser beside the chat (the Browser plugin). Absent: no browser is offered. */
+  readonly side?: SideApi;
   readonly browser?: BrowserStore;
   /** The device beside the chat (the Mobile plugin). Absent: no device is offered. */
   readonly mobile?: MobileStore;
@@ -161,6 +167,8 @@ export interface Transport {
   /** Moves a queued prompt to `index` (0 goes next); answers the queue after the change. */
   moveQueued(chatId: string, promptId: string, index: number): Promise<QueuedPrompt[]>;
   resumeQueue(chatId: string): Promise<void>;
+  /** The limit card's "Go on at 5:32 PM" for this chat, whatever the setting says, or its Cancel. */
+  goOnAfterLimit?(chatId: string, on: boolean): Promise<void>;
   /** "Send now": the queued prompt goes next; answers the queue after the change. */
   sendNow(chatId: string, promptId: string): Promise<QueuedPrompt[]>;
   interrupt(chatId: string): Promise<void>;
@@ -189,6 +197,7 @@ export interface Transport {
 
 /** The shell, through the typed command wrappers. */
 export const tauriTransport: Transport = {
+  side: sideApi,
   browser: browserStore,
   mobile: mobileStore,
   game: gameStore,
@@ -204,6 +213,7 @@ export const tauriTransport: Transport = {
   agentTerminals: tauriAgentTerminalApi,
   setup: worktreeSetupApi,
   accounts: agentAccountsApi,
+  moreAgents: moreAgentsApi,
   agentMaintenance,
   agentAuthStatus,
   agentUpdate,
@@ -231,6 +241,7 @@ export const tauriTransport: Transport = {
   editQueued: chatEditQueued,
   moveQueued: chatMoveQueued,
   resumeQueue: chatResumeQueue,
+  goOnAfterLimit: chatGoOnAfterLimit,
   sendNow: chatSendNow,
   interrupt: chatInterrupt,
   forceStop: chatForceStop,

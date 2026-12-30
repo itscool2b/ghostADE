@@ -151,9 +151,14 @@ impl SessionManager {
                 },
             )
             .await?;
-        // An archived chat's commands in the agent terminal end with it.
-        if archived && let Some(terminals) = self.shared().agent_terminals() {
-            terminals.stop_chat(chat_id).await;
+        // An archived chat's commands in the agent terminal end with it, and so do its checks.
+        if archived {
+            self.stop_chat_checks(chat_id).await;
+            self.archived_chat_waits_no_more(chat_id).await;
+            self.archived_chat_keeps_nothing(chat_id).await;
+            if let Some(terminals) = self.shared().agent_terminals() {
+                terminals.stop_chat(chat_id).await;
+            }
         }
         Ok(archived_chat)
     }
@@ -639,15 +644,20 @@ impl SessionManager {
                         .is_empty()
                         .then_some(FolderState::Missing)
                 });
+                let chat = self.summary(record.chat, state, found);
                 WorkspaceChat {
-                    chat: self.summary(record.chat, state, found),
+                    // Said once, by the chat itself: its row may be older than what happened in it.
+                    marks: ghost_protocol::workspace::ChatMarks {
+                        snoozed: chat.snoozed,
+                        ..record.marks
+                    },
+                    chat,
                     project_id: record.project_id,
                     folder_id: record.folder_id,
                     pinned: record.pinned,
                     archived: record.archived,
                     auto_archived_at: record.auto_archived_at,
                     roles: record.roles,
-                    marks: record.marks,
                 }
             })
             .collect();

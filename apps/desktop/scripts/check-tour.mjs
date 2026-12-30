@@ -597,13 +597,14 @@ async function flight(browser, label, look, command) {
 
 /** Who is offered what, and that no control is left out. */
 async function rules(browser, label) {
-  const t = await visit(browser, label, { fixture: "&open&loose" });
+  const t = await visit(browser, label, { fixture: "&open&loose&computers=studio:ready" });
   const { page, what, offer, chooser, next } = t;
   const stops = await t.stops();
 
   // The rule: every control of the sidebar and the header is toured, or says why not.
   await page.getByTestId("chat-header").waitFor();
   await t.control("composer").waitFor();
+  await page.getByTestId("computer-row").waitFor();
   const untoured = await page.evaluate(() => {
     const reasons = window.tourFixture.notToured;
     const controls = [
@@ -1057,7 +1058,7 @@ async function kept(browser, label) {
   assert.match(await archive.textContent(), /Back to projects/, what("the archive is back"));
   // The same for a sidebar that was folded away.
   await page.keyboard.press("ControlOrMeta+\\");
-  await page.locator('[data-testid="chat-row"]').first().waitFor({ state: "detached" });
+  await page.locator('[data-testid="chat-row"]').first().waitFor({ state: "hidden" });
   await t.search("Take the tour");
   await t.take("organize");
   await t.until("dashboard");

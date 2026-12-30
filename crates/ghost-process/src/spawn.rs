@@ -793,7 +793,17 @@ pub async fn run_helper(
     registry: &LeftoverRegistry,
     spec: HelperSpec,
 ) -> Result<HelperOutput, SpawnError> {
-    run_helper_inner(registry, spec, None).await
+    run_helper_inner(registry, spec, None, Keep::Start).await
+}
+
+/// Runs a helper as [`run_helper`] does and keeps the END of what it prints: the last `max_stdout`
+/// bytes of a long log, where a program says what went wrong. `stdout_truncated` says that there was
+/// more before them.
+pub async fn run_helper_tail(
+    registry: &LeftoverRegistry,
+    spec: HelperSpec,
+) -> Result<HelperOutput, SpawnError> {
+    run_helper_inner(registry, spec, None, Keep::End).await
 }
 
 /// Runs an owned helper with at most 1 MiB of unlogged stdin, closing the pipe after all bytes are
@@ -811,13 +821,14 @@ pub async fn run_helper_input(
             source: io::Error::new(io::ErrorKind::InvalidInput, "helper input exceeds 1 MiB"),
         });
     }
-    run_helper_inner(registry, spec, Some(input)).await
+    run_helper_inner(registry, spec, Some(input), Keep::Start).await
 }
 
 async fn run_helper_inner(
     registry: &LeftoverRegistry,
     spec: HelperSpec,
     input: Option<Vec<u8>>,
+    keep: Keep,
 ) -> Result<HelperOutput, SpawnError> {
     let rt = Handle::try_current().map_err(|_| SpawnError::NoRuntime)?;
     let HelperSpec {
@@ -898,7 +909,7 @@ async fn run_helper_inner(
         child
             .stdout()
             .take()
-            .map(|pipe| rt.spawn(capture(pipe, Arc::clone(&stdout), max_stdout))),
+            .map(|pipe| rt.spawn(capture(pipe, Arc::clone(&stdout), max_stdout, keep))),
         child
             .stderr()
             .take()
@@ -955,7 +966,10 @@ async fn run_helper_inner(
             ),
         });
     }
-    let captured = std::mem::take(&mut *lock(&stdout));
+    let mut captured = std::mem::take(&mut *lock(&stdout));
+    if keep == Keep::End {
+        captured.cut_to_end(max_stdout);
+    }
     Ok(HelperOutput {
         exit,
         stdout: captured.bytes,
@@ -1056,6 +1070,13 @@ fn kill_group(pgid: u32) {
     }
 }
 
+/// Which part of a helper's stdout is kept when it prints more than its limit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Keep {
+    Start,
+    End,
+}
+
 /// A helper's stdout, up to its limit.
 #[derive(Debug, Default)]
 struct Captured {
@@ -1063,9 +1084,26 @@ struct Captured {
     truncated: bool,
 }
 
+impl Captured {
+    /// Keeps the last `max` bytes.
+    fn cut_to_end(&mut self, max: usize) {
+        let over = self.bytes.len().saturating_sub(max);
+        if over > 0 {
+            self.bytes.drain(..over);
+            self.truncated = true;
+        }
+    }
+}
+
 /// Reads to the end, keeping at most `max` bytes: the rest is still read, so the helper never
-/// blocks on a full pipe.
-async fn capture(mut pipe: impl AsyncRead + Unpin, into: Arc<Mutex<Captured>>, max: usize) {
+/// blocks on a full pipe. Keeping the end holds up to twice `max` on the way, so that not every
+/// read moves all of it.
+async fn capture(
+    mut pipe: impl AsyncRead + Unpin,
+    into: Arc<Mutex<Captured>>,
+    max: usize,
+    keep: Keep,
+) {
     let mut chunk = vec![0u8; 64 * 1024];
     loop {
         let read = match pipe.read(&mut chunk).await {
@@ -1075,8 +1113,15 @@ async fn capture(mut pipe: impl AsyncRead + Unpin, into: Arc<Mutex<Captured>>, m
             Err(_) => return,
         };
         let mut captured = lock(&into);
-        let room = max.saturating_sub(captured.bytes.len());
         let bytes = chunk.get(..read).unwrap_or_default();
+        if keep == Keep::End {
+            captured.bytes.extend_from_slice(bytes);
+            if captured.bytes.len() > max.saturating_mul(2) {
+                captured.cut_to_end(max);
+            }
+            continue;
+        }
+        let room = max.saturating_sub(captured.bytes.len());
         if bytes.len() > room {
             captured.truncated = true;
         }

@@ -30,16 +30,16 @@ impl Retry {
 /// At most this many failures are listed; the rest are counted in the last one.
 const FAILURES_LISTED: usize = 50;
 
-pub(super) struct Removal<'a> {
+pub(crate) struct Removal<'a> {
     retry: &'a Retry,
-    pub(super) failed: Vec<Failure>,
+    pub(crate) failed: Vec<Failure>,
     /// Whether a kept path stopped a folder from going.
     pub(super) kept_any: bool,
     unlisted: usize,
 }
 
 impl<'a> Removal<'a> {
-    pub(super) fn new(retry: &'a Retry) -> Self {
+    pub(crate) fn new(retry: &'a Retry) -> Self {
         Removal {
             retry,
             failed: Vec::new(),
@@ -49,7 +49,7 @@ impl<'a> Removal<'a> {
     }
 
     /// Removes `path` and everything under it except `keep` (and the folders that hold them).
-    pub(super) fn remove(&mut self, path: &Path, keep: &[PathBuf]) {
+    pub(crate) fn remove(&mut self, path: &Path, keep: &[PathBuf]) {
         self.remove_entry(path, keep);
         if self.unlisted > 0
             && let Some(last) = self.failed.last_mut()
@@ -187,7 +187,7 @@ fn allow_changes(path: &Path, meta: &std::fs::Metadata) {
 }
 
 /// A symbolic link, or on Windows any reparse point (junctions included).
-pub(super) fn is_link(meta: &std::fs::Metadata) -> bool {
+pub(crate) fn is_link(meta: &std::fs::Metadata) -> bool {
     #[cfg(windows)]
     let reparse = {
         use std::os::windows::fs::MetadataExt;

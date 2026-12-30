@@ -1,5 +1,5 @@
 import { BotMark } from "@ghost/ui/bot-mark";
-import { AgentMark, Meter } from "@ghost/ui/graphite";
+import { AgentMark, Logo, Meter } from "@ghost/ui/graphite";
 import { Check, Ellipsis, Mic, Smartphone, X } from "lucide-react";
 import { AccountAvatar } from "../../chat/AccountPicker";
 import { Bolt } from "../../chat/SpeedButton";
@@ -14,6 +14,7 @@ import {
   Menu,
   MenuRow,
   press,
+  Said,
   type Scene,
   Segment,
   SettingRow,
@@ -131,7 +132,7 @@ function Account({
   );
 }
 
-/** The agent is at work; what is written now goes in after this turn. */
+/** A saved message is put in the box for review. */
 const savedPrompts: Scene = {
   moments: [
     { name: "list", ms: 850, hand: null },
@@ -186,49 +187,52 @@ const speed: Scene = {
   ),
 };
 
+/** The agent is at work; what is written now goes into its turn, and the work goes on. */
 const composer: Scene = {
   moments: [
     { name: "working", ms: 800, hand: null },
     { name: "typing", ms: 1000 },
-    ...press("queue"),
-    { name: "queued", ms: 2800, hand: null },
+    ...press("steer"),
+    { name: "sent", ms: 900, hand: null },
+    { name: "read", ms: 2400 },
   ],
-  still: "queued",
+  still: "read",
   draw: ({ since }) => (
     <Sheet at={[16, 8, 328, 190]}>
-      <In on at={[16, 12]}>
-        <Working words="Editing checkout.ts" agent="claude-code" />
+      <In on={since("sent")} at={[0, 10, 312]} className="scene-mine">
+        <Said>Cover refunds too</Said>
       </In>
-      <In on={since("queued")} at={[22, 40, 284, 70]} className="scene-tray">
-        <span className="scene-quiet">
-          <span className="chat-queue-dot" /> Claude Code is still working · 1 queued
-        </span>
-        <span className="scene-tray-row">
-          <span className="scene-grow">Cover refunds too</span>
-          <X size={12} />
-        </span>
-      </In>
-      <Carried at={[10, 52, 308]} by={[0, since("queued") ? 52 : 0]}>
+      <Carried at={[16, 12]} by={[0, since("sent") ? 40 : 0]}>
+        <In on>
+          <Working
+            agent="claude-code"
+            words={
+              <Turned turned={since("read")}>{["Editing checkout.ts", "Adding refunds"]}</Turned>
+            }
+          />
+        </In>
+      </Carried>
+      <Carried at={[10, 52, 308]} by={[0, since("sent") ? 32 : 0]}>
         <Box
-          working={!since("typing") || since("queued")}
+          working={!since("typing") || since("sent")}
           controls={
             <span className="scene-tool">
               <Mic size={14} />
             </span>
           }
           send={
-            since("typing") && !since("queued") ? (
+            since("typing") && !since("sent") ? (
               <span className="chat-send-group" data-split="">
-                <span className="chat-steer scene-word">Steer</span>
-                <span className="chat-steer scene-word" data-hand="queue">
-                  Queue
+                <span className="chat-steer scene-word" data-hand="steer">
+                  Steer
                 </span>
+                <span className="chat-steer scene-word">Queue</span>
               </span>
             ) : undefined
           }
         >
-          <Ask gone={since("typing") && !since("queued")}>Queue a message for Claude Code</Ask>
-          <In on={!since("queued")} from="above" leaves at={[16, 12]}>
+          <Ask gone={since("typing") && !since("sent")}>Queue a message for Claude Code</Ask>
+          <In on={!since("sent")} from="above" leaves at={[16, 12]}>
             <Typed text="Cover refunds too" on={since("typing")} />
           </In>
         </Box>
@@ -371,6 +375,58 @@ const customize: Scene = {
   ),
 };
 
+/** What you keep saying becomes a rule, and it goes into the file once you add it. */
+const rulesFromChats: Scene = {
+  moments: [
+    { name: "said", ms: 1200, hand: null },
+    ...press("look", 700),
+    { name: "found", ms: 1500 },
+    ...press("add", 600),
+    { name: "added", ms: 2600, hand: null },
+  ],
+  still: "found",
+  draw: ({ since }) => (
+    <Sheet at={[28, 8, 304, 190]}>
+      <span className="scene-head">
+        <strong>Rules from your chats</strong>
+        <In on={!since("found")} from="here">
+          <span className="g-button g-button-outline g-button-28" data-hand="look">
+            Look for rules
+          </span>
+        </In>
+      </span>
+      <span className="scene-stack scene-rules">
+        <In on={!since("found")} from="above" leaves className="scene-rules-said">
+          <Said>tests?</Said>
+          <Said>The tests first, please</Said>
+          <Said>Did you run the tests?</Said>
+        </In>
+        <In on={since("found") && !since("added")} className="g-card">
+          <span className="scene-rule">
+            <span className="settings-check">
+              <input type="checkbox" checked readOnly />
+              <span>
+                Run the tests before you finish
+                <span className="scene-quiet">You said this in 5 chats</span>
+              </span>
+            </span>
+            <span className="g-button g-button-primary g-button-28" data-hand="add">
+              Add 1 rule
+            </span>
+          </span>
+        </In>
+        <In on={since("added")} from="right" className="g-card">
+          <span className="scene-rule">
+            <span className="scene-quiet">AGENTS.md</span>
+            <span className="scene-mono">## Rules from chats</span>
+            <span className="scene-mono">- Run the tests before you finish</span>
+          </span>
+        </In>
+      </span>
+    </Sheet>
+  ),
+};
+
 const LANES = ["To do", "Doing", "Done"];
 
 /** A task goes across the board, and a worker takes the next one. A lane makes room before one comes. */
@@ -463,6 +519,54 @@ const assistants: Scene = {
   ),
 };
 
+/** An agent here asks, the phone says so, and it goes on once it is answered from there. */
+const phonePage: Scene = {
+  moments: [
+    { name: "asks", ms: 1000, hand: null },
+    { name: "told", ms: 1200 },
+    ...press("news"),
+    { name: "opened", ms: 900 },
+    { name: "goes-on", ms: 2400, hand: null },
+  ],
+  still: "told",
+  draw: ({ since }) => (
+    <>
+      <Sheet at={[20, 18, 236]} className="scene-chat-card">
+        <AgentMark agent="claude-code" size={24} state={since("goes-on") ? "tool" : "idle"} />
+        <span className="scene-grow">
+          Fix the checkout total
+          <span className="scene-quiet">{since("goes-on") ? "Working" : "Needs you"}</span>
+        </span>
+      </Sheet>
+      <span className="scene-phone" style={{ left: 280, top: 18 }}>
+        {since("opened") ? <Lines widths={[60, 100, 82]} /> : <span />}
+        <span className="scene-phone-foot">
+          {since("opened") ? (
+            <In on={since("goes-on")} from="small">
+              <Chosen on />
+            </In>
+          ) : (
+            <Logo size={26} />
+          )}
+        </span>
+      </span>
+      <In
+        on={since("told") && !since("opened")}
+        grows="100% 50%"
+        hand="news"
+        at={[56, 84, 212]}
+        className="scene-sheet scene-chat-card"
+      >
+        <Logo size={24} />
+        <span className="scene-grow">
+          Fix the checkout total
+          <span className="scene-quiet">Run pnpm test?</span>
+        </span>
+      </In>
+    </>
+  ),
+};
+
 /** A paired phone is allowed to choose the account. */
 const deviceAccounts: Scene = {
   moments: [
@@ -509,7 +613,9 @@ export const AGENTS: Readonly<Record<string, Scene>> = {
   "review-plans": reviewPlans,
   "chat-more": chatMore,
   customize,
+  "rules-from-chats": rulesFromChats,
   "software-factory": softwareFactory,
   assistants,
+  "phone-page": phonePage,
   "device-accounts": deviceAccounts,
 };

@@ -3,8 +3,9 @@ use crate::{
     error::{AppError, AppErrorCode},
     state::AppState,
 };
+use ghost_core::session::SessionError;
 use ghost_core::terminal::{TerminalChunk, TerminalError};
-use ghost_process::{Spawner, pty::PtySize};
+use ghost_process::{SpawnSpec, Spawner, pty::PtySize};
 use ghost_protocol::setup_actions::AgentInstallReview;
 use tauri::{State, Webview};
 
@@ -110,15 +111,14 @@ pub fn chat_terminal_reserve(
     Ok(state.terminals.reserve_chat(webview.label())?.pending())
 }
 
-#[tauri::command]
-#[specta::specta]
-pub async fn agent_login_start(
-    webview: Webview,
-    state: State<'_, AppState>,
-    terminal_id: String,
-    agent_id: String,
-    rows: u16,
-    cols: u16,
+/// Runs what `prepared` chooses in a terminal the page reserved. The terminal is claimed before
+/// anything is prepared, so a page that reloads or closes meanwhile cancels the launch.
+pub(crate) async fn start_prepared(
+    webview: &Webview,
+    state: &AppState,
+    terminal_id: &str,
+    size: PtySize,
+    prepared: impl Future<Output = Result<SpawnSpec, SessionError>>,
 ) -> Result<String, AppError> {
     if state.quit.is_quitting() {
         return Err(AppError::new(
@@ -131,12 +131,9 @@ pub async fn agent_login_start(
     if !page.is_current() {
         return Err(TerminalError::Closed.into());
     }
-    let size = PtySize { rows, cols }
-        .validate()
-        .map_err(|_| TerminalError::Resize)?;
-    // Reserve before asynchronous preparation, so a reload can cancel this pending launch.
-    let ticket = state.terminals.claim(owner, &terminal_id)?;
-    let spec = state.sessions()?.prepare_login(&agent_id).await?;
+    let size = size.validate().map_err(|_| TerminalError::Resize)?;
+    let ticket = state.terminals.claim(owner, terminal_id)?;
+    let spec = prepared.await?;
     if !page.is_current() {
         return Err(TerminalError::Closed.into());
     }
@@ -146,6 +143,22 @@ pub async fn agent_login_start(
         tauri::async_runtime::handle().inner().clone(),
     );
     Ok(ticket.start(&spawner, spec, size).await?)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn agent_login_start(
+    webview: Webview,
+    state: State<'_, AppState>,
+    terminal_id: String,
+    agent_id: String,
+    rows: u16,
+    cols: u16,
+) -> Result<String, AppError> {
+    let sessions = state.sessions()?;
+    let size = PtySize { rows, cols };
+    let prepared = sessions.prepare_login(&agent_id);
+    start_prepared(&webview, &state, &terminal_id, size, prepared).await
 }
 
 /// An agent's own program, from Customize: what typing its name in a terminal starts, in the
@@ -161,31 +174,10 @@ pub async fn agent_customize_start(
     rows: u16,
     cols: u16,
 ) -> Result<String, AppError> {
-    if state.quit.is_quitting() {
-        return Err(AppError::new(
-            AppErrorCode::ShuttingDown,
-            "Ghost is quitting.",
-        ));
-    }
-    let owner = webview.label();
-    let page = state.pages.for_view(owner);
-    if !page.is_current() {
-        return Err(TerminalError::Closed.into());
-    }
-    let size = PtySize { rows, cols }
-        .validate()
-        .map_err(|_| TerminalError::Resize)?;
-    let ticket = state.terminals.claim(owner, &terminal_id)?;
-    let spec = state.sessions()?.prepare_customize(&agent_id).await?;
-    if !page.is_current() {
-        return Err(TerminalError::Closed.into());
-    }
-    let chats = state.chats().ok_or(TerminalError::Closed)?;
-    let spawner = Spawner::new(
-        chats.registry.clone(),
-        tauri::async_runtime::handle().inner().clone(),
-    );
-    Ok(ticket.start(&spawner, spec, size).await?)
+    let sessions = state.sessions()?;
+    let size = PtySize { rows, cols };
+    let prepared = sessions.prepare_customize(&agent_id);
+    start_prepared(&webview, &state, &terminal_id, size, prepared).await
 }
 
 /// `claude setup-token` in the terminal sheet, for Add account: the vendor's browser sign-in that
@@ -200,31 +192,10 @@ pub async fn agent_token_start(
     rows: u16,
     cols: u16,
 ) -> Result<String, AppError> {
-    if state.quit.is_quitting() {
-        return Err(AppError::new(
-            AppErrorCode::ShuttingDown,
-            "Ghost is quitting.",
-        ));
-    }
-    let owner = webview.label();
-    let page = state.pages.for_view(owner);
-    if !page.is_current() {
-        return Err(TerminalError::Closed.into());
-    }
-    let size = PtySize { rows, cols }
-        .validate()
-        .map_err(|_| TerminalError::Resize)?;
-    let ticket = state.terminals.claim(owner, &terminal_id)?;
-    let spec = state.sessions()?.prepare_account_token(&agent_id).await?;
-    if !page.is_current() {
-        return Err(TerminalError::Closed.into());
-    }
-    let chats = state.chats().ok_or(TerminalError::Closed)?;
-    let spawner = Spawner::new(
-        chats.registry.clone(),
-        tauri::async_runtime::handle().inner().clone(),
-    );
-    Ok(ticket.start(&spawner, spec, size).await?)
+    let sessions = state.sessions()?;
+    let size = PtySize { rows, cols };
+    let prepared = sessions.prepare_account_token(&agent_id);
+    start_prepared(&webview, &state, &terminal_id, size, prepared).await
 }
 
 /// The agent's own update command in the terminal sheet, when the update Update ran in the

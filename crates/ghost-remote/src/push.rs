@@ -157,7 +157,9 @@ pub enum Kind {
     PullRequest,
     /// A task the phone queued for tonight could not start.
     QueuedFailed,
-    /// What a chat asked was answered elsewhere: the notification goes quietly.
+    /// A bot waits to be linked. Only to a device that can show it (`Device::bot_asks`).
+    BotAsk,
+    /// What a chat or a bot asked was answered elsewhere: the notification goes quietly.
     Resolved,
     /// Asked for, to see that notifications arrive.
     Test,
@@ -167,7 +169,7 @@ impl Kind {
     /// Whether a device that chose `prefs` wants this kind.
     pub fn wanted(self, prefs: &Prefs) -> bool {
         match self {
-            Self::Asking | Self::Resolved => prefs.asking,
+            Self::Asking | Self::BotAsk | Self::Resolved => prefs.asking,
             Self::Finished => prefs.finished,
             Self::Failed => prefs.failed,
             Self::Reviewed | Self::PullRequest | Self::QueuedFailed => prefs.tasks,
@@ -176,9 +178,10 @@ impl Kind {
     }
 
     /// The rule of one per chat and kind every fifteen seconds does not hold these: a resolved
-    /// notification takes back what was asked, and a test was asked for.
+    /// notification takes back what was asked, a bot's newer question makes the number of the one
+    /// before it wrong, and a test was asked for.
     fn exempt(self) -> bool {
-        matches!(self, Self::Resolved | Self::Test)
+        matches!(self, Self::BotAsk | Self::Resolved | Self::Test)
     }
 }
 
@@ -234,6 +237,15 @@ pub struct Payload {
     /// For queued work that could not start: its id.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub queued: Option<String>,
+    /// For a bot that waits to be linked: its question's id, which `answer_bot_ask` takes. Also
+    /// beside `resolved`, once that question is over.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ask: Option<String>,
+    /// For a browser: this computer's id at the relay, by which the page knows it. All the
+    /// computers a page is paired with tell it at one address. The phone has each computer's own
+    /// key.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub computer: Option<String>,
 }
 
 impl Payload {
@@ -254,14 +266,16 @@ impl Payload {
             request: None,
             review: None,
             queued: None,
+            ask: None,
+            computer: None,
         })
     }
 
     /// The payload as it is sealed, at most [`MAX_PAYLOAD`] bytes. One that is longer loses the
     /// end of its line (all of it, if need be), then of its title, then its optional parts one at
     /// a time. What is asked is not cut here: it says itself how much of it was, and it goes
-    /// last, with the request that would answer it. Its version, id, time, computer, kind and
-    /// chat always stay; `None` only if even they are too long.
+    /// last, with the request that would answer it. Its version, id, time, kind, chat, and the
+    /// computer's name and id always stay; `None` only if even they are too long.
     pub fn encoded(mut self) -> Option<Vec<u8>> {
         if let Some(bytes) = fits(&self) {
             return Some(bytes);
@@ -402,6 +416,15 @@ pub struct Prefs {
     pub tasks: bool,
     #[serde(default)]
     pub scope: Scope,
+}
+
+impl Prefs {
+    /// Whether a device that chose these hears `kind` about `chat`, having acted on the chats
+    /// `following`.
+    pub fn hears(&self, kind: Kind, chat: &str, following: &[String]) -> bool {
+        kind.wanted(self)
+            && (self.scope == Scope::All || following.iter().any(|followed| followed == chat))
+    }
 }
 
 impl Default for Prefs {

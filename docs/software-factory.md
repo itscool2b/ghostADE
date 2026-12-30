@@ -27,18 +27,18 @@ While the experiment is on, the desktop project list and rail group workers unde
 
 ### Changing direction
 
-In the coordinator chat, Enter steers the running turn where supported. Queue sets a separate follow-up aside. For an agent that only supports interruption, choose Interrupt and send to stop the current turn and send the new prompt next. Enter on that connection queues normally.
+In the coordinator chat, Enter steers the running turn where the agent reads messages in it (Claude Code, Codex, Pi), and nothing stops. Queue sets a separate follow-up aside. For an agent that reads them only between turns, Stop and send ends the current turn, and what the agent runs in the background, and sends the new prompt next. Enter on that connection queues normally.
 
 Only the project’s coordinator can call `project_worker_message`. It names the worker, the message and optionally how to deliver it.
 
 | Delivery | Active worker | Idle worker |
 | --- | --- | --- |
-| `auto` (default) | Steer the live turn. Without steering, request a safe interrupt and put the correction next. | Send a new prompt. |
+| `auto` (default) | Steer the live turn, which stops nothing. Without steering, request a safe interrupt and put the correction next. | Send a new prompt. |
 | `steer` | Ask the current turn to take the message. Require an acknowledgement. | Refuse. |
 | `redirect` | Interrupt for a replacement prompt in the same session. | Send a new prompt. |
 | `queue` | Wait for the current turn to end. | Send a new prompt. |
 
-The chat actor chooses delivery while it owns the turn. A redirect requires interruption support and cannot displace queued work, a checkpoint, pending steering or a request awaiting the person. A connection starting or stopping may queue a prompt. A queued result says so. Rejection and uncertain delivery never trigger a second send. Steering carries a core-generated `project.` message ID so the transcript can tell who sent it even inside the person’s turn.
+The chat actor chooses delivery while it owns the turn. A redirect requires interruption support and cannot displace queued work, a checkpoint, pending steering or a request awaiting the person. A connection starting or stopping may queue a prompt. A queued result says so. Rejection and uncertain delivery never trigger a second send. A message counts as delivered once the worker's agent has it. If its turn then ends before the agent read it, the message has a turn of its own or goes next in the worker's queue ([Messages while the agent works](desktop-customization.md#messages-while-the-agent-works)). Steering carries a core-generated `project.` message ID so the transcript can tell who sent it even inside the person’s turn.
 
 ## What it is modelled on
 

@@ -12,7 +12,7 @@ use ghost_process::{
 
 use super::{GitError, Result};
 
-pub(super) struct Git {
+pub(crate) struct Git {
     pub(super) program: PathBuf,
     pub(super) protected: Vec<PathBuf>,
     env: Arc<ResolvedEnv>,
@@ -21,7 +21,7 @@ pub(super) struct Git {
 }
 
 impl Git {
-    pub(super) async fn new(
+    pub(crate) async fn new(
         env: &EnvResolver,
         registry: Arc<LeftoverRegistry>,
         hooks: PathBuf,
@@ -92,7 +92,7 @@ impl Git {
 
     /// As `output`, with variables such as a private `GIT_INDEX_FILE`, text on standard input,
     /// a longer wait for a network operation, or output cut at `maximum`.
-    pub(super) async fn output_with(
+    pub(crate) async fn output_with(
         &self,
         cwd: &Path,
         args: Vec<OsString>,
@@ -174,13 +174,13 @@ impl Git {
 
 /// What one Git command adds to the owned defaults.
 #[derive(Default)]
-pub(super) struct Extra {
-    pub(super) set: Vec<(OsString, OsString)>,
-    pub(super) input: Option<Vec<u8>>,
-    pub(super) timeout: Option<Duration>,
+pub(crate) struct Extra {
+    pub(crate) set: Vec<(OsString, OsString)>,
+    pub(crate) input: Option<Vec<u8>>,
+    pub(crate) timeout: Option<Duration>,
     /// Output longer than the maximum comes back cut, with `stdout_truncated` set, instead of
     /// being refused. For a bounded read of the first bytes of something.
-    pub(super) allow_cut: bool,
+    pub(crate) allow_cut: bool,
 }
 
 /// The commit a full reference names. A missing reference or a non-commit is an error.
@@ -267,7 +267,7 @@ pub(super) fn same_path_text(left: &str, right: &Path) -> bool {
     normalize(left) == normalize(&path_argument(right).to_string_lossy())
 }
 
-pub(super) fn args(values: &[&str]) -> Vec<OsString> {
+pub(crate) fn args(values: &[&str]) -> Vec<OsString> {
     values.iter().map(OsString::from).collect()
 }
 

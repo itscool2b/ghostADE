@@ -139,6 +139,7 @@ export function Pickers({
   account = null,
   roles = null,
   compact = false,
+  modelNote,
   fresh = null,
   scope = "",
 }: {
@@ -170,6 +171,7 @@ export function Pickers({
    * for the same chat (Annotate's note), beside the composer's own.
    */
   readonly compact?: boolean;
+  readonly modelNote?: string;
   /**
    * The chat is not made yet (New chat). What is shown is what it starts with, so nothing says that
    * it applies then, and what the agent has not said is left out instead of explained. Until its
@@ -223,7 +225,7 @@ export function Pickers({
       ),
   );
   const note = fresh
-    ? null
+    ? (modelNote ?? null)
     : lists?.agent_updated
       ? lists.capabilities?.resume
         ? "The agent updated. Models refresh when this chat is idle."

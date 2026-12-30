@@ -27,6 +27,9 @@ use std::{
 };
 use tokio::{sync::oneshot, time::Instant};
 
+#[path = "steer.rs"]
+mod steer;
+
 #[path = "speed.rs"]
 mod speed;
 pub(crate) use speed::offered_speed;
@@ -98,6 +101,7 @@ fn auth_error() -> DriverError {
 }
 fn auth_prompt(program: &std::path::Path) -> AuthPrompt {
     AuthPrompt {
+        methods: Vec::new(),
         message: auth_error().message,
         commands: vec![AuthCommand {
             label: "Sign in to Claude Code".into(),
@@ -365,11 +369,15 @@ pub(super) fn launch(setup: &SessionSetup, native_id: &str) -> ghost_process::La
     } else {
         mode(setup.autonomy)
     };
-    launch.args.extend([
-        "--permission-mode".into(),
-        initial.into(),
-        "--allow-dangerously-skip-permissions".into(),
-    ]);
+    if setup.native_start.read_only {
+        super::asker::lock(&mut launch, setup.native_start.no_tools);
+    } else {
+        launch.args.extend([
+            "--permission-mode".into(),
+            initial.into(),
+            "--allow-dangerously-skip-permissions".into(),
+        ]);
+    }
     launch.args.push(
         match &setup.resume {
             Some(id) => format!("--resume={id}"),
@@ -423,6 +431,10 @@ enum Purpose {
     InitialMode,
     InitialEffort,
     Interrupt,
+    /// Asks for a message back that no turn has read yet (`steer`).
+    AskBack {
+        uuid: String,
+    },
     Telemetry(TelemetryKind),
     /// Fast on or off, before what waits for it.
     Speed {
@@ -504,6 +516,8 @@ struct Session {
     /// of them are shell commands.
     background: (u32, u32),
     turn: Option<String>,
+    /// The messages that went into the running turn.
+    steering: steer::Steering,
     model: String,
     observed_model: Option<String>,
     effort: Option<String>,
@@ -521,6 +535,9 @@ struct Session {
     commands_due: Option<Instant>,
     command_list: Option<Vec<ghost_protocol::SlashCommand>>,
     failure: Option<DriverError>,
+    /// An asker's lock (`asker`), and whether it broke: then the process is stopped at once.
+    lock: super::asker::Lock,
+    broken: bool,
     stopping: bool,
     usage: UsageInfo,
     telemetry_dirty: [bool; 2],
@@ -531,6 +548,10 @@ impl Session {
             self.failure
                 .get_or_insert_with(|| error(ErrorKind::AgentExited, "Claude closed its input."));
         }
+    }
+    /// Writes a message for the model. Claude Code names it by this id from then on.
+    fn user(&mut self, uuid: &str, content: Value) {
+        self.send(json!({"type":"user","message":{"role":"user","content":content},"parent_tool_use_id":null,"session_id":self.native_id,"uuid":uuid}));
     }
     fn request(&mut self, request: Value, purpose: Purpose) {
         self.request_until(
@@ -579,6 +600,11 @@ impl Session {
     fn options(&mut self) {
         let mut options = translate::options(&self.init, &self.model, self.effort.as_deref());
         options.extend(self.speed_option());
+        // An asker has a model and a thinking level. There is no access to choose.
+        if self.setup.native_start.read_only {
+            self.outbox.push_back(DriverEvent::Options(options));
+            return;
+        }
         let workflow = if self.mode == "plan" {
             "plan"
         } else {
@@ -736,13 +762,45 @@ impl Session {
                 if native != "plan" {
                     self.execution_mode = native.into();
                 }
-                if self.ready {
+                if self.ready && !self.setup.native_start.read_only {
                     self.options();
                     self.outbox
                         .push_back(DriverEvent::Autonomy(autonomy(self.setup.autonomy, native)));
                 }
             }
         }
+    }
+    /// Whether something an asker says may be taken in. What does not hold its lock ends the
+    /// session at once, with the reason.
+    fn admits(&mut self, frame: &Value) -> bool {
+        if self.broken {
+            return false;
+        }
+        match self.lock.says(frame) {
+            super::asker::Said::Take => true,
+            super::asker::Said::Leave => false,
+            super::asker::Said::Stop(fault) => {
+                self.break_lock(&fault);
+                false
+            }
+        }
+    }
+    fn break_lock(&mut self, fault: &str) {
+        let failure = crate::asker::broken("Claude Code", fault);
+        // A session that is not ready yet tells its failure by itself.
+        if self.ready {
+            self.outbox.push_back(DriverEvent::Event {
+                turn: self.turn.clone(),
+                event: GhostEvent::Error {
+                    kind: failure.kind,
+                    message: failure.message.clone(),
+                    detail: None,
+                    recoverable: false,
+                },
+            });
+        }
+        self.broken = true;
+        self.failure = Some(failure);
     }
     fn native_identity(&mut self, frame: &Value) -> bool {
         let actual = frame["session_id"]
@@ -841,10 +899,13 @@ impl Session {
         self.ready = true;
         self.outbox
             .push_back(DriverEvent::RunState { idle: self.idle });
-        self.outbox.push_back(DriverEvent::Autonomy(autonomy(
-            self.setup.autonomy,
-            &self.mode,
-        )));
+        let asks_only = self.setup.native_start.read_only;
+        if !asks_only {
+            self.outbox.push_back(DriverEvent::Autonomy(autonomy(
+                self.setup.autonomy,
+                &self.mode,
+            )));
+        }
         self.options();
         self.outbox
             .push_back(DriverEvent::Commands(translate::reduce_commands(
@@ -857,19 +918,24 @@ impl Session {
             capabilities: Capabilities {
                 images: true,
                 interrupt: true,
-                resume: true,
-                fork: true,
+                steer: !asks_only,
+                resume: !asks_only,
+                fork: !asks_only,
                 rewind: self.setup.native_start.file_checkpointing,
                 set_model: true,
                 set_effort: true,
-                permissions: true,
+                permissions: !asks_only,
                 usage: true,
                 limits: true,
-                slash_commands: true,
+                slash_commands: !asks_only,
                 add_dirs: true,
-                plan_edits: true,
-                plan_notes: true,
-                autonomy_levels: vec![Autonomy::FullAuto, Autonomy::AutoEdit, Autonomy::Ask],
+                plan_edits: !asks_only,
+                plan_notes: !asks_only,
+                autonomy_levels: if asks_only {
+                    Vec::new()
+                } else {
+                    vec![Autonomy::FullAuto, Autonomy::AutoEdit, Autonomy::Ask]
+                },
                 ..Default::default()
             },
             resumed: if self.setup.resume.is_some() && !self.setup.native_start.fork {
@@ -1040,18 +1106,16 @@ impl Session {
                         "Claude Code still reports work in progress; it queues this prompt behind it"
                     );
                 }
-                self.translator.begin_turn();
-                self.idle = false;
-                self.turn = Some(turn.turn_id.clone());
-                self.outbox.push_back(DriverEvent::RunState { idle: false });
-                self.send(json!({"type":"user","message":{"role":"user","content":content},"parent_tool_use_id":null,"session_id":self.native_id,"uuid":turn.turn_id}));
+                self.open_prompt(&turn.turn_id);
+                self.user(&turn.turn_id, content);
             }
             DriverCommand::Interrupt => self.interrupt(),
-            DriverCommand::Steer { reply, .. } => {
-                let _ = reply.send(crate::driver::SteerResult::Rejected {
-                    message: "This agent cannot steer an exact running turn.".into(),
-                });
-            }
+            DriverCommand::Steer {
+                turn_id,
+                message_id,
+                parts,
+                reply,
+            } => self.steer(turn_id, message_id, &parts, reply),
             DriverCommand::RewindFiles {
                 user_message_id,
                 dry_run,
@@ -1212,6 +1276,11 @@ impl Session {
                     }
                 }
                 let request = match (&*option_id, &value) {
+                    (crate::controls::WORKFLOW | crate::controls::ACCESS, _)
+                        if self.setup.native_start.read_only =>
+                    {
+                        Err(error(ErrorKind::ProtocolError, crate::asker::READS_ONLY))
+                    }
                     ("model", ConfigValue::Choice { value: model }) => {
                         Ok(json!({"subtype":"set_model","model":model}))
                     }
@@ -1263,6 +1332,13 @@ impl Session {
                 if reply.is_closed() {
                     return;
                 }
+                if self.setup.native_start.read_only {
+                    let _ = reply.send(Err(error(
+                        ErrorKind::ProtocolError,
+                        crate::asker::READS_ONLY,
+                    )));
+                    return;
+                }
                 let deadline = arrived + self.setup.timings.request;
                 if Instant::now() >= deadline {
                     let _ = reply.send(Err(config_timeout()));
@@ -1305,6 +1381,7 @@ impl Session {
             }
         }
         self.held = retained;
+        self.ask_back();
         if !self
             .pending
             .values()
@@ -1464,6 +1541,21 @@ impl Session {
         }
     }
     fn approval(&mut self, id: String, request: Value) {
+        // Nobody is asked for an asker: a request is refused here, before it could be shown.
+        if self.setup.native_start.read_only {
+            if self.sink.is_closed() {
+                return;
+            }
+            if request["subtype"] == "elicitation" {
+                self.response(&id, json!({"action":"cancel"}));
+            } else {
+                self.response(
+                    &id,
+                    json!({"behavior":"deny","message":crate::asker::READS_ONLY}),
+                );
+            }
+            return;
+        }
         if request["subtype"] == "elicitation" {
             self.elicitation(id, &request);
             return;
@@ -1745,6 +1837,19 @@ impl Session {
                         }
                     }
                 }
+                if self.setup.native_start.read_only {
+                    // The mode came with the launch. Nothing changes it, and nothing asks to.
+                    if let Some(fault) = payload["current_permission_mode"]
+                        .as_str()
+                        .and_then(super::asker::mode_fault)
+                    {
+                        self.break_lock(&fault);
+                        return;
+                    }
+                    self.execution_mode = self.mode.clone();
+                    self.configure_effort();
+                    return;
+                }
                 let startup_mode = match self.startup_mode() {
                     Ok(mode) => mode,
                     Err(err) => {
@@ -1898,6 +2003,10 @@ impl Session {
                     self.notice(err.message);
                 }
             }
+            Purpose::AskBack { uuid } => {
+                let given = failure.is_none().then_some(&payload["cancelled"]);
+                self.asked_back(&uuid, given.and_then(Value::as_bool));
+            }
             Purpose::Rewind { dry_run, reply } => {
                 let result = match failure {
                     Some(err) => Err(err),
@@ -1932,6 +2041,9 @@ impl Session {
         }
     }
     fn event(&mut self, frame: Value) {
+        if self.setup.native_start.read_only && !self.admits(&frame) {
+            return;
+        }
         let draining_transport_failure = self
             .failure
             .as_ref()
@@ -1947,8 +2059,14 @@ impl Session {
             && let Some(state) = frame["state"].as_str()
         {
             self.idle = state == "idle";
-            self.outbox
-                .push_back(DriverEvent::RunState { idle: self.idle });
+            if self.idle {
+                self.rested();
+            }
+            // While a message is unaccounted for, there is more to come: idle is said after it.
+            if !self.idle || self.at_rest() {
+                self.outbox
+                    .push_back(DriverEvent::RunState { idle: self.idle });
+            }
         }
         // Claude Code reports itself idle while a command it left in the background still runs,
         // and lists those tasks apart: the session must know, or it stops the agent as idle and
@@ -1980,10 +2098,15 @@ impl Session {
         if !self.ready {
             return;
         }
-        if frame["type"] == "result"
-            && let Some(id) = frame["user_message_uuid"].as_str()
-            && self.turn.as_deref() != Some(id)
-        {
+        if frame["type"] == "command_lifecycle" {
+            if let (Some(uuid), Some(state)) =
+                (frame["command_uuid"].as_str(), frame["state"].as_str())
+            {
+                self.lifecycle(uuid, state);
+            }
+            return;
+        }
+        if frame["type"] == "result" && !self.ends_turn(&frame) {
             return;
         }
         if frame
@@ -2013,6 +2136,7 @@ impl Session {
             let reason = result_reason(&frame, self.translator.main_stop_reason());
             let failed = reason == StopReason::Error;
             self.withdraw_turn();
+            self.read_by(&frame);
             if let Some(turn_id) = self.turn.take() {
                 self.outbox.push_back(DriverEvent::TurnEnded {
                     turn_id,
@@ -2041,6 +2165,7 @@ impl Session {
                     }),
                 });
             }
+            self.turn_over();
             if needs_auth {
                 // The session actor sees AuthRequired on TurnEnded, holds the failed prompt and
                 // requests an orderly shutdown. Keep the login command in a separate UI event.
@@ -2111,6 +2236,7 @@ impl Session {
             }
             self.control_reply(id,json!({"subtype":"error","error":"Claude did not answer this control request in time."}));
         }
+        self.expire_steering(now);
         let mut retained = VecDeque::new();
         while let Some((arrived, command)) = self.held.pop_front() {
             let expired = now >= arrived + self.setup.timings.request;
@@ -2309,6 +2435,9 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
         spawner,
         setup,
     } = ctx;
+    if let Err(refused) = crate::asker::admit(ghost_protocol::DriverKind::Claude, &setup) {
+        return refused;
+    }
     let native_id = match native_session_id(&setup) {
         Ok(id) => id,
         Err(error) => return DriverExit::StartFailed(error),
@@ -2339,6 +2468,7 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
     let rule_files = super::rules::sources(&setup);
     let translator = translate::Translator::with_prefix(&process.spawn_id)
         .with_config_dir(super::rules::config_dir(&setup));
+    let lock = super::asker::Lock::of(setup.native_start.no_tools);
     let speed = speed::Speed::new(setup.desired.get(speed::SPEED));
     let mut s = Session {
         sink: process.io.stdin,
@@ -2359,6 +2489,7 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
         idle: false,
         background: (0, 0),
         turn: None,
+        steering: steer::Steering::default(),
         model: "default".into(),
         observed_model: None,
         effort: None,
@@ -2370,6 +2501,8 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
         commands_due: None,
         command_list: None,
         failure: None,
+        lock,
+        broken: false,
         stopping: false,
         questions: BTreeMap::new(),
         elicitations: BTreeMap::new(),
@@ -2405,10 +2538,15 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
     let mut drain_since: Option<Instant> = None;
     loop {
         if s.failure.is_some() && closing.is_none() && shutdown.is_none() && !process_done {
-            closing = Some((Instant::now(), ShutdownPlan::STANDARD));
+            let plan = if s.broken {
+                crate::asker::STOP_NOW
+            } else {
+                ShutdownPlan::STANDARD
+            };
+            closing = Some((Instant::now(), plan));
         }
         if let Some((due, plan)) = closing
-            && (Instant::now() >= due || s.idle)
+            && (Instant::now() >= due || s.at_rest())
         {
             s.stopping = true;
             closing = None;
@@ -2461,6 +2599,7 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
             )
             .chain((!s.ready && s.failure.is_none() && !requested_close).then_some(s.init_deadline))
             .chain(s.commands_due)
+            .chain(s.steering.due())
             .chain(closing.map(|c| c.0))
             .chain(drain_deadline.filter(|_| !full && !eof))
             .min()

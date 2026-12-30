@@ -13,6 +13,28 @@ worktree setup, worktree copies, the single-file commit, owned applies), `apps/d
 (typed commands), and `apps/desktop/src/components/settings/InstructionsPanel.tsx` with its review
 dialog.
 
+## Rules from your chats
+
+**Look for rules** asks the selected agent to find instructions you keep
+repeating. Choose a project to limit the search, or use the global page.
+Nothing is scanned for suggestions until you press the button. The chosen
+provider charges for the request. You can stop a search in progress.
+
+Ghost selects up to 60 KiB from your own messages on this computer over the
+last 30 days. It gives priority to corrections and to wording repeated in
+different chats. It filters known secrets and excludes messages from bots,
+workers and side chats. The agent sees the selected messages and context
+about existing rules. The reader runs without file, network or command
+tools. Looking again focuses on new messages and earlier matches for those
+messages.
+
+Review the examples under each suggestion. Edit the wording, choose the
+scope and select which rules to add. Conflicting choices cannot be added
+together. A suggestion that might give agents more access starts unchecked.
+Ghost writes only the rules you accept through the normal file review.
+Declined suggestions are remembered. Forgetting suggestions clears the
+review history and leaves existing instruction files alone.
+
 ## Scopes
 
 - **Your user files**: each agent's user-level file (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`,

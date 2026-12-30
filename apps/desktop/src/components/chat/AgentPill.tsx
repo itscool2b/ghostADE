@@ -7,7 +7,9 @@ import { installsHere } from "../../lib/agentInstall";
 import { agentLineup } from "../../lib/chat/agentLineup";
 import type { Transport } from "../../lib/chat/transport";
 import { agentVersion } from "../../lib/format";
+import { agentGone } from "../../lib/moreAgents";
 import type { TerminalTransport } from "../../lib/terminal";
+import { AddedSignIn } from "../setup/AddedSignIn";
 import { InstallAgent } from "../setup/InstallAgent";
 import { TerminalSheet } from "../TerminalSheet";
 import { focusPickerChoice, movePickerFocus } from "./PickerChoices";
@@ -109,7 +111,7 @@ export function AgentPill({
   /** The chat is not made yet (New chat): the agents it can start with, and nothing is handed over. */
   readonly fresh?: { readonly agents: readonly AgentEntry[] } | null;
   readonly transport?: Pick<Transport, "agentMaintenance"> &
-    Partial<Pick<Transport, "agentAuthStatus">>;
+    Partial<Pick<Transport, "agentAuthStatus" | "moreAgents">>;
   /** The sign-in worked: the chat carries on (its queue, or a fresh start). */
   readonly onSignedIn?: () => void;
   /** Detects the agents again, after an installation. */
@@ -118,7 +120,9 @@ export function AgentPill({
   readonly onOpenAgents?: () => void;
   readonly loginTransport?: TerminalTransport;
 }) {
-  const state = agentId === null ? "none" : agentPillState(agent, signedOut);
+  // One the person added and has removed: not here, and nothing to install from this menu.
+  const gone = agentId !== null && agentGone(agents, agentId);
+  const state = agentId === null ? "none" : gone ? "missing" : agentPillState(agent, signedOut);
   const panel = useRef<HTMLDivElement>(null);
   const [maintenance, setMaintenance] = useState<AgentMaintenance | null>(null);
   const [signingIn, setSigningIn] = useState(false);
@@ -140,7 +144,10 @@ export function AgentPill({
       live = false;
     };
   }, [state, agentId, transport]);
-  const canSignIn = maintenance?.login_available === true;
+  // An agent the person added signs in by the ways it named itself.
+  const more = transport?.moreAgents;
+  const ways = (more && agent?.added?.answer?.sign_in) || [];
+  const canSignIn = maintenance?.login_available === true || ways.length > 0;
   const authStatus = transport?.agentAuthStatus?.bind(transport);
   const lineup = fresh?.agents ?? (agents?.length ? agentLineup(agents).products : []);
   const offered = onChoose
@@ -155,13 +162,15 @@ export function AgentPill({
           ? `${agentName} is signed out. Sign in and the chat carries on.`
           : `${agentName} is signed out. Sign in with its own command in a terminal, or from Agents.`
         : state === "missing"
-          ? `${agentName} is not installed on this computer.`
+          ? gone
+            ? `${agentName} is not among your agents any more. Add it again on the Agents page, or switch.`
+            : `${agentName} is not installed on this computer.`
           : state === "broken"
             ? agent?.availability.state === "broken"
               ? agent.availability.reason
               : `${agentName} cannot start here.`
             : state === "checking"
-              ? `Looking for ${agentName} on this computer.${fresh ? " The chat starts once it is found." : ""}`
+              ? `Looking for ${agentName} on this computer…`
               : offered.length > 1
                 ? "Switching hands the chat to the other agent with a summary of what was said."
                 : "No other agent is installed to switch to.";
@@ -270,7 +279,7 @@ export function AgentPill({
                   onOpenAgents();
                 }}
               >
-                {state === "missing" ? "Install from Agents" : "Open Agents"}
+                {state === "missing" && !gone ? "Install from Agents" : "Open Agents"}
               </button>
             </div>
           ) : null}
@@ -327,7 +336,18 @@ export function AgentPill({
           ) : null}
         </div>
       </Popover>
-      {signingIn && agentId !== null ? (
+      {signingIn && agentId !== null && more && ways.length > 0 ? (
+        <AddedSignIn
+          agentId={agentId}
+          agentName={agentName}
+          ways={ways}
+          api={more}
+          onClose={(outcome) => {
+            setSigningIn(false);
+            if (outcome === "passed") onSignedIn?.();
+          }}
+        />
+      ) : signingIn && agentId !== null ? (
         <TerminalSheet
           agentId={agentId}
           agentName={agentName}

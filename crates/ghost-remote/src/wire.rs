@@ -8,9 +8,12 @@
 //! `f{"push":1}` as soon as it accepted the desktop's socket; only then does the desktop send
 //! `p<json>`, a notification for Apple, which the relay answers `P<json>`. An older relay ends
 //! the desktop's socket on any frame it does not know, so `p` never goes where `f` did not come.
-//! A relay that counts connections against a Ghost account says `f{"plan":1}`; to that one the
-//! desktop sends `e<entitlement>` and `s<json>`, its list, which the relay answers `s<json>`,
-//! and `a<cid> <slot>` names the connection an accepted socket belongs to ([`crate::plan`]).
+//! One that tells browsers too names its public key there (`f{"web":"<key>"}`); only to that one
+//! goes `w<json>`, a notification for a browser's push service, answered `P<json>` as well.
+//! A relay that counts the computers of a Ghost account says `f{"plan":1}`; to that one the
+//! desktop sends `e<entitlement>` and `s<json>`, what it has, which the relay answers with
+//! `s<json>`, and `a<cid> <slot>` names the device an accepted socket belongs to
+//! ([`crate::plan`]).
 //!
 //! A browser's payload is one letter and a body: `H` its hello, `W` the desktop's welcome, `R` a
 //! refusal, all three in the clear and carrying no secret; and `E`, a message sealed by
@@ -19,6 +22,7 @@
 
 use ghost_protocol::{
     EventBatch, PermissionOption, UiAnswer, UiPrompt,
+    remote::{RemoteBotAsk, RemoteBotQuestion},
     session::{ChatAttach, ChatStatusUpdate, HistoryPage, PromptAck},
     workspace::{ProjectSummary, WorkspaceChat},
 };
@@ -45,8 +49,10 @@ pub enum FromRelay<'a> {
     Features(&'a str),
     /// How a notification this desktop asked the relay to send went (`P`).
     Pushed(&'a str),
-    /// How this computer's list of connections fared against its account's plan (`s`).
+    /// How this computer fared in its account's plan (`s`).
     Plan(&'a str),
+    /// Signing a bot in: who asks, and what became of an answer (`q`).
+    SignIn(&'a str),
     Replaced,
     Pong,
 }
@@ -80,6 +86,7 @@ pub fn from_relay(frame: &str) -> Option<FromRelay<'_>> {
         "f" => Some(FromRelay::Features(rest)),
         "P" => Some(FromRelay::Pushed(rest)),
         "s" => Some(FromRelay::Plan(rest)),
+        "q" => Some(FromRelay::SignIn(rest)),
         _ => None,
     }
 }
@@ -92,9 +99,19 @@ pub fn relay_pushes(body: &str) -> bool {
     })
 }
 
-/// How a notification went, as the relay answers a `p` (`P`). `id` is the desktop's own for it;
-/// `drop` says Apple no longer delivers to that address. `status` is Apple's answer, and
-/// `reason` Apple's or the relay's own (`invalid`, `off`, `limited`, `unreachable`).
+/// The key the relay signs browsers' notifications with (`f`), its public half: a browser that
+/// turns notifications on asks its push service to take them from that key only. `None` from a
+/// relay that tells browsers nothing, and for anything that is no such key.
+pub fn relay_web_key(body: &str) -> Option<String> {
+    let said = serde_json::from_str::<serde_json::Value>(body).ok()?;
+    let key = said["web"].as_str()?;
+    crate::webpush::key_ok(key).then(|| key.to_owned())
+}
+
+/// How a notification went, as the relay answers a `p` or a `w` (`P`). `id` is the desktop's own
+/// for it; `drop` says the push service no longer delivers to that address. `status` is the push
+/// service's answer (Apple's, or the browser maker's), and `reason` its own or the relay's
+/// (`invalid`, `off`, `limited`, `unreachable`).
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 pub struct PushAnswer {
     #[serde(default)]
@@ -141,6 +158,26 @@ pub struct PushFrame {
     /// A Live Activity's `update` or `end`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub event: Option<&'static str>,
+}
+
+/// A notification for the relay to give a browser's push service (`w`). The relay checks where it
+/// goes and signs it; the desktop gives only the address, the sealed body and what the push
+/// service needs to keep it.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct WebPushFrame {
+    /// The desktop's own id for it, said back in the answer.
+    pub id: String,
+    /// The browser's address at its push service.
+    pub to: String,
+    /// The sealed body ([`crate::webpush`]), base64url.
+    pub b: String,
+    /// How long the push service keeps trying, in seconds.
+    pub ttl: u32,
+    /// `high` for what is to be seen now, `normal` for what only takes a notification back.
+    pub urgency: &'static str,
+    /// A newer one with the same topic replaces it while it still waits at the push service.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub topic: Option<String>,
 }
 
 /// A browser's first message: which credential it holds and its half of the session nonce.
@@ -431,6 +468,36 @@ pub enum Op {
         token: String,
         env: String,
     },
+    /// Whether a bot waits to be linked, and who it is ([`BotAsked`], or nothing). From then on
+    /// this session is told when that changes ([`Event::BotAsk`]), and the device when a bot asks
+    /// while it is not connected.
+    BotAsk,
+    /// The person's answer to that bot: a yes gives it the usual rights and no more, which are
+    /// chosen on the computer. Answers what became of the question.
+    AnswerBotAsk {
+        ask: String,
+        approve: bool,
+    },
+    /// Where this browser's push service takes its notifications, what they are sealed for, and
+    /// what it wants told (everything when unsaid). The page says it again when either changed,
+    /// or when [`Event::Ready`] says this computer has no address of it: one the browser changed
+    /// is known from its next visit on.
+    WebPushRegister {
+        to: crate::webpush::Subscription,
+        #[serde(default)]
+        prefs: Option<PushPrefs>,
+    },
+    /// This browser is told nothing more.
+    WebPushUnregister,
+    /// A notification now, to see that they arrive: at most one every ten seconds.
+    WebPushTest,
+    /// The person is looking at this chat on this page: a notification of it is not sent, and one
+    /// that stood there is gone. With `ask`, the answer to [`Event::Looking`].
+    Looking {
+        chat_id: String,
+        #[serde(default)]
+        ask: Option<u32>,
+    },
 }
 
 fn yes() -> bool {
@@ -512,6 +579,12 @@ pub const MESSAGE_IDS: &str = "message_ids_v1";
 pub const PUSH: &str = "push";
 /// The Live Activity's updates through Apple: [`Op::Activity`].
 pub const ACTIVITY: &str = "activity";
+/// A bot that asks to be linked: [`Op::BotAsk`], [`Op::AnswerBotAsk`].
+pub const BOT_ASKS: &str = "bot_asks_v1";
+/// Notifications through a browser's own push service, sealed for that browser:
+/// [`Op::WebPushRegister`], [`Op::WebPushUnregister`], [`Op::WebPushTest`], [`Op::Looking`].
+/// Only for a browser; the app has [`PUSH`].
+pub const WEB_PUSH: &str = "web_push_v1";
 
 /// What this build offers a paired browser beyond the first version's requests, named in
 /// [`Event::Ready`] so a page shows only the controls this desktop answers. A request the build
@@ -523,6 +596,8 @@ pub const FEATURES: &[&str] = &[
     CHAT_IMAGES,
     CHAT_ACCOUNTS,
     MESSAGE_IDS,
+    BOT_ASKS,
+    WEB_PUSH,
     SPEED,
 ];
 /// What Ghost for iPhone is offered: a session on the app's path (the relay's `k`) with a pairing
@@ -543,6 +618,7 @@ pub const APP_FEATURES: &[&str] = &[
     CHAT_IMAGES,
     CHAT_ACCOUNTS,
     MESSAGE_IDS,
+    BOT_ASKS,
     SPEED,
 ];
 
@@ -605,6 +681,11 @@ impl Op {
             | Self::Image { .. } => Some(ATTACHMENTS),
             Self::PushRegister { .. } | Self::PushUnregister | Self::PushTest => Some(PUSH),
             Self::Activity { .. } => Some(ACTIVITY),
+            Self::BotAsk | Self::AnswerBotAsk { .. } => Some(BOT_ASKS),
+            Self::WebPushRegister { .. }
+            | Self::WebPushUnregister
+            | Self::WebPushTest
+            | Self::Looking { .. } => Some(WEB_PUSH),
             Self::Pair { .. }
             | Self::Overview
             | Self::Open { .. }
@@ -642,6 +723,17 @@ pub struct MessageAttachments {
     pub typed_units: Option<u32>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<ghost_protocol::composer::MessageFile>,
+}
+
+/// A bot that waits to be linked, for a paired device to show and answer ([`Op::BotAsk`]).
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct BotAsked {
+    pub ask: RemoteBotAsk,
+    /// Which bot of Ghost's list the card is for; empty for any other.
+    pub kind: String,
+    /// What its link is called, where it had one and signs in again: a yes renews that one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub renews: Option<String>,
 }
 
 /// What an [`Op`] returns.
@@ -703,10 +795,13 @@ pub enum Data {
     },
     Image(crate::backend::ImagePreview),
     MessageImages(MessageAttachments),
-    /// Whether the relay in front of this computer sends notifications ([`Op::PushRegister`]).
+    /// Whether the relay in front of this computer sends notifications to such a device
+    /// ([`Op::PushRegister`], [`Op::WebPushRegister`]).
     Registered {
         relay: bool,
     },
+    BotAsked(Box<BotAsked>),
+    BotAnswered(RemoteBotQuestion),
 }
 
 /// What a chat lets a person choose from a paired device: its model and its thinking level, and
@@ -1117,6 +1212,16 @@ pub struct ErrorBody {
     pub message: String,
 }
 
+/// Notifications for a browser, as [`Event::Ready`] offers them.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct WebPushOffer<'a> {
+    /// The relay's public key ([`relay_web_key`]), which the browser subscribes for.
+    pub key: &'a str,
+    /// Whether this computer has the browser's address now. One it had and has no more was refused
+    /// by its push service, so the page asks its browser for another.
+    pub on: bool,
+}
+
 /// What the desktop tells a browser without being asked.
 #[derive(Debug, Serialize)]
 #[serde(tag = "ev", rename_all = "snake_case")]
@@ -1139,7 +1244,14 @@ pub enum Event<'a> {
         /// app's path.
         #[serde(skip_serializing_if = "Option::is_none")]
         notifications: Option<bool>,
+        /// What a page needs to turn notifications on. Only for a browser, and only while the relay
+        /// sends them: a page offers none without it.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        web_push: Option<WebPushOffer<'a>>,
     },
+    /// Is the person looking at this chat? Asked of the pages that follow it when it has news. One
+    /// that shows it now answers [`Op::Looking`] with the same `ask`; any other says nothing.
+    Looking { chat_id: &'a str, ask: u32 },
     /// A chat's status, title or attention changed.
     Chat { update: &'a ChatStatusUpdate },
     /// Live events of the chat this connection follows.
@@ -1148,6 +1260,12 @@ pub enum Event<'a> {
     Lost { chat_id: &'a str },
     /// Everything changed (another profile was opened): start over from the overview.
     Reset,
+    /// A bot waits to be linked, or none does any more (nothing beside `ev`). Only to a session
+    /// that asked ([`Op::BotAsk`]).
+    BotAsk {
+        #[serde(flatten)]
+        asked: Option<&'a BotAsked>,
+    },
 }
 
 /// A bot's tool call, as the relay hands it over.
@@ -1159,6 +1277,13 @@ pub struct BotCall {
     pub tool: String,
     #[serde(default)]
     pub args: serde_json::Value,
+    /// Who makes it. The relay cannot say: what comes from there is from another computer.
+    #[serde(skip)]
+    pub from: crate::bot::Caller,
+    /// It came through the door on this computer. Never read from what is sent: only the door
+    /// itself sets it.
+    #[serde(skip)]
+    pub here: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -1214,6 +1339,10 @@ mod tests {
         assert_eq!(from_relay("b{}"), Some(FromRelay::Bot("{}")));
         assert_eq!(from_relay("x"), Some(FromRelay::Replaced));
         assert_eq!(from_relay("pong"), Some(FromRelay::Pong));
+        assert_eq!(
+            from_relay(r#"q{"heard":1}"#),
+            Some(FromRelay::SignIn(r#"{"heard":1}"#))
+        );
         // What the relay does, and how a notification went.
         assert_eq!(
             from_relay(r#"f{"push":1}"#),
@@ -1246,6 +1375,23 @@ mod tests {
         let bare: PushAnswer =
             serde_json::from_str(r#"{"id":"","ok":false,"status":null}"#).expect("answer");
         assert!(!bare.ok && !bare.drop && bare.status.is_none() && bare.reason.is_none());
+        // The key browsers' notifications are signed with: a key, or nothing.
+        let key = "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8";
+        let both = format!(r#"{{"push":1,"web":"{key}","plan":1}}"#);
+        assert_eq!(relay_web_key(&both).as_deref(), Some(key));
+        assert!(relay_pushes(&both));
+        assert!(!relay_pushes(&format!(r#"{{"web":"{key}"}}"#)));
+        for no in [
+            "",
+            "{}",
+            r#"{"push":1}"#,
+            r#"{"web":1}"#,
+            r#"{"web":true}"#,
+            r#"{"web":""}"#,
+            r#"{"web":"BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A9"}"#,
+        ] {
+            assert_eq!(relay_web_key(no), None, "{no}");
+        }
         for bad in [
             "",
             "o",
@@ -1345,8 +1491,8 @@ mod tests {
         }
     }
 
-    /// Every request names the feature it needs; the browser shares some with iPhone, and
-    /// the iPhone app everything a browser is and more.
+    /// Every request names the feature it needs. The iPhone app is offered everything a browser is
+    /// and more, but for the notifications of a browser: it has its own.
     #[test]
     fn each_request_belongs_to_a_feature_offered_by_name() {
         assert_eq!(
@@ -1357,7 +1503,8 @@ mod tests {
                 "chat_images_v1",
                 "chat_accounts_v1",
                 "message_ids_v1",
-                "speed_v1"
+                "bot_asks_v1",
+                "web_push_v1","speed_v1"
             ]
         );
         assert_eq!(
@@ -1377,10 +1524,15 @@ mod tests {
                 "chat_images_v1",
                 "chat_accounts_v1",
                 "message_ids_v1",
-                "speed_v1"
+                "bot_asks_v1","speed_v1"
             ]
         );
-        assert!(FEATURES.iter().all(|name| APP_FEATURES.contains(name)));
+        assert!(
+            FEATURES
+                .iter()
+                .all(|name| APP_FEATURES.contains(name) != (*name == WEB_PUSH))
+        );
+        assert!(!FEATURES.contains(&PUSH));
         let op = |text: &str| serde_json::from_str::<Request>(text).expect(text).op;
         for (request, feature) in [
             (r#"{"id":1,"op":"pair","name":"A"}"#, None),
@@ -1498,6 +1650,24 @@ mod tests {
                 r#"{"id":1,"op":"activity","token":"ab","env":"sandbox"}"#,
                 Some("activity"),
             ),
+            (r#"{"id":1,"op":"bot_ask"}"#, Some("bot_asks_v1")),
+            (
+                r#"{"id":1,"op":"answer_bot_ask","ask":"a","approve":true}"#,
+                Some("bot_asks_v1"),
+            ),
+            (
+                r#"{"id":1,"op":"web_push_register","to":{"endpoint":"e","p256dh":"p","auth":"a"}}"#,
+                Some("web_push_v1"),
+            ),
+            (
+                r#"{"id":1,"op":"web_push_unregister"}"#,
+                Some("web_push_v1"),
+            ),
+            (r#"{"id":1,"op":"web_push_test"}"#, Some("web_push_v1")),
+            (
+                r#"{"id":1,"op":"looking","chat_id":"c"}"#,
+                Some("web_push_v1"),
+            ),
             // Photos ride on the first version's requests, honored by feature.
             (
                 r#"{"id":1,"op":"send","chat_id":"c","text":"","attachments":["u"]}"#,
@@ -1510,9 +1680,10 @@ mod tests {
         ] {
             let feature_of = op(request).feature();
             assert_eq!(feature_of, feature, "{request}");
-            // Whatever a request needs, the app is offered.
+            // Whatever a request needs, the app or a browser is offered.
             assert!(
-                feature_of.is_none_or(|name| APP_FEATURES.contains(&name)),
+                feature_of
+                    .is_none_or(|name| APP_FEATURES.contains(&name) || FEATURES.contains(&name)),
                 "{request}"
             );
         }
@@ -1553,9 +1724,10 @@ mod tests {
                 look: None,
                 site: None,
                 notifications: None,
+                web_push: None,
             })
             .expect("event"),
-            r#"{"ev":"ready","host_name":"Studio","paired":true,"features":["pickers","attachments","chat_images_v1","chat_accounts_v1","message_ids_v1","speed_v1"]}"#
+            r#"{"ev":"ready","host_name":"Studio","paired":true,"features":["pickers","attachments","chat_images_v1","chat_accounts_v1","message_ids_v1","bot_asks_v1","web_push_v1","speed_v1"]}"#
         );
         let look = Look {
             theme: THEME.into(),
@@ -1569,9 +1741,21 @@ mod tests {
                 look: Some(&look),
                 site: None,
                 notifications: None,
+                web_push: Some(WebPushOffer {
+                    key: "KEY",
+                    on: true,
+                }),
             })
             .expect("event"),
-            r#"{"ev":"ready","host_name":"Studio","paired":true,"features":["pickers","attachments","chat_images_v1","chat_accounts_v1","message_ids_v1","speed_v1"],"look":{"theme":"aura","appearance":"system"}}"#
+            r#"{"ev":"ready","host_name":"Studio","paired":true,"features":["pickers","attachments","chat_images_v1","chat_accounts_v1","message_ids_v1","bot_asks_v1","web_push_v1","speed_v1"],"look":{"theme":"aura","appearance":"system"},"web_push":{"key":"KEY","on":true}}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&Event::Looking {
+                chat_id: "c1",
+                ask: 7
+            })
+            .expect("event"),
+            r#"{"ev":"looking","chat_id":"c1","ask":7}"#
         );
         // The app's names its features, the site and whether notifications go.
         assert_eq!(
@@ -1582,13 +1766,39 @@ mod tests {
                 look: Some(&look),
                 site: Some("https://onghost.dev"),
                 notifications: Some(true),
+                web_push: None,
             })
             .expect("event"),
-            r#"{"ev":"ready","host_name":"Studio","paired":true,"features":["pickers","inbox","search","control","review","memory","screens","tasks","attachments","push","activity","chat_images_v1","chat_accounts_v1","message_ids_v1","speed_v1"],"look":{"theme":"aura","appearance":"system"},"site":"https://onghost.dev","notifications":true}"#
+            r#"{"ev":"ready","host_name":"Studio","paired":true,"features":["pickers","inbox","search","control","review","memory","screens","tasks","attachments","push","activity","chat_images_v1","chat_accounts_v1","message_ids_v1","bot_asks_v1","speed_v1"],"look":{"theme":"aura","appearance":"system"},"site":"https://onghost.dev","notifications":true}"#
         );
         assert_eq!(
             serde_json::to_string(&Event::Reset).expect("event"),
             r#"{"ev":"reset"}"#
+        );
+        // A bot's question reads the same as an answer and as an event, and as nothing when none
+        // waits.
+        let asked = BotAsked {
+            ask: RemoteBotAsk {
+                id: "a1".into(),
+                number: "48".into(),
+                client: ghost_protocol::remote::RemoteBotClient {
+                    name: "Grok".into(),
+                    site: "grok.com".into(),
+                    proven: true,
+                },
+                by_code: false,
+                asked_at: 5,
+            },
+            kind: "grok".into(),
+            renews: None,
+        };
+        let text = r#""ask":{"id":"a1","number":"48","client":{"name":"Grok","site":"grok.com","proven":true},"by_code":false,"asked_at":5},"kind":"grok""#;
+        let event = |asked| serde_json::to_string(&Event::BotAsk { asked }).expect("event");
+        assert_eq!(event(Some(&asked)), format!(r#"{{"ev":"bot_ask",{text}}}"#));
+        assert_eq!(event(None), r#"{"ev":"bot_ask"}"#);
+        assert_eq!(
+            serde_json::to_string(&Data::BotAsked(Box::new(asked))).expect("data"),
+            format!("{{{text}}}")
         );
         // A browser's pairing answer and its pickers are what they were; the app's pairing
         // answer adds its features.
@@ -1603,7 +1813,7 @@ mod tests {
         assert_eq!(paired(None), r#"{"device_id":"d1","device_key":"k1"}"#);
         assert_eq!(
             paired(Some(APP_FEATURES)),
-            r#"{"device_id":"d1","device_key":"k1","features":["pickers","inbox","search","control","review","memory","screens","tasks","attachments","push","activity","chat_images_v1","chat_accounts_v1","message_ids_v1","speed_v1"]}"#
+            r#"{"device_id":"d1","device_key":"k1","features":["pickers","inbox","search","control","review","memory","screens","tasks","attachments","push","activity","chat_images_v1","chat_accounts_v1","message_ids_v1","bot_asks_v1","speed_v1"]}"#
         );
         assert_eq!(
             serde_json::to_string(&Data::Options(Choices {
@@ -2183,6 +2393,86 @@ mod tests {
                 "id": "s1", "to": "ab".repeat(32), "env": "sandbox", "type": "liveactivity",
                 "d": "TW9ja0RldjE", "b": "AAAA", "ttl": 3600, "priority": 5, "event": "end",
             })
+        );
+    }
+
+    /// What the page asks of its notifications, and the frame that carries one to the relay.
+    #[test]
+    fn a_browsers_notifications_have_the_parts_the_page_and_the_relay_use() {
+        let op = |text: &str| serde_json::from_str::<Request>(text).expect(text).op;
+        let to = crate::webpush::Subscription {
+            endpoint: "https://web.push.apple.com/Q".into(),
+            p256dh: "KEY".into(),
+            auth: "AUTH".into(),
+        };
+        assert_eq!(
+            op(
+                r#"{"id":1,"op":"web_push_register","to":{"endpoint":"https://web.push.apple.com/Q","p256dh":"KEY","auth":"AUTH"},"prefs":{"finished":false,"scope":"mine"}}"#
+            ),
+            Op::WebPushRegister {
+                to: to.clone(),
+                prefs: Some(PushPrefs {
+                    asking: true,
+                    finished: false,
+                    failed: true,
+                    tasks: true,
+                    scope: Some("mine".into()),
+                }),
+            }
+        );
+        // As a browser writes it: what this build does not read is let be.
+        assert_eq!(
+            op(
+                r#"{"id":1,"op":"web_push_register","to":{"endpoint":"https://web.push.apple.com/Q","expirationTime":null,"p256dh":"KEY","auth":"AUTH"}}"#
+            ),
+            Op::WebPushRegister { to, prefs: None }
+        );
+        assert_eq!(
+            op(r#"{"id":1,"op":"web_push_unregister"}"#),
+            Op::WebPushUnregister
+        );
+        assert_eq!(op(r#"{"id":1,"op":"web_push_test"}"#), Op::WebPushTest);
+        for (text, ask) in [
+            (r#"{"id":1,"op":"looking","chat_id":"c1"}"#, None),
+            (r#"{"id":1,"op":"looking","chat_id":"c1","ask":7}"#, Some(7)),
+        ] {
+            assert_eq!(
+                op(text),
+                Op::Looking {
+                    chat_id: "c1".into(),
+                    ask
+                }
+            );
+        }
+        for bad in [
+            r#"{"id":1,"op":"web_push_register"}"#,
+            r#"{"id":1,"op":"web_push_register","to":{"endpoint":"e","p256dh":"p"}}"#,
+            r#"{"id":1,"op":"looking"}"#,
+        ] {
+            assert!(serde_json::from_str::<Request>(bad).is_err(), "{bad}");
+        }
+        let frame = WebPushFrame {
+            id: "s1".into(),
+            to: "https://web.push.apple.com/Q".into(),
+            b: "AAAA".into(),
+            ttl: 900,
+            urgency: "high",
+            topic: Some("Q29sbGFwc2VJZDEy".into()),
+        };
+        assert_eq!(
+            serde_json::to_value(&frame).expect("json"),
+            serde_json::json!({
+                "id": "s1", "to": "https://web.push.apple.com/Q", "b": "AAAA", "ttl": 900,
+                "urgency": "high", "topic": "Q29sbGFwc2VJZDEy",
+            })
+        );
+        let test = WebPushFrame {
+            topic: None,
+            ..frame
+        };
+        assert_eq!(
+            serde_json::to_value(&test).expect("json").get("topic"),
+            None
         );
     }
 }

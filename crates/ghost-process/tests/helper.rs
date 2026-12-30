@@ -13,7 +13,7 @@ use std::time::Duration;
 use common::{GONE_WITHIN, Reaper, env, read_pids, testbin, wait_gone};
 use ghost_process::{
     HelperEnv, HelperSpec, LeftoverRegistry, SpawnError, find_program, process_env, run_helper,
-    run_helper_input,
+    run_helper_input, run_helper_tail,
 };
 use tokio::runtime::Handle;
 
@@ -191,6 +191,36 @@ async fn helper_stdout_is_capped_but_read_to_the_end() {
     assert_eq!(output.exit.and_then(|exit| exit.code), Some(0));
     assert_eq!(output.stdout.len(), 1024 * 1024);
     assert!(output.stdout_truncated && !output.timed_out);
+}
+
+/// A build's log says what failed at its end.
+#[tokio::test]
+async fn a_helper_run_for_its_end_keeps_the_last_of_what_it_printed() {
+    let folder = tempfile::tempdir().expect("tempdir");
+    let run = async |lines: &str, max_stdout: usize| {
+        run_helper_tail(
+            &LeftoverRegistry::disabled(),
+            HelperSpec {
+                max_stdout,
+                ..helper(&["json-lines", lines, "4096"], folder.path())
+            },
+        )
+        .await
+        .expect("runs")
+    };
+    let whole = run("3", 64 * 1024).await;
+    assert!(!whole.stdout_truncated);
+    // About 12 MB, in pieces of any size: exactly the end stays.
+    let long = run("3000", 10_000).await;
+    assert_eq!(long.exit.and_then(|exit| exit.code), Some(0));
+    assert_eq!(long.stdout.len(), 10_000);
+    assert!(long.stdout_truncated && !long.timed_out);
+    let last = |bytes: &[u8]| -> serde_json::Value {
+        let text = String::from_utf8_lossy(bytes).into_owned();
+        serde_json::from_str(text.lines().last().expect("a line")).expect("a whole last line")
+    };
+    assert_eq!(last(&whole.stdout)["params"]["i"], 2);
+    assert_eq!(last(&long.stdout)["params"]["i"], 2999);
 }
 
 #[tokio::test]

@@ -258,8 +258,17 @@ pub struct ChatSummary {
     pub status: SessionStatus,
     /// A permission card or question waits for the user.
     pub needs_attention: bool,
+    /// Set aside until later: left out of every list but that of the snoozed chats. Only there
+    /// while it is, so nobody who reads it has to look at a clock.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub snoozed: Option<crate::workspace::Snooze>,
     pub created_at: Millis,
     pub updated_at: Millis,
+    /// A usage limit stopped the chat, and Ghost goes on with it by itself at this time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub goes_on_at: Option<Millis>,
 }
 
 /// A change to one chat's row in the list, sent over the status channel.
@@ -268,8 +277,16 @@ pub struct ChatStatusUpdate {
     pub chat_id: String,
     pub status: SessionStatus,
     pub needs_attention: bool,
+    /// As in [`ChatSummary::snoozed`]; absent: it stands in the lists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub snoozed: Option<crate::workspace::Snooze>,
     pub title: Option<String>,
     pub updated_at: Millis,
+    /// As in [`ChatSummary::goes_on_at`]; absent: it waits for no usage limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub goes_on_at: Option<Millis>,
 }
 
 /// What `chat_attach` returns: the snapshot and the newest history page, consistent with the frames
@@ -300,6 +317,10 @@ pub struct ChatSnapshot {
     /// earlier process.
     #[serde(default)]
     pub tasks: Vec<crate::tasks::BackgroundTask>,
+    /// What linked bots ask the person and nobody has answered. It may have been asked long ago,
+    /// before the page of history that comes with this: the agent goes on meanwhile.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub asks: Vec<crate::PermissionRequest>,
 }
 
 /// One page of a chat's stored history, oldest first.
@@ -360,6 +381,9 @@ pub struct QueuedPrompt {
     /// continuation after a usage limit. Absent: the person.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<crate::PromptOrigin>,
+    /// The linked bot that queued it, when one did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sender: Option<crate::PromptSender>,
 }
 
 /// The complete persisted prompt currently saving its checkpoint before dispatch.
@@ -372,6 +396,9 @@ pub struct SendingPrompt {
     /// Who sent it, when Ghost did, as on [`QueuedPrompt`]. Absent: the person.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<crate::PromptOrigin>,
+    /// The linked bot that sent it, when one did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sender: Option<crate::PromptSender>,
 }
 
 /// The error a chat last showed, for the snapshot.
@@ -387,6 +414,10 @@ pub struct ErrorInfo {
 pub struct AuthPrompt {
     pub message: String,
     pub commands: Vec<AuthCommand>,
+    /// For an agent the person added: the ways it lets them sign in. Ghost's own agents sign in
+    /// the way Ghost knows, and say none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub methods: Vec<crate::added::AgentSignIn>,
 }
 
 /// A sign-in command the user runs in a terminal with their own binary.
@@ -432,6 +463,10 @@ pub struct AgentEntry {
     /// `None` until one is asked for.
     #[serde(default)]
     pub update: Option<crate::agents::AgentUpdateState>,
+    /// Present for an agent the person added themselves (docs/more-agents.md).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub added: Option<crate::added::AddedAgent>,
 }
 
 /// An agent's connections and the device's Connection setting for it.
@@ -567,8 +602,10 @@ mod tests {
             folder_state: FolderState::NotAllowed,
             status: SessionStatus::Ready,
             needs_attention: true,
+            snoozed: None,
             created_at: 1,
             updated_at: 2,
+            goes_on_at: None,
         }
     }
 
@@ -663,6 +700,7 @@ mod tests {
                     held: true,
                     created_at: 5,
                     origin: Some(crate::PromptOrigin::Project),
+                    sender: None,
                 }],
                 open_turn_id: Some("t".into()),
                 usage: Some(UsageInfo::default()),
@@ -673,6 +711,7 @@ mod tests {
                     detail: None,
                 }),
                 auth: Some(AuthPrompt {
+                    methods: Vec::new(),
                     message: "Hermes needs you to sign in.".into(),
                     commands: vec![AuthCommand {
                         label: "Sign in".into(),
@@ -688,6 +727,7 @@ mod tests {
                     unsaved_bytes: 1024,
                 },
                 tasks: Vec::new(),
+                asks: Vec::new(),
             },
             history: HistoryPage {
                 chat_id: "c".into(),
@@ -778,6 +818,7 @@ mod tests {
             connections: None,
             terminal: false,
             update: None,
+            added: None,
         };
         assert_eq!(round_trip(&entry), entry);
         let claude = AgentEntry {
@@ -822,10 +863,41 @@ mod tests {
             chat_id: "c".into(),
             status: SessionStatus::Cancelling,
             needs_attention: false,
+            snoozed: Some(crate::workspace::Snooze {
+                set_at: 1,
+                until: None,
+            }),
             title: Some("Fix the build".into()),
             updated_at: 3,
+            goes_on_at: Some(4),
         };
         assert_eq!(round_trip(&update), update);
+        // A chat that waits for no limit reads as it did before there was this.
+        let plain = ChatStatusUpdate {
+            goes_on_at: None,
+            ..update.clone()
+        };
+        let plain = serde_json::to_value(&plain).expect("serialize");
+        assert!(plain.get("goes_on_at").is_none());
+        assert_eq!(
+            serde_json::from_value::<ChatStatusUpdate>(plain)
+                .expect("an older copy's update")
+                .goes_on_at,
+            None
+        );
+        // A chat in its place reads as it did before one could be set aside.
+        let plain = ChatStatusUpdate {
+            snoozed: None,
+            ..update.clone()
+        };
+        let plain = serde_json::to_value(&plain).expect("serialize");
+        assert!(plain.get("snoozed").is_none());
+        assert_eq!(
+            serde_json::from_value::<ChatStatusUpdate>(plain)
+                .expect("an older copy's update")
+                .snoozed,
+            None
+        );
         assert_eq!(
             serde_json::to_value(&update).expect("serialize")["status"],
             "cancelling"

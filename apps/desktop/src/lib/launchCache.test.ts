@@ -25,6 +25,25 @@ describe("the sidebar kept from the last launch", () => {
     ]);
   });
 
+  it("keeps what is set aside apart from the first frame on", () => {
+    const [timed, waiting] = [
+      { set_at: 1, until: 5 },
+      { set_at: 1, until: null },
+    ];
+    const kept = JSON.stringify([
+      chatSummary("a", { snoozed: timed }),
+      chatSummary("b", { snoozed: waiting }),
+      chatSummary("c", { snoozed: null }),
+      chatSummary("d"),
+    ]);
+    expect(launchChats(kept)?.map((chat) => chat.snoozed)).toEqual([
+      timed,
+      waiting,
+      null,
+      undefined,
+    ]);
+  });
+
   it("drops whatever is not a chat list instead of rendering it", () => {
     for (const text of [
       null,
@@ -36,6 +55,9 @@ describe("the sidebar kept from the last launch", () => {
       JSON.stringify([{ ...chatSummary("a"), title: 7 }]),
       JSON.stringify([chatSummary("a"), "b"]),
       JSON.stringify([{ ...chatSummary("a"), updated_at: "now" }]),
+      JSON.stringify([{ ...chatSummary("a"), snoozed: "tomorrow" }]),
+      JSON.stringify([{ ...chatSummary("a"), snoozed: { set_at: 1, until: "tomorrow" } }]),
+      JSON.stringify([{ ...chatSummary("a"), snoozed: { until: 5 } }]),
     ]) {
       expect(launchChats(text), String(text)).toBeNull();
     }

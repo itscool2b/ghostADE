@@ -185,6 +185,7 @@ export const TurnView = memo(function TurnView({
                 <UserMessage
                   key={item.key}
                   item={item}
+                  agentName={agentName}
                   images={
                     item.steering
                       ? { type: "steering", message_id: item.key.slice("user:".length) }

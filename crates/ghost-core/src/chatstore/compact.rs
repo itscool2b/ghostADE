@@ -763,6 +763,7 @@ pub(crate) mod tests {
                     turn_id: "t".into(),
                     prompt_id: None,
                     origin: None,
+                    sender: None,
                 },
             ),
             row(
@@ -1336,6 +1337,7 @@ pub(crate) mod tests {
                     turn_id: turn.clone(),
                     prompt_id: None,
                     origin: None,
+                    sender: None,
                 },
             );
             // Untagged events only directly after TurnStarted (rule 8: before the driver saw the prompt).

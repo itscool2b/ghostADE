@@ -16,6 +16,7 @@ import { type Page, SettingsScreen } from "../components/settings/SettingsScreen
 import { getAppearancePreference, getTextSizePreference } from "../lib/appearance";
 import { AppStore } from "../lib/chat/appStore";
 import { FakeTransport } from "../lib/chat/testing";
+import { ComputersStore } from "../lib/computers";
 import type { CoordinatorApi } from "../lib/coordinator";
 import type { DictationApi } from "../lib/dictation";
 import { FACTORY_KINDS, KIND_LABELS } from "../lib/factory";
@@ -23,8 +24,9 @@ import { DEFAULT_GENERAL, type GeneralApi, type SetupApi } from "../lib/setup";
 import { speechPlayer } from "../lib/speech";
 import type { UpdatesApi } from "../lib/updates";
 import { accountFixture } from "./accountFixture";
+import { computersFixture } from "./computersFixture";
 import { createCustomizeFixture } from "./customizePreview";
-import { LATE, late, SITE_MS } from "./late";
+import { LATE, late, lateInstructions, SITE_MS } from "./late";
 import { oneProfile } from "./profilesFixture";
 import { remoteFixture } from "./remoteFixture";
 import { speechFixture } from "./speechFixture";
@@ -141,9 +143,9 @@ const setup: SetupApi = {
     // continuing on another account, as the window shows them (Rust checks them the same way:
     // onboarding.rs).
     if (
+      action.type === "after_limit" ||
       action.type === "default_autonomy" ||
       action.type === "loose_chats_folder" ||
-      action.type === "continue_on_another_account" ||
       action.type === "factory_mode" ||
       action.type === "factory_route" ||
       action.type === "factory_avoid_near_limit" ||
@@ -471,6 +473,7 @@ Object.assign(window, {
 
 const remote = late(remoteFixture());
 const account = late(accountFixture(), SITE_MS);
+const computers = new ComputersStore(late(computersFixture()));
 // Voice's read aloud: a built-in model that makes no sound (speechFixture.ts).
 window.speechFixture = speechFixture();
 speechPlayer.use(window.speechFixture.api);
@@ -490,7 +493,7 @@ function customizeFixture() {
     workspace,
     services: {
       ...services,
-      instructions: instructions && late(instructions),
+      instructions: instructions && lateInstructions(instructions),
       memory: memory && late(memory),
       plugins: plugins && { ...plugins, api: plugins.api && late(plugins.api) },
     },
@@ -530,6 +533,8 @@ function Preview() {
       speech={speech}
       remote={remote}
       account={account}
+      computers={computers}
+      onComputer={() => setClosed(true)}
       workspace={customize.workspace}
       projectId={target.type === "global" ? null : "fixture-project"}
       chatLabel={target.type === "chat" ? "Fixture chat folder" : undefined}

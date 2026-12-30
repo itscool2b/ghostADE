@@ -356,7 +356,11 @@ fn read_commands(
     Ok(calls.iter().filter_map(CommandRun::of).collect())
 }
 
-fn read_turn(conn: &Connection, chat_id: &str, turn_id: &str) -> rusqlite::Result<ContextTurn> {
+pub(super) fn read_turn(
+    conn: &Connection,
+    chat_id: &str,
+    turn_id: &str,
+) -> rusqlite::Result<ContextTurn> {
     let (ordinal,agent_id,status,json,prefix): (u32,String,String,String,Option<String>) = conn.query_row("SELECT t.seq,COALESCE(t.source_agent,s.agent_id,c.active_agent,''),t.status,t.prompt_parts_json,t.continuation_prefix FROM turns t JOIN chats c ON c.id=t.chat_id LEFT JOIN agent_sessions s ON s.id=t.agent_session_id WHERE t.id=?1 AND t.chat_id=?2", params![turn_id,chat_id], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?)))?;
     if json.len() > 2 * 1024 * 1024 {
         return Err(invalid(

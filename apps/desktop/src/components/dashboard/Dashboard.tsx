@@ -9,6 +9,7 @@ import {
   type Arrivals,
   boardOf,
   boardSummary,
+  goesOnLater,
   holdsAgent,
   LANE_TITLES,
   LANES,
@@ -90,7 +91,7 @@ export function Dashboard({
   onOpenChat,
 }: {
   readonly app: AppStore;
-  /** Names each chat's project, and leaves archived chats off the board. */
+  /** Names each chat's project, and leaves off the board what the sidebar's list does not show. */
   readonly workspace?: WorkspaceStore;
   readonly api?: ProcessesApi;
   /** The lines agents' edits changed, for AI line edits. */
@@ -117,8 +118,9 @@ export function Dashboard({
   const projectNames = new Map(
     organization?.projects.map((project) => [project.id, project.name]) ?? [],
   );
-  // Archived chats are put away; the board leaves them out as the sidebar does.
-  const summaries = listed.filter((chat) => !entries.get(chat.id)?.archived);
+  // Archived chats are put away, others set aside until later; the board leaves them out as the
+  // sidebar does.
+  const summaries = listed.filter((chat) => !entries.get(chat.id)?.archived && !chat.snoozed);
   // A chat's place is its project's name: a worktree's folder is an app-owned name.
   const placeOf = (chat: ChatSummary) => {
     const project = entries.get(chat.id)?.project_id;
@@ -249,7 +251,10 @@ export function Dashboard({
             >
               <div className="dashboard-lane-head">
                 <h3 id={`dashboard-lane-${lane}`} className="dashboard-lane-title">
-                  <LaneMark kind={LANE_MARKS[lane]} busy={board[lane].length > 0} />
+                  <LaneMark
+                    kind={LANE_MARKS[lane]}
+                    busy={board[lane].some((chat) => lane !== "working" || !goesOnLater(chat))}
+                  />
                   {LANE_TITLES[lane]}{" "}
                   <span className="dashboard-lane-count">{board[lane].length}</span>
                 </h3>

@@ -370,7 +370,7 @@ pub(crate) fn plain_windows_path(text: &str) -> Option<String> {
 }
 
 /// Whether one path part reads the same with and without the verbatim prefix.
-fn plain_part(part: &str) -> bool {
+pub(crate) fn plain_part(part: &str) -> bool {
     if part.is_empty()
         || part == "."
         || part == ".."

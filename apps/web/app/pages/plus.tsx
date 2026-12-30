@@ -8,12 +8,12 @@ import { Part, Row, Ticks } from "./parts";
 
 export const meta = () =>
   pageMeta({
-    title: "Ghost Plus · More remote connections",
+    title: "Ghost Plus · More computers at once",
     description: FREE_FOR_NOW,
     path: "/plus",
   });
 
-/** As many connections as there may be at once with Ghost Plus, and now, while it is free. */
+/** As many computers as there may be at once with Ghost Plus, and now, while it is free. */
 const PLACES = 25;
 
 const TIERS = [
@@ -23,7 +23,7 @@ const TIERS = [
     price: "$0",
     per: "",
     or: "",
-    connections: 2,
+    computers: 2,
   },
   {
     id: "plus",
@@ -31,7 +31,7 @@ const TIERS = [
     price: "$5",
     per: "a month",
     or: "or $48 a year",
-    connections: PLACES,
+    computers: PLACES,
   },
 ] as const;
 
@@ -67,7 +67,7 @@ export default function Plus() {
         <div className="part-top">
           <h2 id="plus-plans">Compare upcoming plans</h2>
           <p>
-            Today, a free Ghost account gives you 25 connections at once. Create it in the app. The
+            Today, a free Ghost account has room for 25 computers at once. Create it in the app. The
             desktop app stays free and needs no account.
           </p>
         </div>
@@ -89,11 +89,11 @@ export default function Plus() {
                 <strong>{tier.price}</strong> {tier.per}
                 {tier.or ? <span>{tier.or}</span> : null}
               </p>
-              <Places taken={tier.connections} />
+              <Places taken={tier.computers} />
               <Ticks
                 lines={[
-                  `${tier.connections} connections at once`,
-                  "Up to 5 computers",
+                  `${tier.computers} computers at once`,
+                  "Phones and bots never count",
                   "All of the desktop app",
                 ]}
               />
@@ -131,24 +131,21 @@ export default function Plus() {
           </Row>
         </ul>
       </Part>
-      <Part id="plus-counted" title="What a connection is">
+      <Part id="plus-counted" title="What counts">
         <ul className="page-rows">
-          <Row mark={<Glyph name="phone" />} title="What counts">
+          <Row mark={<Glyph name="screen" />} title="Computers count">
             <p>
-              A paired phone or browser, a linked assistant or an automation’s address counts as one
-              connection.
+              Each computer you reach through remote access takes one place, however much is paired
+              with it or linked to it.
             </p>
           </Row>
-          <Row mark={<Glyph name="screen" />} title="One limit">
-            <p>
-              The limit covers all computers on your account. Removing a connection frees its place
-              immediately.
-            </p>
+          <Row mark={<Glyph name="phone" />} title="Phones and bots never do">
+            <p>Paired phones and browsers, linked bots and automations never count.</p>
           </Row>
-          <Row mark={<Glyph name="pause" />} title="Over the limit">
+          <Row mark={<Glyph name="pause" />} title="When it’s full">
             <p>
-              If you go over the limit, extra connections pause. They stay saved and work again when
-              there’s room.
+              A computer keeps its place while it’s off. To make room, sign out on it or remove it
+              from your account. A computer without a place waits, and nothing on it is deleted.
             </p>
           </Row>
         </ul>

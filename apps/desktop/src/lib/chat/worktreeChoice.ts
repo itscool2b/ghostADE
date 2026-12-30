@@ -1,10 +1,12 @@
 import type {
+  IssuePick,
   StartChoices,
   WorktreeChatPlan,
   WorktreeChatPreview,
   WorktreeChatResult,
 } from "../../bindings";
 import { errorMessage } from "../errors";
+import { type PullsApi, pullsApi, samePick } from "../pulls";
 import type { WorktreeChatApi } from "../worktreeChat";
 
 /** Where a new chat works: a new worktree of the project folder, or the folder itself. */
@@ -87,6 +89,9 @@ export const EXPIRY_MARGIN_MS = 30_000;
 
 type Queued = { options: WorktreeOptions; field: WorktreeField | null; generation: number };
 
+/** Reviews and makes the folder of a chat that begins with an issue or a pull request. */
+export type IssueChatApi = Pick<PullsApi, "preview" | "apply">;
+
 /**
  * The new chat's folder choice, reviewed by Rust as the person changes it. Answers for an older
  * folder, agent or option are dropped; a refused change goes back to the last reviewed options with
@@ -95,6 +100,7 @@ type Queued = { options: WorktreeOptions; field: WorktreeField | null; generatio
  */
 export class WorktreeChoice {
   readonly #api: WorktreeChatApi;
+  readonly #issues: IssueChatApi;
   readonly #listeners = new Set<() => void>();
   #view: WorktreeChoiceView = EMPTY;
   #folderId: string | null = null;
@@ -103,14 +109,24 @@ export class WorktreeChoice {
   #settled: WorktreeOptions = DEFAULT_WORKTREE_OPTIONS;
   /** The first generated name, kept so the branch does not change name with every review. */
   #generated: string | null = null;
+  /** The issue or the pull request the chat begins with: every review is made for it. */
+  #pick: IssuePick | null = null;
+  /** Raised as what the chat begins with changes: an answer from before that is about another chat. */
+  #epoch = 0;
   readonly #cache = new Map<string, WorktreeChatPlan>();
   #generation = 0;
   #timer: ReturnType<typeof setTimeout> | null = null;
   #queued: Queued | null = null;
   #inflight: Promise<void> | null = null;
 
-  constructor(api: WorktreeChatApi) {
+  constructor(api: WorktreeChatApi, issues: IssueChatApi = pullsApi) {
     this.#api = api;
+    this.#issues = issues;
+  }
+
+  /** A pull request has one place it can be worked on: refused there, nothing is started. */
+  get #only(): boolean {
+    return this.#pick?.pull === true;
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -151,6 +167,46 @@ export class WorktreeChoice {
     }
     this.#publish({ ...this.#view, pending: true, error: null });
     this.#queue(this.#view.options, null, REVIEW_DELAY_MS);
+  }
+
+  /**
+   * What the chat begins with: an issue or a pull request, or nothing. Its branch follows from it,
+   * so with another one the folder is reviewed again. With a pull request the options are not the
+   * person's, and a refusal starts nothing. Rust makes a chat only from a review of the same one.
+   */
+  begins(pick: IssuePick | null): void {
+    const before = this.#pick;
+    const same =
+      before && pick
+        ? samePick(before, pick) && (before.pull ?? false) === (pick.pull ?? false)
+        : before === pick;
+    if (same) return;
+    const anew = this.#only || pick?.pull === true;
+    this.#pick = pick;
+    this.#epoch++;
+    this.#generated = null;
+    this.#cache.clear();
+    const view = this.#view;
+    if (view.kind === "none" || view.creating) return;
+    // Without a pull request, a plain folder stays one, and the folder itself has no branch to name.
+    if (!anew && (view.kind === "plain" || view.options.mode === "local")) return;
+    const options = anew ? DEFAULT_WORKTREE_OPTIONS : view.options;
+    this.#settled = options;
+    this.#publish(
+      anew || view.kind === "checking"
+        ? { ...EMPTY, kind: "checking" }
+        : { ...view, pending: true, error: null },
+    );
+    this.#queue(options, null, REVIEW_DELAY_MS);
+  }
+
+  /** Reviews the same choice once more, after a refusal whose reason may be gone. */
+  again(): void {
+    const view = this.#view;
+    if (view.kind !== "git" || view.unavailable === null || view.creating) return;
+    this.#cache.clear();
+    this.#publish({ ...EMPTY, kind: "checking" });
+    this.#queue(DEFAULT_WORKTREE_OPTIONS, null, 0);
   }
 
   /** One change from the chip's popover. Local applies at once; worktree changes are reviewed. */
@@ -218,8 +274,11 @@ export class WorktreeChoice {
     start: StartChoices | null = null,
   ): Promise<WorktreeChatResult> {
     this.#publish({ ...this.#view, creating: true, error: null });
+    const pick = this.#pick;
     try {
-      const result = await this.#api.apply(plan.token, start);
+      const result = await (pick
+        ? this.#issues.apply(plan.token, pick)
+        : this.#api.apply(plan.token, start));
       this.#cache.clear();
       return result;
     } catch (error) {
@@ -289,7 +348,9 @@ export class WorktreeChoice {
   }
 
   #key(folderId: string, agentId: string, options: WorktreeOptions, branch: string | null) {
+    const pick = this.#pick;
     return JSON.stringify([
+      pick && [pick.pull ?? false, pick.source, pick.key.toLowerCase()],
       folderId,
       agentId,
       options.startBranch,
@@ -305,22 +366,24 @@ export class WorktreeChoice {
     const agentId = this.#agentId;
     if (!folderId || !agentId) return;
     const branch = options.branch ?? this.#generated;
+    const [pick, epoch] = [this.#pick, this.#epoch];
     const key = this.#key(folderId, agentId, options, branch);
     const cached = this.#cache.get(key);
     let preview: WorktreeChatPreview;
     if (cached && this.#fresh(cached)) preview = { type: "worktree", plan: cached };
     else {
+      const input = {
+        folder_id: folderId,
+        agent_id: agentId,
+        start_branch: options.startBranch,
+        branch,
+        title: null,
+        bring_changes: options.bringChanges,
+        run_setup: options.runSetup,
+        from_remote: options.fromRemote,
+      };
       try {
-        preview = await this.#api.preview({
-          folder_id: folderId,
-          agent_id: agentId,
-          start_branch: options.startBranch,
-          branch,
-          title: null,
-          bring_changes: options.bringChanges,
-          run_setup: options.runSetup,
-          from_remote: options.fromRemote,
-        });
+        preview = await (pick ? this.#issues.preview(input, pick) : this.#api.preview(input));
       } catch (error) {
         if (generation !== this.#generation) return;
         // A kept generated name that a new branch has taken since: Rust names it afresh.
@@ -331,10 +394,13 @@ export class WorktreeChoice {
         this.#fail(field, errorMessage(error));
         return;
       }
+      // The chat begins with something else by now: this plan is kept for nobody.
+      if (epoch !== this.#epoch) return;
       if (preview.type === "worktree") this.#cache.set(key, preview.plan);
     }
     if (generation !== this.#generation) return;
-    if (preview.type === "not_git_repository") {
+    // A pull request's branch that the folder is on already is worked on there, as a plain folder is.
+    if (preview.type === "not_git_repository" || preview.type === "in_folder") {
       this.#settled = DEFAULT_WORKTREE_OPTIONS;
       this.#publish({ ...EMPTY, kind: "plain", plain: preview.message });
       return;
@@ -361,6 +427,18 @@ export class WorktreeChoice {
 
   #fail(field: WorktreeField | null, message: string): void {
     const view = this.#view;
+    if (this.#only) {
+      this.#publish({
+        ...view,
+        kind: "git",
+        options: DEFAULT_WORKTREE_OPTIONS,
+        plan: null,
+        pending: false,
+        error: null,
+        unavailable: message,
+      });
+      return;
+    }
     if (field === null || view.plan === null) {
       // The folder cannot have a worktree with these options: the chat works in the folder.
       if (field === "mode") {

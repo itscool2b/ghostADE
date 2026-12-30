@@ -12,12 +12,14 @@ import { MobileStore } from "../lib/mobile";
 import { DEFAULT_GENERAL, type SetupApi } from "../lib/setup";
 import { InstallApiContext } from "../lib/setup-actions/api";
 import { WorkspaceStore } from "../lib/workspace";
+import { accountFixture } from "./accountFixture";
 import { createAccountsFixture } from "./accountsFixture";
 import { fakeAgentUpdates, fakeUpdateTerminal } from "./agentUpdateFixture";
 import { cloneFixture } from "./cloneFixture";
 import { fixtureFolderMatches } from "./folderMatches";
 import { installFixture } from "./installFixture";
 import { FakeMobile, mobileStatus } from "./mobileFixture";
+import { FakeMoreAgents, type MoreAgentsPlan } from "./moreAgentsFixture";
 import { remoteFixture } from "./remoteFixture";
 
 // `?ends=ready` and `?ends=broken`: an installer started here ends, and Refresh finds what it left.
@@ -160,7 +162,7 @@ const setConnection = (agentId: string, connection: string | null) => {
 // `?detect` resolves one agent per detection poll, so rows can be seen settling one by one.
 // `?detect=up` begins with the last one, so each that is found takes its place before the others. It
 // waits for the picture they fly into: on a slow computer most would be found before that is open.
-let resolved = params.has("detect") ? 0 : agents.length;
+let resolved = params.has("detect") ? 0 : Number.POSITIVE_INFINITY;
 const upward = params.get("detect") === "up";
 const detected = (): AgentEntry[] =>
   agents.map((agent, index) =>
@@ -191,17 +193,27 @@ const updater = fakeAgentUpdates(
   },
   () => transport.agentsChanged(),
 );
-const transport = new FakeTransport({
+// Agents the person adds: `?list=old|none|waits|empty`, `?adds=slow|fail|silent`,
+// `?signs=waits|fail`, and `?added=gemini,own` for some that are there already.
+const more = new FakeMoreAgents(agents, () => transport.agentsChanged(), {
+  list: (params.get("list") ?? undefined) as MoreAgentsPlan["list"],
+  adds: (params.get("adds") ?? undefined) as MoreAgentsPlan["adds"],
+  signs: (params.get("signs") ?? undefined) as MoreAgentsPlan["signs"],
+  added: params.get("added")?.split(","),
+});
+(window as { moreAgentsFixture?: FakeMoreAgents }).moreAgentsFixture = more;
+const transport: FakeTransport = new FakeTransport({
   // Claude Code's details list one added account; nothing here stores or reads a token.
   accounts: createAccountsFixture(["Work"]),
+  moreAgents: more,
   agentsList: async () => {
     const value = detected();
     if (!upward || document.querySelector(".setup-map"))
-      resolved = Math.min(agents.length, resolved + 1);
+      resolved = Math.max(resolved, Math.min(agents.length, resolved + 1));
     return value;
   },
   agentsRefresh: async () => {
-    resolved = agents.length;
+    resolved = Number.POSITIVE_INFINITY;
     return [...agents];
   },
   agentSetConnection: async (agentId, connection) => {
@@ -286,8 +298,9 @@ let stored: SetupSnapshot = JSON.parse(
 );
 stored.preferences.appearance = getAppearancePreference();
 const persist = () => sessionStorage.setItem(storageKey, JSON.stringify(stored));
-/** Remote access for the page that links an assistant: nothing connects anywhere. */
+/** Remote access for the page that links a bot, and its account: nothing connects anywhere. */
 const remote = remoteFixture();
+const account = accountFixture();
 
 const api: SetupApi = {
   snapshot: async () => {
@@ -438,6 +451,7 @@ export function SetupWindow({ next }: { readonly next?: ReactNode }) {
     <Onboarding
       api={api}
       remote={remote}
+      account={account}
       app={app}
       transport={transport}
       workspace={workspace}

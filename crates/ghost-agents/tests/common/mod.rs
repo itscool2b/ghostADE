@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+pub mod server;
+
 use ghost_agents::{AgentSpec, Detector, get};
 use ghost_process::{EnvKey, EnvMap, EnvResolver, EnvSource, LeftoverRegistry, ResolvedEnv};
 use tokio::runtime::Handle;
@@ -65,6 +67,30 @@ impl Machine {
     pub fn tool(&self, name: &str) -> PathBuf {
         self.bin
             .join(format!("{name}{}", std::env::consts::EXE_SUFFIX))
+    }
+
+    /// An npm beside the fake `node`, as Node.js brings one: its own entry, which Ghost runs by
+    /// `node` and never by the shell file beside it.
+    pub fn install_npm_entry(&self) {
+        let (root, link) = if cfg!(windows) {
+            (self.bin.join("node_modules/npm"), self.bin.join("npm.cmd"))
+        } else {
+            let root = self.root.path().join("lib/node_modules/npm");
+            (root, self.bin.join("npm"))
+        };
+        let entry = root.join("bin/npm-cli.js");
+        std::fs::create_dir_all(root.join("bin")).expect("mkdir");
+        std::fs::write(root.join("package.json"), r#"{"name":"npm"}"#).expect("write");
+        std::fs::write(&entry, "// npm").expect("write");
+        #[cfg(windows)]
+        std::fs::write(link, "@exit /b 99\r\n").expect("write");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&entry, std::fs::Permissions::from_mode(0o755))
+                .expect("chmod");
+            std::os::unix::fs::symlink(&entry, link).expect("link");
+        }
     }
 
     /// Sets what a fake does (`ok`, `fail`, `hang`, ...).

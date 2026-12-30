@@ -29,7 +29,7 @@ const ATTEMPT: Duration = Duration::from_secs(10);
 const RETRY_AFTER: Duration = Duration::from_secs(3);
 
 /// A bot link's entry in secure storage. Its name is a digest: it names no link or assistant.
-fn entry(bot_id: &str) -> Result<TokenEntry, TokenError> {
+pub(crate) fn entry(bot_id: &str) -> Result<TokenEntry, TokenError> {
     TokenEntry::new(&format!("remote-callback:{bot_id}"))
 }
 
@@ -114,6 +114,8 @@ pub fn request(delivery: &Delivery, key: &[u8], now: i64) -> Outgoing {
         "title": delivery.title,
         "message": delivery.text,
         "at": delivery.at,
+        "url": delivery.url,
+        "parts": delivery.parts,
     });
     let json = ("Content-Type", "application/json".to_owned());
     let bearer = || {
@@ -252,6 +254,19 @@ fn worth_retrying(told: &Told) -> bool {
         && !told.detail.contains("redirect")
 }
 
+/// Only destinations the person entered can use this link's stored key.
+pub async fn deliver(delivery: Delivery) -> ghost_remote::Sent {
+    if delivery.given {
+        return ghost_remote::Sent::refused("Set the bot's address in Remote access first.");
+    }
+    let told = send(delivery).await;
+    ghost_remote::Sent {
+        ok: told.ok,
+        refused: !told.ok && !worth_retrying(&told),
+        detail: told.detail,
+    }
+}
+
 /// Sends `delivery` and says how it went. The key is read from secure storage here and nowhere
 /// kept; a link whose key is gone is told nothing.
 pub async fn send(delivery: Delivery) -> Told {
@@ -294,18 +309,6 @@ pub async fn send(delivery: Delivery) -> Told {
     attempt(&client, &request(&delivery, &key, seconds())).await
 }
 
-/// The entry names of every key this module may have kept for `bot_ids`, for removal with the
-/// app's data.
-pub fn remove_keys(bot_ids: &[String]) -> usize {
-    let Ok(store) = NativeTokens::new() else {
-        return 0;
-    };
-    bot_ids
-        .iter()
-        .filter(|id| entry(id).and_then(|entry| store.remove(&entry)).is_err())
-        .count()
-}
-
 #[cfg(test)]
 mod tests {
     use ghost_remote::{Callback, CallbackEvent};
@@ -314,6 +317,9 @@ mod tests {
 
     fn delivery(kind: CallbackKind) -> Delivery {
         Delivery {
+            given: false,
+            url: None,
+            parts: Vec::new(),
             bot_id: "bot1".into(),
             bot_name: "Grok Bot".into(),
             callback: Callback {

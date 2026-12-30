@@ -14,6 +14,8 @@
 ; - An update (/UPDATE) keeps everything, and so does the uninstall a newer installer runs before
 ;   installing: it runs this uninstaller in place (`_?=`), so $EXEDIR is the install folder, while
 ;   an uninstall started from Settings runs from a temporary copy.
+; - What opens Ghost at sign-in (login_start.rs) goes with every uninstall, by a step of Tauri's
+;   own. The one a newer installer runs first gives it back: nobody switched it off.
 ; - The person's agents, their settings and their repositories are never touched.
 ;
 ; Exit codes of the cleanup: 0 done, 3 Ghost is still running (nothing deleted), 4 something
@@ -22,6 +24,9 @@
 Var GhostDeleteData
 Var GhostCleanupFlags
 Var GhostCleanupLater
+Var GhostLoginStart
+
+!define GHOST_RUN "Software\Microsoft\Windows\CurrentVersion\Run"
 
 ; Runs the cleanup from `program`; its exit code lands in $R9 ("none" when it did not start).
 !macro GHOST_CLEANUP program
@@ -57,8 +62,10 @@ Var GhostCleanupLater
   ${If} $UpdateMode = 1
     StrCpy $GhostDeleteData 0
   ${EndIf}
+  StrCpy $GhostLoginStart ""
   ${If} $EXEDIR == $INSTDIR
     StrCpy $GhostDeleteData 0
+    ReadRegStr $GhostLoginStart HKCU "${GHOST_RUN}" "${PRODUCTNAME}"
   ${EndIf}
   ClearErrors
   ${GetOptions} $CMDLINE "/KEEPDATA" $R9
@@ -86,6 +93,9 @@ Var GhostCleanupLater
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
+  ${If} $GhostLoginStart != ""
+    WriteRegStr HKCU "${GHOST_RUN}" "${PRODUCTNAME}" $GhostLoginStart
+  ${EndIf}
   ; Earlier versions registered auracode:// links with Windows, for a sign-in page that no longer
   ; exists; this version's installer registers none, so its uninstaller would leave theirs behind.
   ; Remove the registration when it still points at this install, as their uninstallers did.

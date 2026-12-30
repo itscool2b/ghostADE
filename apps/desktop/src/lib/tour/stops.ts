@@ -128,8 +128,8 @@ export const TOUR_STOPS: readonly TourStop[] = [
     topic: "agents",
     place: "chat",
     side: "above",
-    title: "Guide the next turn",
-    body: "Choose a model or dictate a message here. While the agent works, send guidance now or queue it for the next turn.",
+    title: "Guide an agent at work",
+    body: "Choose a model or dictate a message here. While the agent works, Steer puts it into the running turn and nothing stops. Queue keeps it for the next turn.",
   },
   {
     id: "saved-prompts",
@@ -174,6 +174,15 @@ export const TOUR_STOPS: readonly TourStop[] = [
     body: "Manage plugins and MCP servers in the agent’s own interface. Edit instructions and project memory here too.",
   },
   {
+    id: "rules-from-chats",
+    topic: "agents",
+    target: "customize",
+    place: "window",
+    side: "right",
+    title: "Rules from your chats",
+    body: "In Settings under Instructions, press Look for rules. An agent finds what you keep repeating, and you choose which rules to add.",
+  },
+  {
     id: "software-factory",
     topic: "agents",
     place: "window",
@@ -189,6 +198,15 @@ export const TOUR_STOPS: readonly TourStop[] = [
     side: "right",
     title: "Link an assistant",
     body: "In Settings under Remote access, link Grok Bot, Hermes, OpenClaw or Muse to send tasks to this computer.",
+  },
+  {
+    id: "phone-page",
+    topic: "agents",
+    target: "settings",
+    place: "window",
+    side: "right",
+    title: "Hear from your agents",
+    body: "Pair a phone, a tablet or another computer in Settings under Remote access. There, turn on notifications to know when an agent needs you.",
   },
   {
     id: "device-accounts",
@@ -207,6 +225,15 @@ export const TOUR_STOPS: readonly TourStop[] = [
     title: "Chat or Terminal",
     body: "Switch between Ghost’s conversation and the agent’s own terminal interface. You can switch back at any time.",
     try: { ask: "Press Terminal.", next: "Press Chat to come back." },
+  },
+  {
+    id: "side-chat",
+    topic: "tools",
+    place: "chat",
+    side: "below",
+    title: "Ask in a side chat",
+    body: "Choose a model to read the chat and its files without changing them. Add an answer to your message when you want to share it.",
+    try: { ask: "Open Side chat." },
   },
   {
     id: "browser",
@@ -312,8 +339,8 @@ export const TOUR_STOPS: readonly TourStop[] = [
     topic: "organize",
     place: "window",
     side: "right",
-    title: "Find archived chats",
-    body: "Find old conversations here, including any marked for deletion. Use a chat’s menu to bring it back to your projects.",
+    title: "Archived and snoozed chats",
+    body: "Find old conversations here, including any marked for deletion. A chat you set aside from its menu waits beside them, under Snoozed, and comes back at its time or when it needs you.",
   },
   {
     id: "dashboard",
@@ -322,6 +349,15 @@ export const TOUR_STOPS: readonly TourStop[] = [
     side: "right",
     title: "Dashboard",
     body: "See which chats need your reply, which are working and which have finished. The number counts active agents.",
+  },
+  {
+    id: "schedules",
+    topic: "organize",
+    target: "automations",
+    place: "window",
+    side: "right",
+    title: "Put work on a schedule",
+    body: "Have an agent start every morning, on chosen days or every few hours, while Ghost is open. Each run is a chat you can read later.",
   },
   {
     id: "automations",
@@ -346,6 +382,15 @@ export const TOUR_STOPS: readonly TourStop[] = [
     side: "right",
     title: "Settings",
     body: "Manage agents, updates and remote access. The light beside the bell shows who’s connected. Replay this tour under General.",
+  },
+  {
+    id: "computers",
+    topic: "organize",
+    target: "settings",
+    place: "window",
+    side: "right",
+    title: "Use your other computers",
+    body: "In Settings > Remote access > Computers, add a computer that runs Ghost. It gets a row in this sidebar, and its chats open here.",
   },
   {
     id: "themes",
@@ -380,6 +425,8 @@ export const NOT_TOURED: Readonly<Record<string, string>> = {
   "Expand sidebar": "Its name and shortcut say all there is to it.",
   "app-update-start": "Shown only while a newer Ghost is on offer, and it says what it does.",
   "remote-light": "The Settings stop explains the light and who is connected.",
+  "computers-fold":
+    "The stop on other computers says where they stand; a heading folds as Projects does.",
 };
 
 /** What the tour offers before a flight. */

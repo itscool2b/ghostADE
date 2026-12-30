@@ -60,6 +60,33 @@ fn retention_counts_full_days_in_each_state_and_never_expires_manual_archives() 
     assert!(!manual(&db, &manual_chat, 1));
 }
 
+/// Somebody who sets a chat aside for a month finds it in its place, whatever the days say. One
+/// set aside after it was found to be due is left alone too.
+#[test]
+fn a_chat_that_is_set_aside_is_never_put_away() {
+    use crate::chatstore::organization::{OrganizationCommand, execute};
+    let db = TestDb::new();
+    let (chat, found) = (db.chat("/aside"), db.chat("/found"));
+    let snooze = |id: &str, until| {
+        let command = OrganizationCommand::SnoozeChat {
+            id: id.into(),
+            until,
+        };
+        execute(db.conn(), "dev", ARCHIVE, command).unwrap();
+    };
+    snooze(&chat, Some(DELETE));
+    let candidates = due(db.conn(), ARCHIVE, POLICY).unwrap();
+    assert_eq!(
+        candidates.iter().map(|row| &row.id).collect::<Vec<_>>(),
+        [&found]
+    );
+    snooze(&found, None);
+    for candidate in &candidates {
+        assert!(!apply(db.conn(), "dev", ARCHIVE, candidate, Some(POLICY)).unwrap());
+    }
+    assert_eq!(sweep(&db, DELETE, POLICY), 0);
+}
+
 #[test]
 fn retention_rechecks_activity_pin_disablement_restore_and_parent_removal() {
     let db = TestDb::new();
@@ -130,6 +157,7 @@ fn retention_keeps_running_queued_pending_and_unsent_work() {
         r#"{"text":"keep","attachments":[],"mentions":[]}"#,
         r#"{"text":"","attachments":["img"],"mentions":[]}"#,
         r#"{"text":"","attachments":[],"mentions":["path"]}"#,
+        r#"{"text":"","attachments":[],"mentions":[],"issues":[{"source":"github","key":"a/b#1"}]}"#,
     ] {
         conn.execute(
             "INSERT OR REPLACE INTO composer_drafts VALUES (?1,?2,1)",
@@ -148,6 +176,23 @@ fn retention_keeps_running_queued_pending_and_unsent_work() {
     conn.execute("INSERT INTO chat_continuations (chat_id,source_chat_id,source_turn_id,pending_json,created_at,device_id) VALUES (?1,?2,'t','{}',1,'dev')",params![fork,chat]).unwrap();
     assert!(!manual(&db, &chat, ARCHIVE));
     assert_eq!(sweep(&db, DELETE, POLICY), 0);
+}
+
+/// It is only idle until the schedule's next time.
+#[test]
+fn retention_keeps_the_chat_a_schedule_goes_on_in() {
+    let db = TestDb::new();
+    let chat = db.chat("/weekly");
+    let conn = db.conn();
+    conn.execute(
+        "INSERT INTO schedules(id,name,message,agent,access,every_minutes,same_chat,chat_id,counted_from,created_at,updated_at) \
+         VALUES ('s','n','m','mock','ask',60,1,?1,1,1,1)",
+        [&chat],
+    )
+    .unwrap();
+    assert_eq!(sweep(&db, ARCHIVE, POLICY), 0);
+    conn.execute("UPDATE schedules SET enabled=0", []).unwrap();
+    assert_eq!(sweep(&db, ARCHIVE, POLICY), 1);
 }
 
 #[test]
@@ -236,6 +281,11 @@ fn a_deleted_chat_takes_what_was_marked_on_it_along_and_nobody_elses() {
             "INSERT INTO chat_groups (chat_id,group_id,created_at) VALUES (?1,'g',1)",
             "INSERT INTO chat_issues (chat_id,source,key,title,url,created_at) VALUES (?1,'github','o/r#1','t','u',1)",
             "INSERT INTO side_chats (chat_id,about_chat_id,created_at) VALUES (?1,?1,1)",
+            "INSERT INTO bot_chats (bot,chat_id,at) VALUES ('a link',?1,1)",
+            "INSERT INTO check_runs (id,project_id,chat_id,folder,cause,state,started_at) SELECT id,project_id,id,'/','turn','failed',1 FROM chats WHERE id=?1",
+            "INSERT INTO check_results (run_id,position,check_id,name,command,limit_minutes,state,output) VALUES (?1,0,'c','Tests','npm test',10,'failed','private')",
+            "INSERT INTO chat_goes_on (chat_id,at,set_at,set_by,tries) VALUES (?1,1,1,'person',0)",
+            "INSERT INTO chat_until_green (chat_id,repository,number,head_repository,branch,local_branch,base,head,state,tries,answered,handed,handed_at,clean,finished,set_at,updated_at) VALUES (?1,'o/r',1,'o/r','b','b','main','h','watching',0,'[]','[]',0,1,0,1,1)",
         ] {
             conn.execute(insert, [id]).unwrap();
         }
@@ -244,6 +294,18 @@ fn a_deleted_chat_takes_what_was_marked_on_it_along_and_nobody_elses() {
         .unwrap();
     assert!(manual(&db, &chat, 1));
     assert!(super::super::marks::read(conn, &chat).unwrap().none());
+    assert!(super::super::goes_on::read(conn, &chat).unwrap().is_none());
+    assert!(super::super::goes_on::read(conn, &kept).unwrap().is_some());
+    assert!(
+        super::super::until_green::read(conn, &chat)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        super::super::until_green::read(conn, &kept)
+            .unwrap()
+            .is_some()
+    );
     let marks = super::super::marks::read(conn, &kept).unwrap();
     assert!(
         marks.snoozed.is_some()
@@ -251,4 +313,21 @@ fn a_deleted_chat_takes_what_was_marked_on_it_along_and_nobody_elses() {
             && marks.issue.is_some()
             && marks.about.is_some()
     );
+    let of_bots: Vec<String> = conn
+        .prepare("SELECT chat_id FROM bot_chats")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    // What the project's checks printed is the chat's too.
+    let left: Vec<String> = conn
+        .prepare("SELECT run_id FROM check_results")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    assert_eq!(of_bots, [kept.clone()]);
+    assert_eq!(left, [kept]);
 }

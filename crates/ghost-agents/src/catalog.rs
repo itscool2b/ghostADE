@@ -83,6 +83,9 @@ pub enum Recipe {
         min_node_major: u32,
         user_binary: UserBinary,
     },
+    /// An agent the person added. What starts it is the detector's to know ([`crate::added`]), and
+    /// changes while Ghost runs.
+    Added,
     /// Runs inside Ghost (the demo agent); no process.
     Builtin,
 }

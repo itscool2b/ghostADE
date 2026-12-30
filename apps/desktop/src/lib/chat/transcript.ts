@@ -10,6 +10,7 @@ import type {
   ResolvedBy,
   SessionStatus,
   SteeringState,
+  SteeringStep,
   StopReason,
   TokenUsage,
   ToolCall,
@@ -73,7 +74,7 @@ export interface UserItem {
   readonly handoff?: string;
   /** With `memory` or `handoff`: the whole saved message, which later pieces are appended to. */
   readonly sent?: string;
-  readonly steering?: { readonly state: SteeringState; readonly detail: string | null };
+  readonly steering?: Steering;
   /**
    * Who sent the prompt this message is, as its turn's start said (from December 2026): Ghost's
    * own (a Software Factory event, the continuation after a usage limit) or the person. Absent in
@@ -82,10 +83,21 @@ export interface UserItem {
   readonly origin?: PromptOrigin;
 }
 
-/** A pending delivery cannot be claimed after its turn ends or the session is recovered. */
+/** What became of a message sent into a running turn. */
+export interface Steering {
+  readonly state: SteeringState;
+  readonly detail: string | null;
+  /** While it is on its way: the agent has it, and reads it at its next step. */
+  readonly step?: SteeringStep;
+}
+
+/**
+ * A delivery nobody answered cannot be claimed after its turn ends or the session is recovered. One
+ * the agent has is said for certain a moment after that end: it is read, or the message moves on.
+ */
 export function steeringState(item: UserItem, settled: boolean): SteeringState | undefined {
-  const state = item.steering?.state;
-  return settled && state === "pending" ? "unconfirmed" : state;
+  const { state, step } = item.steering ?? {};
+  return settled && state === "pending" && step !== "waiting" ? "unconfirmed" : state;
 }
 
 export interface MessageItem {
@@ -491,12 +503,21 @@ class Draft {
       }
       case "steering_status": {
         const key = `user:${event.message_id}`;
+        if (event.step === "moved") {
+          // The turn did not read it. It is in the queue, or stands in the turn that did.
+          this.#remove(key);
+          break;
+        }
         const previous = this.#get(key);
         this.#place(key, seq, {
           ...(previous?.kind === "user" ? previous : { text: "" }),
           kind: "user",
           key,
-          steering: { state: event.state, detail: event.detail },
+          steering: {
+            state: event.state,
+            detail: event.detail,
+            ...(event.step ? { step: event.step } : {}),
+          },
         });
         break;
       }
@@ -700,6 +721,19 @@ class Draft {
       this.#ownedKeys.set(index, keys);
     }
     keys.push(key);
+  }
+
+  /** Takes an item out of the chat, and out of the segment it stands in. */
+  #remove(key: string): void {
+    if (!(this.#items ?? this.#baseItems).has(key)) return;
+    this.#items ??= new Map(this.#baseItems);
+    this.#items.delete(key);
+    const index = this.#segments.findLastIndex((segment) => segment.itemKeys.includes(key));
+    const segment = this.#segments[index];
+    if (!segment) return;
+    const itemKeys = segment.itemKeys.filter((other) => other !== key);
+    this.#segments[index] = { ...segment, itemKeys };
+    this.#ownedKeys.set(index, itemKeys);
   }
 
   /** The turn still running at the end, if any. */

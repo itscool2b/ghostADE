@@ -3,27 +3,67 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { logoSide } from "./AgentMark";
 import { BotMark } from "./BotMark";
+import chatgpt from "./bot-logos/chatgpt.png?inline";
+import claude from "./bot-logos/claude.png?inline";
 import grokBot from "./bot-logos/grok-bot.png?inline";
 import hermes from "./bot-logos/hermes.svg?raw";
+import instinct from "./bot-logos/instinct.png?inline";
 import muse from "./bot-logos/muse.png?inline";
 import openclaw from "./bot-logos/openclaw.svg?raw";
-import { BOTS, type BotId, botNamed } from "./bots";
+import poke from "./bot-logos/poke.jpg?inline";
+import { ASSISTANTS, BOTS, type BotId, botKind, botNamed } from "./bots";
 
 const mark = (bot: BotId, size?: number) =>
   renderToStaticMarkup(createElement(BotMark, size === undefined ? { bot } : { bot, size }));
 
+const bytesOf = (address: string) =>
+  Uint8Array.from(atob(address.split(",")[1] ?? ""), (char) => char.charCodeAt(0));
+
 /** A PNG's width and height, read from its header. */
 const pngSize = (address: string) => {
-  const bytes = Uint8Array.from(atob(address.split(",")[1] ?? ""), (char) => char.charCodeAt(0));
+  const bytes = bytesOf(address);
   const view = new DataView(bytes.buffer);
   expect([...bytes.slice(1, 4)].map((byte) => String.fromCharCode(byte)).join("")).toBe("PNG");
   return [view.getUint32(16), view.getUint32(20)];
 };
 
+/** A JPEG's width and height, read from its frame header (the first SOF segment). */
+const jpegSize = (address: string) => {
+  const bytes = bytesOf(address);
+  const view = new DataView(bytes.buffer);
+  expect(view.getUint16(0)).toBe(0xffd8);
+  for (let at = 2; at < bytes.length; at += 2 + view.getUint16(at + 2)) {
+    const marker = view.getUint16(at);
+    // SOF0 to SOF15, without the three in between that are tables.
+    if (marker >= 0xffc0 && marker <= 0xffcf && ![0xffc4, 0xffc8, 0xffcc].includes(marker)) {
+      return [view.getUint16(at + 7), view.getUint16(at + 5)];
+    }
+  }
+  return [0, 1];
+};
+
 describe("the assistants linked as bots", () => {
-  it("names four, each once", () => {
+  it("names eight, each once, and four that stand for them in a picture", () => {
+    expect(ASSISTANTS.map((bot) => bot.id)).toEqual([
+      "grok",
+      "muse",
+      "instinct",
+      "hermes",
+      "openclaw",
+      "poke",
+      "dots",
+      "claude",
+    ]);
+    expect(new Set(ASSISTANTS.map((bot) => bot.name)).size).toBe(ASSISTANTS.length);
+    // The website's phone and setup's map draw these, and only these.
     expect(BOTS.map((bot) => bot.id)).toEqual(["grok", "muse", "hermes", "openclaw"]);
-    expect(new Set(BOTS.map((bot) => bot.name)).size).toBe(BOTS.length);
+  });
+
+  it("knows an assistant by the id its link records, and none by a word of something newer", () => {
+    for (const bot of ASSISTANTS) expect(botKind(bot.id)).toBe(bot);
+    for (const id of ["", "Grok", "other", "chatgpt", null, undefined]) {
+      expect(botKind(id)).toBeNull();
+    }
   });
 
   it("finds the assistant a link's name names, and none in a name of the owner's own", () => {
@@ -33,15 +73,22 @@ describe("the assistants linked as bots", () => {
     expect(botNamed("Hermes at home")).toBe("hermes");
     expect(botNamed("OpenClaw")).toBe("openclaw");
     expect(botNamed("open claw")).toBe("openclaw");
+    expect(botNamed("Poke")).toBe("poke");
+    expect(botNamed("My ChatGPT dots")).toBe("dots");
+    expect(botNamed("Claude on my phone")).toBe("claude");
     expect(botNamed("Research bot")).toBeNull();
     expect(botNamed("")).toBeNull();
+    // A word that only begins like one of them is somebody's own name for something else.
+    expect(botNamed("Pokemon helper")).toBeNull();
+    expect(botNamed("Dotsy")).toBeNull();
     // Every default name finds its own assistant.
-    for (const bot of BOTS) expect(botNamed(bot.name)).toBe(bot.id);
+    for (const bot of ASSISTANTS) expect(botNamed(bot.name)).toBe(bot.id);
   });
 
-  it("shows Grok Bot, Muse and Hermes as their own app icons, each filling the tile", () => {
+  it("shows every assistant but OpenClaw as its own app icon, each filling the tile", () => {
     const sources = new Set<string>();
-    for (const bot of ["grok", "muse", "hermes"] as const) {
+    const icons = ASSISTANTS.map((bot) => bot.id).filter((bot) => bot !== "openclaw");
+    for (const bot of icons) {
       const html = mark(bot, 28);
       expect(html).toContain(`data-bot="${bot}"`);
       expect(html).toContain('data-app-icon=""');
@@ -53,7 +100,7 @@ describe("the assistants linked as bots", () => {
       expect(source).not.toBe("");
       sources.add(source);
     }
-    expect(sources.size).toBe(3);
+    expect(sources.size).toBe(7);
   });
 
   it("keeps OpenClaw's lobster inside the tile, with the agent marks' clear space", () => {
@@ -78,8 +125,10 @@ describe("the assistants linked as bots", () => {
   });
 
   it("stores the raster icons square and sharp at the largest tile on a 2x screen", () => {
-    for (const icon of [grokBot, muse]) {
-      const [width, height] = pngSize(icon);
+    for (const [width, height] of [
+      ...[grokBot, muse, instinct, chatgpt, claude].map(pngSize),
+      jpegSize(poke),
+    ]) {
       expect(width).toBe(height);
       expect(width).toBeGreaterThanOrEqual(128);
       expect(width).toBeLessThanOrEqual(512);

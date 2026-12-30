@@ -23,4 +23,10 @@ describe("an agent finishing out of sight", () => {
     expect(finishedElsewhere(before, [chat("c", "ready")], null)).toBe(0);
     expect(finishedElsewhere(before, null, null)).toBe(0);
   });
+
+  it("leaves out one still set aside until later, and counts one that is back because it is done", () => {
+    const aside = { ...chat("a", "ready"), snoozed: { set_at: 1, until: 9 } };
+    expect(finishedElsewhere(before, [aside], null)).toBe(0);
+    expect(finishedElsewhere(before, [{ ...aside, snoozed: null }], null)).toBe(1);
+  });
 });

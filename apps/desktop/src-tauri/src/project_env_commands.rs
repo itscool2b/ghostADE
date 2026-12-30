@@ -8,7 +8,7 @@ use crate::{
 use ghost_protocol::project_env::{ProjectEnvInput, ProjectEnvironment};
 use tauri::{State, Webview};
 
-fn current(view: &Webview, state: &AppState) -> Result<(), AppError> {
+pub(crate) fn current(view: &Webview, state: &AppState) -> Result<(), AppError> {
     if state.quit.is_quitting() || !state.pages.for_view(view.label()).is_current() {
         return Err(AppError::new(
             AppErrorCode::SessionNotReady,

@@ -79,18 +79,23 @@ try {
       };
       const apply = () => page.getByTestId("delete-data-apply");
 
-      // The review: what goes, the agent tokens, what stays; the red pill waits for DELETE.
+      // The review: what goes, the start at sign-in and the secrets with it, what stays; the red
+      // pill waits for DELETE.
       await open("delete-data");
       const review = dialog();
       await review.getByText("Chats and settings", { exact: true }).waitFor();
-      await review.getByText("C:\\Users\\you\\AppData\\Local\\si.auracode.desktop").waitFor();
+      await review.getByText("C:\\Users\\you\\AppData\\Local\\dev.onghost.desktop").waitFor();
       await review.getByText("1.2 GB", { exact: true }).waitFor();
       await review.getByText("Update downloads", { exact: true }).waitFor();
+      await review.getByText("Open at sign-in", { exact: true }).waitFor();
       await review
-        .getByText(
-          "Sign-in tokens of agent accounts you added in Ghost, kept in Windows Credential Manager.",
-          { exact: true },
-        )
+        .getByText("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\Ghost", {
+          exact: true,
+        })
+        .waitFor();
+      await review.getByText("Sign-ins and keys", { exact: true }).waitFor();
+      await review
+        .getByText(/ your variables and bots, in Windows Credential Manager\.$/)
         .waitFor();
       assert.equal(await review.getByRole("list", { name: "Secure-store entries" }).count(), 0);
       await review.getByText(/Stays: your agents and their folders/).waitFor();
@@ -159,10 +164,12 @@ try {
       // macOS: the Trash is offered and changes the red pill's words.
       await open("delete-data-macos");
       await dialog()
-        .getByText(
-          "Sign-in tokens of agent accounts you added in Ghost, kept in the macOS keychain.",
-          { exact: true },
-        )
+        .getByText(/ your variables and bots, in the macOS keychain\.$/)
+        .waitFor();
+      await dialog()
+        .getByText("/Users/you/Library/LaunchAgents/dev.onghost.open-at-sign-in.plist", {
+          exact: true,
+        })
         .waitFor();
       const trash = dialog().getByLabel("Also move Ghost to the Trash");
       assert.equal(await trash.isChecked(), false);

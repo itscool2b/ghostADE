@@ -1,7 +1,7 @@
 //! Settings' General page reaches Rust here: the defaults for new chats, automatic checkpoints,
-//! Instructions' worktree copies and Project memory's agent edits go to the session manager, the
-//! notification, keep-awake and close-to-tray switches to the native shell, and the automatic
-//! update check to the updater. The values live in the profile's setup preferences
+//! what a usage limit does, Instructions' worktree copies and Project memory's agent edits go to the
+//! session manager, the notification, keep-awake and close-to-tray switches to the native shell, and
+//! the automatic update check to the updater. The values live in the profile's setup preferences
 //! (`ghost_core::onboarding`).
 
 use std::path::PathBuf;
@@ -16,6 +16,8 @@ use crate::state::AppState;
 pub fn apply(app: &AppHandle, general: &GeneralPreferences) {
     if let Some(chats) = app.try_state::<AppState>().and_then(|state| state.chats()) {
         apply_to_manager(&chats.manager, general);
+        // Not before: a schedule's chat starts with the person's defaults, as any new one.
+        chats.manager.run_schedules();
     }
     crate::native_shell::apply_preferences(app, general);
     crate::browser::apply_preferences(app, general);
@@ -35,6 +37,7 @@ pub(crate) fn apply_to_manager(
     manager.set_loose_chats_folder(general.loose_chats_folder.as_ref().map(PathBuf::from));
     manager.set_automatic_checkpoints(general.automatic_checkpoints);
     manager.set_continue_on_another_account(general.continue_on_another_account);
+    manager.set_wait_for_limit_reset(general.wait_for_limit_reset);
     manager.set_worktree_instruction_copies(general.copy_instructions_to_worktrees);
     manager.set_agent_memory_writes(general.agent_memory_writes);
     manager.set_browser_tools(general.browser);
@@ -43,6 +46,7 @@ pub(crate) fn apply_to_manager(
     manager.set_terminal_tools(general.terminal);
     manager.set_factory_preferences(general.factory.clone());
     manager.set_coordination(general.coordinated_projects);
+    manager.set_extensions_on(general.extensions);
 }
 
 /// Initialize before publishing a runtime, so its first actor sees the saved profile policy.
@@ -58,6 +62,7 @@ pub(crate) fn initialize(
         }
     };
     apply_to_manager(manager, &general);
+    manager.follow_snoozes();
 }
 
 /// Applies the active profile's saved preferences, or the defaults when there is no readable

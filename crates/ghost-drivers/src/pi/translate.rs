@@ -168,11 +168,14 @@ impl Translator {
                 }]
             })
             .unwrap_or_default();
+        // A side chat's tools say what they look at, once Pi has the whole call.
+        let reads = crate::asker::reading(name, args);
         if self.tools.insert(tool_id.clone()) {
+            let (kind, title) = reads.unwrap_or_else(|| (tool_kind(name), name.into()));
             out.push(GhostEvent::ToolCall(ToolCall {
                 tool_call_id: tool_id,
-                kind: tool_kind(name),
-                title: truncate(name, 200),
+                kind,
+                title: truncate(&title, 200),
                 status: ToolStatus::Pending,
                 locations,
                 raw_input: args.cloned(),
@@ -183,6 +186,7 @@ impl Translator {
         } else if let Some(args) = args {
             out.push(GhostEvent::ToolUpdate(ToolUpdate {
                 tool_call_id: tool_id,
+                title: reads.map(|(_, title)| truncate(&title, 200)),
                 locations: Some(locations),
                 raw_input: Some(args.clone()),
                 ..ToolUpdate::default()
@@ -422,6 +426,27 @@ mod tests {
             matches!(&update[0],GhostEvent::ToolUpdate(v) if v.status==Some(ToolStatus::Completed))
         );
         assert!(id(&"x".repeat(500)).len() <= 96);
+    }
+
+    /// A side chat's row is named once Pi has the whole call, and an ordinary chat's by its tool.
+    #[test]
+    fn a_call_of_ghosts_reader_is_named_by_what_it_reads() {
+        let mut t = Translator::new("test");
+        let begun = t.ingest(&json!({"type":"message_update","assistantMessageEvent":{"type":"toolcall_start","id":"one","toolName":"read_file"}}));
+        let GhostEvent::ToolCall(call) = &begun[0] else {
+            panic!("{begun:?}");
+        };
+        assert_eq!(
+            (call.kind, call.title.as_str()),
+            (ToolKind::Read, "Read a file")
+        );
+        let named = t.ingest(&json!({"type":"tool_execution_start","toolCallId":"one","toolName":"read_file","args":{"path":"src/main.rs"}}));
+        assert!(matches!(&named[0], GhostEvent::ToolUpdate(update)
+            if update.title.as_deref() == Some("Read main.rs")));
+        let own = t.ingest(&json!({"type":"tool_execution_start","toolCallId":"two","toolName":"read","args":{"path":"src/main.rs"}}));
+        assert!(matches!(&own[0], GhostEvent::ToolCall(call) if call.title == "read"));
+        let again = t.ingest(&json!({"type":"tool_execution_update","toolCallId":"two","toolName":"read","args":{"path":"src/main.rs"}}));
+        assert!(matches!(&again[0], GhostEvent::ToolUpdate(update) if update.title.is_none()));
     }
 
     #[test]

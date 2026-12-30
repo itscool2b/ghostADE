@@ -15,6 +15,7 @@
 //! [`GhostEvent`]: ghost_protocol::GhostEvent
 
 pub mod acp;
+pub mod asker;
 pub mod attachments;
 pub mod batch;
 pub mod claude;

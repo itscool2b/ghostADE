@@ -27,6 +27,10 @@ import { LoosePlaceRow } from "./LoosePlace";
 import type { Preferences } from "./preferences";
 import { Card, Notice, Row, Section, Switch } from "./SettingsRow";
 
+/** Whether the person has added an agent Ghost does not know itself (docs/more-agents.md). */
+const addsAgents = (agents: readonly AgentEntry[] | null) =>
+  agents?.some((agent) => agent.added != null) ?? false;
+
 const LEVEL_DETAIL: Readonly<Record<Autonomy, string>> = {
   full_auto: "Agents work without asking, within their own rules.",
   auto_edit: "Each agent applies it within its own rules and asks for the rest.",
@@ -37,12 +41,13 @@ const LEVEL_DETAIL: Readonly<Record<Autonomy, string>> = {
  * One line under Autonomy for the level chosen. Until one is, a chat without a folder starts on
  * another (startingAccess in lib/looseChats.ts), which the line says.
  */
-export function autonomyDetail(autonomy: Autonomy, chosen = true): string {
-  return chosen
+export function autonomyDetail(autonomy: Autonomy, chosen = true, added = false): string {
+  const detail = chosen
     ? LEVEL_DETAIL[autonomy]
     : `${LEVEL_DETAIL[autonomy]} Chats without a folder start on ${autonomyLabel(
         "auto_edit",
       )} until you choose a level here.`;
+  return added && autonomy !== "ask" ? detail + " An agent you added starts at Ask." : detail;
 }
 
 /**
@@ -293,7 +298,11 @@ export function GeneralPage({
           ) : null}
           <Row
             title="Autonomy"
-            detail={autonomyDetail(general.default_autonomy, general.default_autonomy_chosen)}
+            detail={autonomyDetail(
+              general.default_autonomy,
+              general.default_autonomy_chosen,
+              addsAgents(agents),
+            )}
           >
             <fieldset className="g-segmented settings-control" disabled={disabled}>
               <legend className="sr-only">Autonomy</legend>

@@ -1,5 +1,7 @@
 import { AgentMark, PixelLoader, StatusDot } from "@ghost/ui/graphite";
 import {
+  AlarmClock,
+  AlarmClockOff,
   Archive,
   ArrowLeft,
   ChevronDown,
@@ -20,21 +22,27 @@ import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "re
 import type {
   ChatSummary,
   CoordinationMember,
+  OtherComputer,
   ProjectSummary,
   WorkspaceSnapshot,
 } from "../../bindings";
+import { goesOnWords } from "../../lib/chat/goesOn";
 import { folderStateLabel, shortAgo, statusWord } from "../../lib/chat/present";
 import { composing } from "../../lib/composing";
 import { markEdges } from "../../lib/edges";
 import { memberWords } from "../../lib/factory";
+import { focusLeft } from "../../lib/focusReturn";
 import { type LooseAct, looseChatItems } from "../../lib/looseChats";
 import { type ProjectTab, projectMenuItems } from "../../lib/projectTabs";
+import { asideText, shortWhen } from "../../lib/snooze";
 import { steady } from "../../lib/steady";
-import { deletionDate, isLoose, listedProjects } from "../../lib/workspace";
+import { type ChatListView, deletionDate, isLoose, listedProjects } from "../../lib/workspace";
+import { ComputersGroup, RailComputer, railComputers } from "../computers/ComputersGroup";
 import { useDashboardButton } from "../dashboard/useDashboardButton";
 import { MakeRoom } from "../MakeRoom";
 import { RowMenu, type RowMenuHandle } from "../RowMenu";
 import { ChatEntry } from "./ChatEntry";
+import { GoesOnMark } from "./GoesOnMark";
 import { commandKey, Keys } from "./Keys";
 import { LooseChats, LooseList } from "./LooseChats";
 
@@ -93,8 +101,8 @@ export const RAIL_CHATS = 8;
 
 /**
  * The chats the collapsed rail keeps in view: those that need you, then those at work, then those
- * that failed or lost their folder, each in the list's own order; and the open chat, always, last
- * when it asks for nothing.
+ * that failed, lost their folder or go on after a usage limit, each in the list's own order; and
+ * the open chat, always, last when it asks for nothing.
  */
 export function railChats(
   chats: readonly ChatSummary[],
@@ -106,7 +114,9 @@ export function railChats(
       ? 0
       : working(chat)
         ? 1
-        : chat.status === "failed" || folderStateLabel(chat.folder_state) !== null
+        : chat.status === "failed" ||
+            chat.goes_on_at != null ||
+            folderStateLabel(chat.folder_state) !== null
           ? 2
           : null;
   const open = chats.find((chat) => chat.id === selected && rank(chat) === null);
@@ -204,8 +214,8 @@ function Reveal({
 
 /**
  * New chat and Search share the first row. The workspace tools stay above the scrolling list
- * of chats waiting on you, chats without a folder, projects with their chats, and the way to the
- * archive.
+ * of chats waiting on you, chats without a folder, projects with their chats, the way to the archive, and the person's
+ * other computers once there is one.
  */
 export const ChatList = steady(function ChatList({
   active = true,
@@ -225,15 +235,23 @@ export const ChatList = steady(function ChatList({
   dashboardOpen = false,
   onDashboard,
   onAutomations,
+  automationsOpen = false,
+  automationsStopped = 0,
   onChatOptions,
+  view = "chats",
+  onView,
+  snoozed = 0,
+  onWake,
+  board = chats,
   onLoose,
-  archived = false,
   autoDeleteDays = 0,
-  onShowArchived,
   onSearch,
   onFactory,
   factoryOpen = false,
   members,
+  computers,
+  computer = null,
+  onComputer,
   opening = false,
   onRetry,
   rail = false,
@@ -277,14 +295,24 @@ export const ChatList = steady(function ChatList({
   readonly onDashboard?: () => void;
   /** The Dashboard is open over the window (its button says so to assistive technology). */
   readonly dashboardOpen?: boolean;
-  /** Opens the automations: tasks a webhook from GitHub, CI or a monitor starts (Settings > Remote). */
+  /** Opens Automations: what starts by itself, at a time or when something is sent. */
   readonly onAutomations?: () => void;
+  readonly automationsOpen?: boolean;
+  /** How many schedules Ghost switched off that nobody has looked at yet: a dot on its button. */
+  readonly automationsStopped?: number;
   readonly onChatOptions?: (chat: ChatSummary) => void;
+  /** The list on show, whose chats `chats` are; its foot leads to the others (lib/workspace.ts). */
+  readonly view?: ChatListView;
+  readonly onView?: (view: ChatListView) => void;
+  /** How many chats are set aside until later: their list is offered while there are any. */
+  readonly snoozed?: number;
+  /** Brings a chat back that was set aside, from its row. */
+  readonly onWake?: (chat: ChatSummary) => void;
+  /** The chats the Dashboard shows, which its row counts, whichever list is on show here. */
+  readonly board?: readonly ChatSummary[] | null;
   /** What the menu of a chat without a folder does; without it such a chat has its options alone. */
   readonly onLoose?: (chat: ChatSummary, what: LooseAct) => void;
-  readonly archived?: boolean;
   readonly autoDeleteDays?: number;
-  readonly onShowArchived?: () => void;
   readonly onSearch?: () => void;
   /**
    * Software Factory (an experiment): opens it over the window, on a project or, from its own row,
@@ -295,18 +323,25 @@ export const ChatList = steady(function ChatList({
   readonly factoryOpen?: boolean;
   /** Membership groups each project's running workers under its coordinator. */
   readonly members?: ReadonlyMap<string, CoordinationMember>;
+  /** The person's other computers, a group of their own once there is one. */
+  readonly computers?: readonly OtherComputer[] | null;
+  /** The one in the place of a chat, by id. */
+  readonly computer?: string | null;
+  readonly onComputer?: (id: string) => void;
 }) {
+  const archived = view === "archived";
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const [sectionFolded, setSectionFolded] = useState(false);
+  const [computersFolded, setComputersFolded] = useState(false);
   const [looseFolded, setLooseFolded] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
   // A project just made is shown: its section unfolds, a search ends, and Reveal goes to it.
   const revealed = useRef<string | null>(null);
   const reveal =
-    createdProjectId && createdProjectId !== revealed.current && !archived && !rail
+    createdProjectId && createdProjectId !== revealed.current && view === "chats" && !rail
       ? createdProjectId
       : null;
   useLayoutEffect(() => {
@@ -347,7 +382,7 @@ export const ChatList = steady(function ChatList({
     teams.set(worker.project_id, team);
   }
   const rows =
-    archived || !members?.size
+    view !== "chats" || !members?.size
       ? all
       : all.flatMap((chat) => {
           const member = members.get(chat.id);
@@ -383,18 +418,20 @@ export const ChatList = steady(function ChatList({
           project,
           chats: filtered
             .filter((chat) => membership.get(chat.id)?.project_id === project.id)
-            .sort(
-              (a, b) =>
-                Number(membership.get(b.id)?.pinned) - Number(membership.get(a.id)?.pinned) ||
-                Number(members?.get(b.id)?.role === "coordinator") -
-                  Number(members?.get(a.id)?.role === "coordinator"),
+            .sort((a, b) =>
+              // What is set aside stands by when it comes back, pinned or not.
+              view === "snoozed"
+                ? 0
+                : Number(membership.get(b.id)?.pinned) - Number(membership.get(a.id)?.pinned) ||
+                  Number(members?.get(b.id)?.role === "coordinator") -
+                    Number(members?.get(a.id)?.role === "coordinator"),
             ),
         }))
         .filter(
           (project) =>
-            !query ||
             project.chats.length > 0 ||
-            project.name.toLowerCase().includes(query.toLowerCase()),
+            (view !== "snoozed" &&
+              (!query || project.name.toLowerCase().includes(query.toLowerCase()))),
         )
     : projectsOf(filtered).map((project) => ({
         ...project,
@@ -407,9 +444,10 @@ export const ChatList = steady(function ChatList({
   const loose = filtered
     .filter((chat) => isLoose(membership.get(chat.id)))
     .sort((a, b) => Number(membership.get(b.id)?.pinned) - Number(membership.get(a.id)?.pinned));
-  const waiting = filtered.filter((chat) => chat.needs_attention);
-  // A coordinator can be archived. Keep outstanding approvals reachable until replaced.
-  if (!archived && !query && members?.size) {
+  // One set aside with a question still open was asked before: it says so in its row alone.
+  const waiting = view === "snoozed" ? [] : filtered.filter((chat) => chat.needs_attention);
+  // A coordinator can be archived or set aside. Keep outstanding approvals reachable until replaced.
+  if (view === "chats" && !query && members?.size) {
     const present = new Set(
       rows
         .map((chat) => members.get(chat.id))
@@ -426,12 +464,19 @@ export const ChatList = steady(function ChatList({
     ...((archived ? sectionFolded : looseFolded) ? [] : loose.map((chat) => chat.id)),
     ...visibleChatIds(projects, folded, sectionFolded),
   ];
+  // The chats come first: the group takes its place under them.
+  const others =
+    onComputer && chats !== null
+      ? (computers ?? []).filter(({ name }) => name.toLowerCase().includes(query.toLowerCase()))
+      : [];
   // What the list holds, in its order: when it changes, the rows that stay glide to their places.
   const held = [
     waiting.map((chat) => chat.id),
     loose.length,
     sectionFolded ? [] : projects.map((project) => project.folder),
     visible,
+    snoozed > 0,
+    computersFolded ? others.length > 0 : others.map(({ id }) => id),
   ].join("|");
   const shortcuts = useRef(visible);
   shortcuts.current = visible;
@@ -463,10 +508,18 @@ export const ChatList = steady(function ChatList({
   useEffect(() => {
     if (searching) search.current?.focus();
   }, [searching]);
-  const section = archived ? "Archived" : "Projects";
-  const busy = chats?.filter((chat) => chat.status === "running").length ?? 0;
-  const needing = chats?.filter((chat) => chat.needs_attention).length ?? 0;
-  const railed = rail ? railChats(rows, selected) : [];
+  // A row that leaves with the keyboard on it gives it to the next (lib/focusReturn.ts).
+  const keyboard = useRef<Element | null>(null);
+  useEffect(() => {
+    if (keyboard.current === null || keyboard.current.isConnected) return;
+    keyboard.current = null;
+    focusLeft();
+  });
+  const section = { chats: "Projects", snoozed: "Snoozed", archived: "Archived" }[view];
+  const busy = board?.filter((chat) => chat.status === "running").length ?? 0;
+  const needing = board?.filter((chat) => chat.needs_attention).length ?? 0;
+  const railedComputers = rail ? railComputers(others, computer) : [];
+  const railed = rail ? railChats(rows, selected, RAIL_CHATS - railedComputers.length) : [];
   const dashboardWords = [
     "Dashboard",
     needing > 0 ? `${needing} ${needing === 1 ? "needs" : "need"} you` : null,
@@ -475,9 +528,11 @@ export const ChatList = steady(function ChatList({
     .filter(Boolean)
     .join(", ");
   // Software Factory's row counts its coordinators and workers at work, as the Dashboard's does.
-  const factoryBusy = all.filter((chat) => members?.has(chat.id) && working(chat)).length;
+  const factoryBusy = board?.filter((chat) => members?.has(chat.id) && working(chat)).length ?? 0;
   const factoryWords =
     factoryBusy > 0 ? `Software Factory, ${factoryBusy} working` : "Software Factory";
+  const automationsWords =
+    automationsStopped > 0 ? `Automations, ${automationsStopped} switched off` : "Automations";
   // The project the open chat is in: Software Factory's row opens on it.
   const selectedProject =
     listed.find((project) => project.id === membership.get(selected ?? "")?.project_id) ?? null;
@@ -511,6 +566,18 @@ export const ChatList = steady(function ChatList({
         deletion={archived ? deletionDate(membership.get(chat.id), autoDeleteDays) : null}
         now={now}
       />
+      {chat.snoozed && onWake ? (
+        <button
+          type="button"
+          className="g-button g-button-ghost g-button-icon g-button-24 chat-row-menu chat-row-wake"
+          aria-label={`Bring back ${chat.title ?? "New chat"}`}
+          data-tip="Bring back"
+          data-testid="chat-row-wake"
+          onClick={() => onWake(chat)}
+        >
+          <AlarmClockOff size={14} />
+        </button>
+      ) : null}
     </ChatEntry>
   );
   return (
@@ -599,14 +666,25 @@ export const ChatList = steady(function ChatList({
           <button
             type="button"
             className="chat-nav-action"
-            onClick={onAutomations}
+            onClick={(event) => {
+              // WebKit does not focus a clicked button; the page hands focus back to it.
+              event.currentTarget.focus();
+              onAutomations();
+            }}
             data-testid="automations-button"
             data-tour="automations"
-            aria-label="Automations"
-            data-tip="Automations"
+            aria-haspopup="dialog"
+            aria-expanded={automationsOpen}
+            aria-label={automationsWords}
+            data-tip={automationsWords}
           >
             <Workflow size={16} />
             <span>Automations</span>
+            {automationsStopped > 0 ? (
+              <span className="chat-nav-count" aria-hidden="true">
+                <StatusDot tone="red" />
+              </span>
+            ) : null}
           </button>
         ) : null}
         {onCustomize ? (
@@ -641,13 +719,25 @@ export const ChatList = steady(function ChatList({
           />
         ) : null}
       </div>
-      {railed.length > 0 ? (
+      {railed.length + railedComputers.length > 0 ? (
         <ul className="chat-rail" aria-label="Chats at work">
           {railed.map((chat) => (
             <li key={chat.id}>
               <RailChat chat={chat} selected={chat.id === selected} onSelect={onSelect} />
             </li>
           ))}
+          {onComputer
+            ? railedComputers.map((entry) => (
+                <li key={entry.id}>
+                  <RailComputer
+                    computer={entry}
+                    open={entry.id === computer}
+                    now={now}
+                    onOpen={onComputer}
+                  />
+                </li>
+              ))
+            : null}
         </ul>
       ) : null}
       {error !== null ? (
@@ -707,10 +797,17 @@ export const ChatList = steady(function ChatList({
           ref={sectionRef}
           className="chat-project-section"
           data-room=""
+          data-goes-on=""
           aria-label={section}
           aria-busy={unanswered && chats === null ? true : undefined}
+          onFocus={(event) => {
+            keyboard.current = event.target;
+          }}
+          onBlur={() => {
+            keyboard.current = null;
+          }}
         >
-          <h2 className="chat-section-label" data-tour={archived ? undefined : "projects"}>
+          <h2 className="chat-section-label" data-tour={view === "chats" ? "projects" : undefined}>
             <button
               type="button"
               className="chat-section-toggle"
@@ -720,7 +817,7 @@ export const ChatList = steady(function ChatList({
               <span className="chat-section-title">{section}</span>
               <ChevronDown className="chat-section-chevron" size={12} aria-hidden="true" />
             </button>
-            {onNewProject && !archived ? (
+            {onNewProject && view === "chats" ? (
               <button
                 type="button"
                 className="g-button g-button-ghost g-button-icon g-button-24 chat-section-action"
@@ -734,10 +831,9 @@ export const ChatList = steady(function ChatList({
           </h2>
           {sectionFolded ? null : (
             <>
-              {chats !== null &&
-              (archived ? all.length === 0 : projects.length === 0 && query === "") ? (
-                archived ? (
-                  <p className="chat-sidebar-empty">No archived chats.</p>
+              {chats !== null && all.length === 0 && (view !== "chats" || projects.length === 0) ? (
+                view !== "chats" ? (
+                  <p className="chat-sidebar-empty">No {section.toLowerCase()} chats.</p>
                 ) : (
                   // A new profile: what a project is, and the one way to make one.
                   <div className="chat-sidebar-start" data-testid="chats-empty">
@@ -780,7 +876,7 @@ export const ChatList = steady(function ChatList({
                         project={project.project}
                         chats={project.chats}
                         open={open}
-                        archived={archived}
+                        archived={view !== "chats"}
                         onFold={(folded) => fold(project.folder, folded)}
                         onOpen={onProjectOpen}
                         onNewChat={onProjectNewChat}
@@ -798,19 +894,42 @@ export const ChatList = steady(function ChatList({
               </ul>
             </>
           )}
-          {onShowArchived ? (
+          {onView && view === "chats" && snoozed > 0 ? (
+            <button
+              type="button"
+              className="chat-see-all"
+              data-room=""
+              data-testid="chats-snoozed"
+              onClick={() => onView("snoozed")}
+            >
+              <AlarmClock size={16} />
+              Snoozed
+              <span className="chat-see-all-count">{snoozed}</span>
+            </button>
+          ) : null}
+          {onView ? (
             <button
               type="button"
               className="chat-see-all"
               data-room=""
               data-tour="archived-chats"
-              onClick={onShowArchived}
+              onClick={() => onView(view === "chats" ? "archived" : "chats")}
             >
-              {archived ? <ArrowLeft size={16} /> : <Archive size={16} />}
-              {archived ? "Back to projects" : "Archived chats"}
+              {view === "chats" ? <Archive size={16} /> : <ArrowLeft size={16} />}
+              {view === "chats" ? "Archived chats" : "Back to projects"}
             </button>
           ) : null}
         </section>
+        {onComputer && others.length > 0 ? (
+          <ComputersGroup
+            computers={others}
+            open={computer}
+            folded={computersFolded}
+            now={now}
+            onFold={() => setComputersFolded((value) => !value)}
+            onOpen={onComputer}
+          />
+        ) : null}
       </div>
       {/* Under the lists: above them it would push every row away from the hand that goes for one. */}
       {late ? (
@@ -825,7 +944,8 @@ export const ChatList = steady(function ChatList({
 /**
  * One chat in the collapsed rail: its agent's mark in the nav's column, wearing on its shoulder what
  * its row shows at its end (a volt dot while it needs you, red when it failed, the loader while it
- * works). Its title is its tip; its name says the title and how it stands.
+ * works, a clock while it waits for a usage limit). Its title is its tip; its name says the title
+ * and how it stands.
  */
 function RailChat({
   chat,
@@ -838,9 +958,12 @@ function RailChat({
 }) {
   const folder = folderStateLabel(chat.folder_state);
   const title = chat.title ?? "New chat";
+  const goesOn = folder === null ? (chat.goes_on_at ?? null) : null;
   const state = chat.needs_attention
     ? "waiting for your answer"
-    : (folder ?? statusWord(chat.status).toLowerCase());
+    : goesOn !== null
+      ? goesOnWords(goesOn).toLowerCase()
+      : (folder ?? statusWord(chat.status).toLowerCase());
   return (
     <button
       type="button"
@@ -856,6 +979,8 @@ function RailChat({
         <AgentMark agent={chat.agent_id} size={16} />
         {chat.needs_attention ? (
           <StatusDot tone="volt" />
+        ) : goesOn !== null ? (
+          <GoesOnMark at={goesOn} />
         ) : chat.status === "failed" || folder !== null ? (
           <StatusDot tone="red" />
         ) : working(chat) ? (
@@ -991,7 +1116,8 @@ function ProjectHeading({
 
 /**
  * A folded project says what its chats are doing at the end of its name: a volt square while one
- * needs you, the loader while one works, a red square when one failed. Otherwise it is quiet.
+ * needs you, the loader while one works, a red square when one failed, a clock while one goes on
+ * after a usage limit. Otherwise it is quiet.
  */
 function FoldedState({ chats }: { readonly chats: readonly ChatSummary[] }) {
   if (chats.some((chat) => chat.needs_attention))
@@ -1006,10 +1132,17 @@ function FoldedState({ chats }: { readonly chats: readonly ChatSummary[] }) {
         <PixelLoader size={12} tempo="tool" label="A chat is working" />
       </span>
     );
-  if (chats.some((chat) => chat.status === "failed"))
+  if (chats.some((chat) => chat.status === "failed" && chat.goes_on_at == null))
     return (
       <span className="chat-project-state">
         <StatusDot tone="red" label="A chat failed" />
+      </span>
+    );
+  const goesOn = chats.flatMap((chat) => chat.goes_on_at ?? []);
+  if (goesOn.length > 0)
+    return (
+      <span className="chat-project-state">
+        <GoesOnMark at={Math.min(...goesOn)} />
       </span>
     );
   return null;
@@ -1044,10 +1177,17 @@ function ChatRow({
   readonly now: number;
 }) {
   const folder = folderStateLabel(chat.folder_state);
+  const goesOn = folder === null ? (chat.goes_on_at ?? null) : null;
   const label = chat.needs_attention
     ? "Waiting for your answer"
-    : (folder ?? statusWord(chat.status));
+    : goesOn !== null
+      ? goesOnWords(goesOn, now)
+      : (folder ?? statusWord(chat.status));
   const running = chat.status === "running" || chat.status === "starting";
+  // A chat that is set aside says when it comes back where another says how old it is, beside its
+  // state. Without a time that is only "Until needed", which gives way to its state.
+  const until = chat.snoozed ? shortWhen(chat.snoozed, now) : null;
+  const timed = chat.snoozed?.until != null;
   const age = deletion
     ? deletion.getTime() <= now
       ? "Due"
@@ -1059,7 +1199,8 @@ function ChatRow({
   const expiry = deletion
     ? `\nEligible for deletion on ${deletion.toLocaleDateString()}. Restore or pin to keep.`
     : "";
-  const details = `${member ? `${memberWords(member)} · ` : ""}${chat.agent_name} · ${activity ?? label}\n${chat.folder}${expiry}`;
+  const aside = chat.snoozed ? `\n${asideText(chat.snoozed, now)}` : "";
+  const details = `${member ? `${memberWords(member)} · ` : ""}${chat.agent_name} · ${activity ?? label}\n${chat.folder}${aside}${expiry}`;
   return (
     <button
       type="button"
@@ -1100,6 +1241,10 @@ function ChatRow({
         <span className="chat-row-status">
           <StatusDot tone="volt" label={label} />
         </span>
+      ) : goesOn !== null ? (
+        <span className="chat-row-status">
+          <GoesOnMark at={goesOn} now={now} />
+        </span>
       ) : chat.status === "failed" || folder !== null ? (
         <span className="chat-row-status">
           <StatusDot tone="red" label={label} />
@@ -1108,9 +1253,14 @@ function ChatRow({
         <span className="chat-row-status">
           <PixelLoader size={12} tempo="tool" label={label} />
         </span>
-      ) : age ? (
+      ) : !timed && (until ?? age) ? (
         <span className="chat-row-time" aria-hidden="true">
-          {age}
+          {until ?? age}
+        </span>
+      ) : null}
+      {timed ? (
+        <span className="chat-row-time" aria-hidden="true">
+          {until}
         </span>
       ) : null}
     </button>

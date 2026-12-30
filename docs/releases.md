@@ -69,10 +69,12 @@ The update includes everything merged since the last release.
    `releases/latest/download/latest.json`, the address compiled into the app, and requires it to
    be this version's manifest byte for byte.
 6. **The download page follows**: the workflow commits `downloads.json` as
-   `apps/web/app/release-catalog.json` to main, and the site redeploys. A push made with the
-   workflow's own token starts no workflow, so it cannot publish again.
+   `apps/web/app/release-catalog.json` to main, and the site redeploys. What Homebrew, Scoop and
+   winget read goes into the same commit ([Package managers](#package-managers)). A push made with
+   the workflow's own token starts no workflow, so it cannot publish again.
 7. **The newest fifteen versions are kept.** Older `v` releases and their tags are deleted; a copy
-   that old updates straight to the newest. Hand-made releases (`build-…`) are left alone.
+   that old updates straight to the newest. Hand-made releases (`build-…`) are left alone. What this
+   means for winget is [below](#winget).
 
 What is new in a version is taken from `CHANGELOG.md`: the headlines of the lines added since the
 last published version (`.github/scripts/release-notes.mjs`). The date people see is the day it
@@ -301,6 +303,97 @@ A build made with `GHOST_UPDATER_CHANNEL=staging` reads
 `releases/download/staging/latest.json` and accepts packages only from `staging-v…` releases; a
 stable build accepts only `v…` ones. Nothing publishes to staging today.
 
+## Package managers
+
+Homebrew, Scoop and winget install the files of the GitHub release. `Publish` writes what each of
+them reads, in the step that commits the download page's list of files, so nobody keeps it up by
+hand. `.github/scripts/package-manifests.mjs` makes it from that list
+(`apps/web/app/release-catalog.json`) and from what the app says about itself (`tauri.conf.json`),
+once the hashes agree with the release's `SHA256SUMS`.
+
+| For | It reads | It installs |
+|---|---|---|
+| Homebrew | `Casks/ghost-ade.rb` | The disk image on macOS, the AppImage on x64 Linux |
+| Scoop | `bucket/ghost-ade.json` | The Windows setup, x64 or ARM64 |
+| winget | `packaging/winget/` | The same setup, once [winget's own repository](#winget) has the files |
+
+- **The addresses are the release's own.** The site's links count a download, so they never go in
+  these files.
+- **A failure here is a warning.** The release is public before these files are made. When they
+  cannot be made, they go on offering the version before, which is still online. CI then fails on
+  the next pull request and names the command that writes them:
+  `node .github/scripts/package-manifests.mjs`.
+- **A release may hold more files.** The generator takes the four it knows and passes over the rest.
+
+### What to type
+
+```sh
+# Homebrew, on macOS or x64 Linux. The first line is needed once.
+brew tap itscool2b/ghost https://github.com/itscool2b/ghostADE
+brew install --cask itscool2b/ghost/ghost-ade
+
+# Scoop, on Windows
+scoop install https://raw.githubusercontent.com/itscool2b/ghostADE/main/bucket/ghost-ade.json
+
+# Debian and Ubuntu, in the folder with the downloaded file
+sudo apt install ./Ghost_<version>_amd64.deb
+
+# Fedora
+sudo dnf install https://github.com/itscool2b/ghostADE/releases/download/v<version>/Ghost-<version>-1.x86_64.rpm
+```
+
+- The tap is this whole repository, about 110 MB. Its address has to be given: without one,
+  Homebrew looks for a repository called `homebrew-ghost`.
+- With a Ghost in Applications already, `brew install` stops. Add `--adopt`, and Homebrew takes
+  that copy over as it is.
+- Homebrew knows macOS by its whole releases, so it asks for 13 where Ghost asks for 13.3.
+- There is no apt or rpm repository, on purpose. It would need a signing key of its own and an index
+  served with every version, and an installed deb or rpm updates itself.
+
+### Updates stay Ghost's own
+
+Ghost updates itself wherever it came from, and each of them is told so:
+
+- **Homebrew** (`auto_updates`). On a Mac, `brew upgrade` compares the Ghost in Applications with
+  the cask. One that has updated itself stays, and Homebrew notes its version. One that is behind
+  is replaced: an open Ghost is asked to quit first, which ends what its chats are doing as the
+  Dock's Quit does, and is opened again afterwards. On Linux, Homebrew leaves Ghost to its own
+  update unless you name it or add `--greedy`.
+- **Scoop.** `scoop update ghost-ade` downloads the new setup and runs it only when Ghost is behind
+  and closed. `scoop hold ghost-ade` saves the download.
+- **winget** (`RequireExplicitUpgrade`). `winget upgrade --all` passes over Ghost. Named, it runs the
+  setup, which closes an open Ghost without asking.
+
+What each of them takes along when it uninstalls Ghost is in
+[uninstall.md](uninstall.md#package-managers).
+
+### winget
+
+winget reads one place, [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs). Until
+Ghost's files are there, winget does not know Ghost, so the website and the README name it only once
+they are. Nothing else waits for it. A person has to send them, because the author of a pull request
+there accepts Microsoft's contributor agreement:
+
+1. After a release, on main, run `winget validate packaging/winget`.
+2. In a fork of that repository, put the three files into `manifests/g/Ghost/GhostADE/<version>/` and
+   open a pull request.
+
+A version there installs for as long as its release is online, and `Publish` keeps the newest
+fifteen. Send a newer one before fifteen newer ones are out, or winget offers a file that is gone. A
+Ghost that is installed notices none of this: it updates itself.
+
+### Checking the files
+
+`.github/scripts/package-manifests.test.mjs` runs on CI and holds the committed files to what the
+generator makes of the committed list. After a change to the generator, let the package managers
+check them too. CI does not:
+
+```sh
+brew style itscool2b/ghost/ghost-ade
+brew audit --cask --strict --os=all --arch=all itscool2b/ghost/ghost-ade
+winget validate packaging/winget
+```
+
 ## The release tool
 
 `ghost-release` (`crates/ghost-release`) is offline and fail-closed: no network, no private key, no
@@ -440,9 +533,9 @@ Readable chat export and portable folder resolution are also implemented with fo
 verification; their final integrated Windows/macOS qualification remains pending. The account
 lifecycle that stood here (recovery, passphrase storage, reset sync, device removal, Keep as Local
 and Local import) was removed with Ghost's accounts on 16 November 2026.
-Exact older-message native truncation/fork and Pi steering remain unsupported where the recorded
-protocol cannot safely identify the requested boundary; the visible reviewed handoff keeps the source
-conversation intact.
+Exact older-message native truncation/fork remains unsupported where the recorded protocol cannot
+safely identify the requested boundary; the visible reviewed handoff keeps the source conversation
+intact.
 
 Source references checked for this implementation:
 [Tauri Windows installers](https://v2.tauri.app/distribute/windows-installer/),

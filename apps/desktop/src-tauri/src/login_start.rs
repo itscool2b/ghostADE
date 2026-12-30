@@ -16,9 +16,16 @@
 //! This was added while the app was o7 (19 to 26 November 2026), so a start turned on then is
 //! recorded under that name and starts that program. [`carry_earlier`] moves it to this name the
 //! first time the renamed app starts.
+//!
+//! Deleting all of Ghost's data takes the start along, under both names: what is a file by
+//! ghost-core's list (`uninstall::Targets`), what is in Windows' registry by [`forget`].
+//! Where nobody deleted anything and the program is gone, the system opens nothing and says
+//! nothing: Windows and macOS skip a program they cannot find, and the Linux entry names it in
+//! `TryExec` for that.
 
 use std::path::{Path, PathBuf};
 
+use ghost_core::uninstall::RUN_VALUES;
 use serde::Serialize;
 use specta::Type;
 use tauri::State;
@@ -35,7 +42,7 @@ pub const BACKGROUND_ARG: &str = "--background";
 const NAME: &str = if cfg!(debug_assertions) {
     "Ghost (development)"
 } else {
-    "Ghost"
+    RUN_VALUES[0]
 };
 
 /// Whether this launch asked to start in the background. `args` are the program's, its own
@@ -187,6 +194,24 @@ pub fn carry_earlier() {
     }
 }
 
+/// What opens the installed app at sign-in and is no file, by where a person finds it: values in
+/// Windows' registry. A development build's own is not listed. For the review before everything
+/// is deleted.
+pub fn recorded() -> Vec<String> {
+    #[cfg(windows)]
+    return platform::recorded();
+    #[cfg(not(windows))]
+    Vec::new()
+}
+
+/// Removes what [`recorded`] lists; what could not be removed comes back with the reason.
+pub fn forget() -> Vec<(String, std::io::Result<()>)> {
+    #[cfg(windows)]
+    return platform::forget();
+    #[cfg(not(windows))]
+    Vec::new()
+}
+
 /// Whether an earlier entry that starts `named` was this copy's: that program is gone, or is
 /// `program` itself (Windows' paths ignore case).
 #[cfg_attr(
@@ -230,6 +255,13 @@ fn starts(command: &str, program: &Path) -> bool {
     program
         .to_str()
         .is_some_and(|program| run_program(command).to_lowercase() == program.to_lowercase())
+}
+
+/// Whether a `Run` command is one [`windows_command`] made, for any copy of the app: another
+/// program may be called Ghost as well.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn is_start(command: &str) -> bool {
+    command.trim_start().starts_with('"') && command.trim_end().ends_with(BACKGROUND_ARG)
 }
 
 /// A macOS launch agent that opens `program` at sign-in.
@@ -280,12 +312,22 @@ fn xml(text: &str) -> String {
         .replace('\'', "&apos;")
 }
 
-/// An XDG autostart entry that opens `program` at sign-in.
+/// An XDG autostart entry that opens `program` at sign-in. A desktop passes over it in silence
+/// once the program is gone (`TryExec`): a removed package never touches this file, which is in
+/// the person's home, and a deleted AppImage has nothing that could.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn desktop_entry(program: &Path) -> std::io::Result<String> {
+    let exec = desktop_exec(program)?;
+    // Not quoted like `Exec`: only the file's own escaping, which doubles a backslash. systemd
+    // drops a space at the end and would look for another file, so such a path goes without.
+    let there = program.to_string_lossy().replace('\\', "\\\\");
+    let there = if there.ends_with(' ') {
+        String::new()
+    } else {
+        format!("TryExec={there}\n")
+    };
     Ok(format!(
-        "[Desktop Entry]\nType=Application\nName={NAME}\nComment=Opens Ghost in the background when you sign in\nExec={}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
-        desktop_exec(program)?
+        "[Desktop Entry]\nType=Application\nName={NAME}\nComment=Opens Ghost in the background when you sign in\n{there}Exec={exec}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
     ))
 }
 
@@ -368,77 +410,114 @@ fn exec_program(exec: &str) -> Option<PathBuf> {
 mod platform {
     use std::path::Path;
 
-    use windows_registry::CURRENT_USER;
+    use ghost_core::uninstall::RUN_VALUES;
+    use windows_registry::{CURRENT_USER, Key};
 
-    const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+    pub(super) const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
     /// Windows' Startup apps switch for each `Run` value: an odd first byte when the person turned
     /// the start off there. A missing one is on.
-    const APPROVED: &str =
+    pub(super) const APPROVED: &str =
         r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 
     /// The value's name while the app was o7 (see the module docs).
-    const EARLIER_NAME: &str = if cfg!(debug_assertions) {
+    pub(super) const EARLIER_NAME: &str = if cfg!(debug_assertions) {
         "o7 (development)"
     } else {
-        "o7"
+        RUN_VALUES[1]
     };
 
     pub fn enabled(program: &Path) -> bool {
-        let Ok(command) = CURRENT_USER
-            .open(RUN)
-            .and_then(|key| key.get_string(super::NAME))
-        else {
-            return false;
-        };
-        super::starts(&command, program) && !switched_off(super::NAME)
-    }
-
-    /// Whether Windows' Startup apps switched the `Run` value `name` off.
-    fn switched_off(name: &str) -> bool {
-        CURRENT_USER
-            .open(APPROVED)
-            .and_then(|key| key.get_value(name))
-            .is_ok_and(|value| value.first().is_some_and(|byte| byte & 1 == 1))
+        enabled_in(CURRENT_USER, program)
     }
 
     pub fn set(on: bool, program: &Path) -> std::io::Result<()> {
-        if on {
-            let command = super::windows_command(program)?;
-            CURRENT_USER
-                .create(RUN)
-                .and_then(|key| key.set_string(super::NAME, command))
-                .map_err(io)?;
-        } else {
-            remove(RUN, super::NAME)?;
-        }
-        // Turned on here after Startup apps turned it off: on again. Turned off: nothing left.
-        remove(APPROVED, super::NAME)
+        set_in(CURRENT_USER, on, program)
     }
 
     /// See [`super::carry_earlier`].
     pub fn carry(program: &Path) {
-        let Ok(command) = CURRENT_USER
-            .open(RUN)
-            .and_then(|key| key.get_string(EARLIER_NAME))
-        else {
-            return;
-        };
-        if !super::replaced(Path::new(super::run_program(&command)), program) {
-            return;
-        }
-        let mine = CURRENT_USER
-            .open(RUN)
-            .and_then(|key| key.get_string(super::NAME))
-            .is_ok();
-        if !mine && !switched_off(EARLIER_NAME) {
-            let _ = set(true, program);
-        }
-        let _ = remove(RUN, EARLIER_NAME);
-        let _ = remove(APPROVED, EARLIER_NAME);
+        carry_in(CURRENT_USER, program);
     }
 
-    fn remove(path: &str, name: &str) -> std::io::Result<()> {
-        let removed = CURRENT_USER
+    /// See [`super::recorded`].
+    pub fn recorded() -> Vec<String> {
+        recorded_in(CURRENT_USER)
+    }
+
+    /// See [`super::forget`].
+    pub fn forget() -> Vec<(String, std::io::Result<()>)> {
+        forget_in(CURRENT_USER)
+    }
+
+    /// The command of the `Run` value `name`, where there is one.
+    fn command(user: &Key, name: &str) -> Option<String> {
+        user.open(RUN).and_then(|key| key.get_string(name)).ok()
+    }
+
+    pub(super) fn enabled_in(user: &Key, program: &Path) -> bool {
+        command(user, super::NAME).is_some_and(|command| super::starts(&command, program))
+            && !switched_off(user, super::NAME)
+    }
+
+    /// Whether Windows' Startup apps switched the `Run` value `name` off.
+    fn switched_off(user: &Key, name: &str) -> bool {
+        user.open(APPROVED)
+            .and_then(|key| key.get_value(name))
+            .is_ok_and(|value| value.first().is_some_and(|byte| byte & 1 == 1))
+    }
+
+    pub(super) fn set_in(user: &Key, on: bool, program: &Path) -> std::io::Result<()> {
+        if on {
+            let command = super::windows_command(program)?;
+            user.create(RUN)
+                .and_then(|key| key.set_string(super::NAME, command))
+                .map_err(io)?;
+        } else {
+            remove(user, RUN, super::NAME)?;
+        }
+        // Turned on here after Startup apps turned it off: on again. Turned off: nothing left.
+        remove(user, APPROVED, super::NAME)
+    }
+
+    pub(super) fn carry_in(user: &Key, program: &Path) {
+        let Some(earlier) = command(user, EARLIER_NAME) else {
+            return;
+        };
+        if !super::replaced(Path::new(super::run_program(&earlier)), program) {
+            return;
+        }
+        let mine = command(user, super::NAME).is_some();
+        if !mine && !switched_off(user, EARLIER_NAME) {
+            let _ = set_in(user, true, program);
+        }
+        let _ = remove(user, RUN, EARLIER_NAME);
+        let _ = remove(user, APPROVED, EARLIER_NAME);
+    }
+
+    pub(super) fn recorded_in(user: &Key) -> Vec<String> {
+        RUN_VALUES
+            .into_iter()
+            .filter(|name| command(user, name).is_some_and(|command| super::is_start(&command)))
+            .map(|name| format!(r"HKCU\{RUN}\{name}"))
+            .collect()
+    }
+
+    pub(super) fn forget_in(user: &Key) -> Vec<(String, std::io::Result<()>)> {
+        let mut gone = Vec::new();
+        for name in RUN_VALUES {
+            match command(user, name) {
+                Some(command) if !super::is_start(&command) => continue,
+                Some(_) => gone.push((format!(r"HKCU\{RUN}\{name}"), remove(user, RUN, name))),
+                None => {}
+            }
+            // Windows' own switch for it, which means nothing without it.
+            let _ = remove(user, APPROVED, name);
+        }
+        gone
+    }
+
+    fn remove(user: &Key, path: &str, name: &str) -> std::io::Result<()> {
+        let removed = user
             .options()
             .read()
             .write()
@@ -461,17 +540,19 @@ mod platform {
 mod platform {
     use std::path::{Path, PathBuf};
 
+    use ghost_core::uninstall::LAUNCH_AGENTS;
+
     const LABEL: &str = if cfg!(debug_assertions) {
         "dev.onghost.development.open-at-sign-in"
     } else {
-        "dev.onghost.open-at-sign-in"
+        LAUNCH_AGENTS[0]
     };
 
     /// The label while the app was o7 (see the module docs).
     const EARLIER_LABEL: &str = if cfg!(debug_assertions) {
         "codes.o7.development.open-at-sign-in"
     } else {
-        "codes.o7.open-at-sign-in"
+        LAUNCH_AGENTS[1]
     };
 
     fn file() -> std::io::Result<PathBuf> {
@@ -534,10 +615,12 @@ mod platform {
 mod platform {
     use std::path::{Path, PathBuf};
 
+    use ghost_core::uninstall::AUTOSTART_ENTRIES;
+
     const FILE: &str = if cfg!(debug_assertions) {
         "ghost-development.desktop"
     } else {
-        "ghost.desktop"
+        AUTOSTART_ENTRIES[0]
     };
 
     /// `$XDG_CONFIG_HOME/autostart`, by default `~/.config/autostart`.
@@ -566,7 +649,7 @@ mod platform {
     pub(super) const EARLIER_FILE: &str = if cfg!(debug_assertions) {
         "o7-development.desktop"
     } else {
-        "o7.desktop"
+        AUTOSTART_ENTRIES[1]
     };
 
     /// See [`super::carry_earlier`].
@@ -742,6 +825,184 @@ mod tests {
         let entry = desktop_entry(Path::new("/opt/ghost/ghost")).expect("entry");
         assert!(entry.starts_with("[Desktop Entry]\nType=Application\n"));
         assert!(entry.contains("\nExec=\"/opt/ghost/ghost\" --background\n"));
+        // What a desktop looks for before it starts anything: the plain path, not a command.
+        assert!(entry.contains("\nTryExec=/opt/ghost/ghost\n"));
+        let odd = desktop_entry(Path::new("/home/a/$x \"q\" 100%/ghost\\b")).expect("entry");
+        assert!(
+            odd.contains("\nTryExec=/home/a/$x \"q\" 100%/ghost\\\\b\n"),
+            "{odd}"
+        );
+        let space = desktop_entry(Path::new("/home/a/ghost ")).expect("entry");
+        assert!(!space.contains("TryExec") && space.contains("\nExec=\"/home/a/ghost \" "));
+    }
+
+    /// A start this file writes and ghost-core did not know would outlive the app.
+    #[test]
+    fn a_cleanup_finds_what_is_written_here() {
+        use ghost_core::uninstall::{
+            AUTOSTART_ENTRIES, GitTool, LAUNCH_AGENTS, Os, PlatformDirs, Targets, plan,
+        };
+        let home = tempfile::tempdir().expect("home");
+        let dirs = PlatformDirs {
+            home: Some(home.path().to_owned()),
+            config: Some(home.path().join(".config")),
+            ..PlatformDirs::default()
+        };
+        let program = Path::new("/home/a/$x \"q\" 100%/ghost\\b");
+        let [label, _] = LAUNCH_AGENTS;
+        for (os, file, text) in [
+            (
+                Os::Macos,
+                format!("Library/LaunchAgents/{label}.plist"),
+                launch_agent(label, program).expect("agent"),
+            ),
+            (
+                Os::Other,
+                format!(".config/autostart/{}", AUTOSTART_ENTRIES[0]),
+                desktop_entry(program).expect("entry"),
+            ),
+        ] {
+            let file = home.path().join(file);
+            std::fs::create_dir_all(file.parent().expect("folder")).expect("folder");
+            std::fs::write(&file, text).expect("start");
+            let found = plan(&Targets::machine(os, &dirs, None), &GitTool::missing());
+            let found: Vec<&Path> = found.items.iter().map(|item| item.path.as_path()).collect();
+            assert_eq!(found, [file.as_path()], "{os:?}");
+        }
+        let program = Path::new(r"C:\Users\Ann Lee\AppData\Local\Ghost\ghost.exe");
+        assert!(is_start(&windows_command(program).expect("command")));
+    }
+
+    /// The registry of a person there is not: a hive in a file of the test's own, which nothing
+    /// else on this computer sees.
+    #[cfg(windows)]
+    #[allow(unsafe_code)]
+    fn somebody(folder: &Path) -> windows_registry::Key {
+        let hive = winreg::RegKey::load_app_key(folder.join("user.dat"), true).expect("a hive");
+        let handle = hive.raw_handle();
+        // The key below closes it, so this one must not.
+        std::mem::forget(hive);
+        // SAFETY: an open key's handle, which from here on has one owner.
+        unsafe { windows_registry::Key::from_raw(handle.cast()) }
+    }
+
+    /// The names of the values under `path`.
+    #[cfg(windows)]
+    fn values(user: &windows_registry::Key, path: &str) -> Vec<String> {
+        let mut names: Vec<String> = user
+            .open(path)
+            .and_then(|key| Ok(key.values()?.map(|(name, _)| name).collect()))
+            .unwrap_or_default();
+        names.sort();
+        names
+    }
+
+    /// What Windows' Startup apps writes when a person switches the start `name` off there.
+    #[cfg(windows)]
+    fn switch_off(user: &windows_registry::Key, name: &str) {
+        user.create(platform::APPROVED)
+            .and_then(|key| key.set_bytes(name, windows_registry::Type::Bytes, &[3; 12]))
+            .expect("switched off");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_start_in_the_registry_is_written_read_and_removed() {
+        let folder = tempfile::tempdir().expect("folder");
+        let user = somebody(folder.path());
+        let program = Path::new(r"C:\Users\Ann Lee\AppData\Local\Ghost\ghost.exe");
+        assert!(!platform::enabled_in(&user, program));
+        platform::set_in(&user, false, program).expect("nothing to turn off");
+        platform::set_in(&user, true, program).expect("on");
+        assert!(platform::enabled_in(&user, program));
+        assert!(
+            !platform::enabled_in(&user, Path::new(r"D:\Ghost\ghost.exe")),
+            "another copy's start is not this one's"
+        );
+        switch_off(&user, NAME);
+        assert!(!platform::enabled_in(&user, program), "off in Windows");
+        platform::set_in(&user, true, program).expect("on again");
+        assert!(platform::enabled_in(&user, program));
+        switch_off(&user, NAME);
+        platform::set_in(&user, false, program).expect("off");
+        assert!(values(&user, platform::RUN).is_empty());
+        assert!(values(&user, platform::APPROVED).is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_start_in_the_registry_under_the_earlier_name_is_carried_once() {
+        let folder = tempfile::tempdir().expect("folder");
+        let user = somebody(folder.path());
+        let program = folder.path().join("ghost.exe");
+        std::fs::write(&program, b"").expect("program");
+        let earlier = |command: &str| {
+            user.create(platform::RUN)
+                .and_then(|key| key.set_string(platform::EARLIER_NAME, command))
+                .expect("the earlier start");
+        };
+        // The earlier start names a program the update removed: this copy takes its place.
+        earlier(&windows_command(&folder.path().join("o7.exe")).expect("command"));
+        platform::carry_in(&user, &program);
+        assert!(platform::enabled_in(&user, &program));
+        assert_eq!(values(&user, platform::RUN), [NAME]);
+        // Switched off in Windows: removed, and not turned on again.
+        platform::set_in(&user, false, &program).expect("off");
+        earlier(&windows_command(&folder.path().join("o7.exe")).expect("command"));
+        switch_off(&user, platform::EARLIER_NAME);
+        platform::carry_in(&user, &program);
+        assert!(values(&user, platform::RUN).is_empty());
+        assert!(values(&user, platform::APPROVED).is_empty());
+        // Another copy's, its program still there, is left as it is.
+        let other = folder.path().join("elsewhere.exe");
+        std::fs::write(&other, b"").expect("another copy");
+        earlier(&windows_command(&other).expect("command"));
+        platform::carry_in(&user, &program);
+        assert_eq!(values(&user, platform::RUN), [platform::EARLIER_NAME]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn deleting_everything_forgets_the_installed_apps_start_and_no_other() {
+        let folder = tempfile::tempdir().expect("folder");
+        let user = somebody(folder.path());
+        assert!(platform::recorded_in(&user).is_empty() && platform::forget_in(&user).is_empty());
+        let run = user.create(platform::RUN).expect("the key");
+        for (name, command) in [
+            (
+                "Ghost",
+                r#""C:\Users\a b\AppData\Local\Ghost\ghost.exe" --background"#,
+            ),
+            (
+                "o7",
+                r#""C:\Users\a b\AppData\Local\o7\o7.exe" --background"#,
+            ),
+            (
+                "Ghost (development)",
+                r#""D:\ghost\target\ghost.exe" --background"#,
+            ),
+            ("Music", r#""C:\Music\music.exe" --background"#),
+        ] {
+            run.set_string(name, command).expect("a start");
+            switch_off(&user, name);
+        }
+        let places = ["Ghost", "o7"].map(|name| format!(r"HKCU\{}\{name}", platform::RUN));
+        assert_eq!(platform::recorded_in(&user), places);
+        let gone = platform::forget_in(&user);
+        assert!(gone.iter().all(|(_, removed)| removed.is_ok()), "{gone:?}");
+        assert!(gone.iter().map(|(place, _)| place).eq(&places), "{gone:?}");
+        let left = ["Ghost (development)", "Music"];
+        assert_eq!(values(&user, platform::RUN), left);
+        assert_eq!(values(&user, platform::APPROVED), left);
+        assert!(platform::recorded_in(&user).is_empty() && platform::forget_in(&user).is_empty());
+        // Another program may be called Ghost as well: it and its switch stay.
+        run.set_string("Ghost", r"C:\Blog\ghost.exe")
+            .expect("a start");
+        switch_off(&user, "Ghost");
+        assert!(platform::recorded_in(&user).is_empty() && platform::forget_in(&user).is_empty());
+        for path in [platform::RUN, platform::APPROVED] {
+            assert!(values(&user, path).contains(&"Ghost".to_owned()), "{path}");
+        }
     }
 
     #[test]

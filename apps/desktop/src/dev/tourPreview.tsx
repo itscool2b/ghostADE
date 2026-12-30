@@ -17,7 +17,10 @@
  * `&closed=tour-search` refuses that chat the first time it is asked for, and `&unread=tour-search`
  * its saved draft twice.
  * `&history` adds a scheduled archive and lets you archive, restore, pin and delete sample chats.
+ * `&aside` has chats that are set aside until later, two of them with their agent at work. Any chat
+ * can be set aside and brought back; `&open=tour-payments` opens one that is.
  * `&sidebar` lets you create and manage projects in memory. Choose folder supplies a sample folder.
+ * `&computers=studio:ready` has other computers in the sidebar (computersFixture.ts).
  * `&loose` adds chats without a folder (one of them asks with `&asks`) and an agent that answers
  * what is sent, `&loose=none` the agent alone. `&noprojects` takes the projects away with their
  * chats, and `&noagent` is a profile that never chose an agent for new chats.
@@ -56,6 +59,7 @@ import {
   numbered,
   sessionInfo,
 } from "../lib/chat/testing";
+import { ComputersStore } from "../lib/computers";
 import { installFocusReturn } from "../lib/focusReturn";
 import { GameStore } from "../lib/game";
 import { MobileStore } from "../lib/mobile";
@@ -69,6 +73,7 @@ import { worktreeChatApi } from "../lib/worktreeChat";
 import { worktreeRecoveryApi } from "../lib/worktreeRecovery";
 import { createAccountsFixture } from "./accountsFixture";
 import { FixtureBrowser } from "./browserPreview";
+import { computersFixture } from "./computersFixture";
 import { fakeCoordinator } from "./coordinatorFixture";
 import { fixtureFolderMatches } from "./folderMatches";
 import { FakeGame } from "./gameFixture";
@@ -105,8 +110,10 @@ declare global {
 }
 
 const params = new URLSearchParams(location.search);
+const computers = new ComputersStore(computersFixture());
 const working = params.has("working");
 const historyDemo = params.has("history");
+const aside = params.has("aside");
 const sidebar = params.has("sidebar") || historyDemo;
 const folder = (id: string, project: string, name: string): ProjectFolder => ({
   id,
@@ -134,6 +141,33 @@ const projects = noProjects ? [] : [project("shop", "storefront"), project("docs
 if (sidebar && params.has("long")) {
   for (let i = 0; i < 12; i++) projects.push(project(`demo-${i}`, `Example ${i + 1}`));
 }
+/** Chats set aside for a few hours, a day, until the new year and until they need somebody. */
+function setAside() {
+  const now = Date.now();
+  const at = (days: number, hour: number) => {
+    const day = new Date(now);
+    return new Date(day.getFullYear(), day.getMonth(), day.getDate() + days, hour).getTime();
+  };
+  return (
+    [
+      ["tour-payments", "Upgrade the payment library", "storefront", "running", at(1, 9)],
+      ["tour-vendors", "Compare the two search providers", "storefront", "stopped", at(4, 9)],
+      ["tour-stock", "Watch the stock import", "storefront", "running", null],
+      ["tour-terms", "Go through the reader’s comments", "handbook", "stopped", at(24, 14)],
+    ] as const
+  ).map(([id, title, folder, status, until]) =>
+    chatSummary(id, {
+      title,
+      updated_at: now - 5 * 3_600_000,
+      folder: `C:/Projects/${folder}`,
+      status,
+      agent_id: "claude",
+      agent_name: "Claude Code",
+      snoozed: { set_at: now - 3_600_000, until },
+    }),
+  );
+}
+
 const chats =
   params.has("nochats") || noProjects
     ? []
@@ -162,13 +196,15 @@ const chats =
           agent_id: "claude",
           agent_name: "Claude Code",
         }),
+        ...(aside ? setAside() : []),
       ];
+const inDocs = (folder: string) => folder.endsWith("handbook");
 const snapshot: WorkspaceSnapshot = {
   projects,
   chats: chats.map((chat, index) => ({
     chat,
-    project_id: index === 2 ? "docs" : "shop",
-    folder_id: index === 2 ? "docs-folder" : "shop-folder",
+    project_id: inDocs(chat.folder) ? "docs" : "shop",
+    folder_id: inDocs(chat.folder) ? "docs-folder" : "shop-folder",
     pinned: false,
     archived: historyDemo && index === 2,
     ...(historyDemo && index === 2 ? { auto_archived_at: chat.updated_at } : {}),
@@ -204,6 +240,12 @@ if (params.has("loose") && params.get("loose") !== "none") {
     chats.push(entry.chat);
   }
 }
+/** As the core lists them: pinned ones first, then by when each last changed. */
+const inOrder = () =>
+  snapshot.chats.toSorted(
+    (a, b) =>
+      Number(b.pinned) - Number(a.pinned) || (b.chat.updated_at ?? 0) - (a.chat.updated_at ?? 0),
+  );
 const info: AppInfo = {
   app_version: "0.1.0",
   tauri_version: "2.12.5",
@@ -505,7 +547,7 @@ export function TourWindow() {
     });
     const api: WorkspaceApi = {
       ...loose,
-      snapshot: async () => structuredClone(snapshot),
+      snapshot: async () => structuredClone({ ...snapshot, chats: inOrder() }),
       createProject: async ({ project: input, folder: path }) => {
         if (!sidebar) return unavailable();
         const now = Date.now();
@@ -543,6 +585,25 @@ export function TourWindow() {
         if (!historyDemo || !entry) return unavailable();
         entry.archived = archived;
         delete entry.auto_archived_at;
+        entry.chat.updated_at = Date.now();
+        return structuredClone(entry);
+      },
+      // As the core does: a passed time is refused, and so is waiting for what is there already.
+      snooze: async (id, until) => {
+        const entry = snapshot.chats.find((row) => row.chat.id === id);
+        if (!entry) return unavailable();
+        if (until !== null && until <= Date.now())
+          throw new Error("That time has passed. Choose a later one.");
+        if (until === null && entry.chat.needs_attention)
+          throw new Error("This chat needs you already. See to it first, or choose a time.");
+        entry.chat.snoozed = { set_at: Date.now(), until };
+        return structuredClone(entry);
+      },
+      wake: async (id) => {
+        const entry = snapshot.chats.find((row) => row.chat.id === id);
+        if (!entry) return unavailable();
+        if (params.get("aside") === "stuck") throw new Error("The database is not open.");
+        delete entry.chat.snoozed;
         entry.chat.updated_at = Date.now();
         return structuredClone(entry);
       },
@@ -659,12 +720,15 @@ export function TourWindow() {
       transport={fixture.transport}
       workspace={fixture.workspace}
       coordinator={fixture.coordinator}
+      computers={computers}
       info={info}
       setup={setup}
       offersTour={params.has("offer")}
       tourOccasion={occasion}
       tourRequest={request}
-      openChatRequest={params.has("open") ? { id: "tour-checkout" } : undefined}
+      openChatRequest={
+        params.has("open") ? { id: params.get("open") || "tour-checkout" } : undefined
+      }
       onDiagnostics={() => {}}
       onRecoveryDismissed={() => {}}
       onSettings={() => {
@@ -678,7 +742,7 @@ export function TourWindow() {
         if (sidebar) location.href = "/?preview=dashboard";
       }}
       onAutomations={() => {
-        if (sidebar) location.href = "/?preview=settings&page=remote&setting=New+automation";
+        if (sidebar) location.href = "/?preview=automations";
       }}
     />
   );
@@ -745,6 +809,12 @@ export function prepareTourPreview(): void {
       return open;
     },
     tell: (update) => {
+      const told = snapshot.chats.find((entry) => entry.chat.id === update.chat_id)?.chat;
+      // What it is asked for next comes from the same chat.
+      if (aside && told) {
+        const { status, needs_attention, updated_at, snoozed } = update;
+        Object.assign(told, { status, needs_attention, updated_at, snoozed });
+      }
       for (const core of cores) for (const { onUpdate } of core.statusChannels) onUpdate(update);
     },
   };
