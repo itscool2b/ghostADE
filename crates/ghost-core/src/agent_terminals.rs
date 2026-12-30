@@ -8,6 +8,10 @@
 //! [`RING_BYTES`] per command, which every reader reads at its own offset: the agent through its
 //! tools, and each window that shows the chat through its own reads.
 //!
+//! A project's own checks (docs/checks.md) run in the same panel, so the person can watch and stop
+//! them. They are the person's, not the agent's: the agent's tools neither see nor touch them, and
+//! they take none of its places.
+//!
 //! Plain pipes, not a pseudo-console: an agent reads text, not a screen being redrawn, and a
 //! command that insists on a terminal of its own fails at once instead of waiting on a prompt
 //! nobody sees. Each process runs in its own job (Windows) or process group (Unix), with the
@@ -35,6 +39,8 @@ pub const MAX_RUNNING_PER_CHAT: usize = 4;
 pub const MAX_RUNNING: usize = 12;
 /// Ended commands a chat still lists, the newest.
 pub const KEPT_PER_CHAT: usize = 8;
+/// Ended checks a chat still lists: those of its last run.
+pub const KEPT_CHECKS_PER_CHAT: usize = ghost_protocol::checks::MAX_CHECKS;
 /// Output kept per command; older output is dropped from the front.
 pub const RING_BYTES: usize = 1024 * 1024;
 /// The longest command, and the most input one write sends.
@@ -76,8 +82,10 @@ pub enum AgentTerminalError {
 pub struct AgentTerminalInfo {
     pub id: String,
     pub chat_id: String,
-    /// How the agent names it in this chat: `t1`, `t2`, ...
+    /// How the agent names it in this chat: `t1`, `t2`, ... A check has its own name here.
     pub name: String,
+    /// One of the project's checks, which Ghost runs for the person: no agent's command.
+    pub check: bool,
     pub command: String,
     /// The shell it runs in: "Git Bash", "PowerShell", "WSL", "Bash".
     pub shell: String,
@@ -153,6 +161,8 @@ pub struct Shell {
     pub kind: ShellKind,
     pub label: String,
     pub program: PathBuf,
+    /// The WSL distribution it is in, when that is not the default one.
+    pub distro: Option<String>,
 }
 
 impl Shell {
@@ -169,7 +179,14 @@ impl Shell {
             }
             ShellKind::Zsh => vec!["-f".into(), "-c".into(), command.into()],
             // A login shell inside WSL, for the distribution's own PATH.
-            ShellKind::Wsl => vec!["-e".into(), "bash".into(), "-lc".into(), command.into()],
+            ShellKind::Wsl => {
+                let mut args: Vec<OsString> = Vec::new();
+                if let Some(distro) = &self.distro {
+                    args.extend(["-d".into(), distro.into()]);
+                }
+                args.extend(["-e".into(), "bash".into(), "-lc".into(), command.into()]);
+                args
+            }
             ShellKind::PowerShell => {
                 use base64::Engine as _;
                 let script = powershell_script(command);
@@ -213,6 +230,7 @@ pub fn shells(env: &ResolvedEnv) -> Vec<Shell> {
                 kind: ShellKind::Bash,
                 label: "Git Bash".into(),
                 program: bash,
+                distro: None,
             });
         }
         let root = env
@@ -233,6 +251,7 @@ pub fn shells(env: &ResolvedEnv) -> Vec<Shell> {
                 kind: ShellKind::PowerShell,
                 label: label.into(),
                 program,
+                distro: None,
             });
         }
         if let Some(wsl) = root
@@ -244,6 +263,7 @@ pub fn shells(env: &ResolvedEnv) -> Vec<Shell> {
                 kind: ShellKind::Wsl,
                 label: "WSL".into(),
                 program: wsl,
+                distro: None,
             });
         }
     }
@@ -260,6 +280,7 @@ pub fn shells(env: &ResolvedEnv) -> Vec<Shell> {
                     kind,
                     label: label.into(),
                     program,
+                    distro: None,
                 });
             }
         }
@@ -368,6 +389,12 @@ impl Terminal {
         lock(&self.info).running
     }
 
+    /// It runs, and an agent started it.
+    fn agents_and_running(&self) -> bool {
+        let info = lock(&self.info);
+        info.running && !info.check
+    }
+
     fn bump(&self) {
         self.changed
             .send_modify(|count| *count = count.wrapping_add(1));
@@ -376,6 +403,11 @@ impl Terminal {
     fn append(&self, bytes: &[u8]) {
         lock(&self.output).push(bytes);
         self.bump();
+    }
+
+    /// Everything still kept of what the command printed.
+    pub fn printed(&self) -> Vec<u8> {
+        lock(&self.output).from(0, RING_BYTES).1
     }
 
     /// The output the agent has not read yet, which it has read from now on. `skipped`: bytes
@@ -440,6 +472,8 @@ impl std::fmt::Debug for Terminal {
 pub struct StartSpec {
     pub chat_id: String,
     pub command: String,
+    /// The name of the project's check this is, when Ghost runs it for the person.
+    pub check: Option<String>,
     pub shell: Shell,
     pub folder: PathBuf,
     pub env: Arc<ResolvedEnv>,
@@ -516,29 +550,37 @@ impl AgentTerminals {
         let (changed, _) = watch::channel(0);
         let terminal = {
             let mut terminals = lock(&self.inner.terminals);
-            let running: Vec<&Arc<Terminal>> = terminals.iter().filter(|t| t.running()).collect();
-            if running.len() >= MAX_RUNNING {
-                return Err(AgentTerminalError::Full);
-            }
-            if running
-                .iter()
-                .filter(|t| lock(&t.info).chat_id == spec.chat_id)
-                .count()
-                >= MAX_RUNNING_PER_CHAT
-            {
-                return Err(AgentTerminalError::ChatFull);
-            }
-            let number = {
-                let mut numbers = lock(&self.inner.numbers);
-                let number = numbers.entry(spec.chat_id.clone()).or_insert(0);
-                *number += 1;
-                *number
+            let name = match &spec.check {
+                // Its run decides how many go at once, and the agent's places are the agent's.
+                Some(check) => check.clone(),
+                None => {
+                    let running: Vec<&Arc<Terminal>> = terminals
+                        .iter()
+                        .filter(|t| t.agents_and_running())
+                        .collect();
+                    if running.len() >= MAX_RUNNING {
+                        return Err(AgentTerminalError::Full);
+                    }
+                    if running
+                        .iter()
+                        .filter(|t| lock(&t.info).chat_id == spec.chat_id)
+                        .count()
+                        >= MAX_RUNNING_PER_CHAT
+                    {
+                        return Err(AgentTerminalError::ChatFull);
+                    }
+                    let mut numbers = lock(&self.inner.numbers);
+                    let number = numbers.entry(spec.chat_id.clone()).or_insert(0);
+                    *number += 1;
+                    format!("t{number}")
+                }
             };
             let terminal = Arc::new(Terminal {
                 info: Mutex::new(AgentTerminalInfo {
                     id: crate::ids::new_id(),
                     chat_id: spec.chat_id.clone(),
-                    name: format!("t{number}"),
+                    name,
+                    check: spec.check.is_some(),
                     command: spec.command.clone(),
                     shell: spec.shell.label.clone(),
                     folder: crate::fsutil::plain_path(&spec.folder)
@@ -651,24 +693,27 @@ impl AgentTerminals {
         self.tell(terminal, false);
     }
 
-    /// Keeps the newest [`KEPT_PER_CHAT`] ended commands of a chat.
+    /// Keeps the newest [`KEPT_PER_CHAT`] ended commands of a chat, and beside them the newest
+    /// [`KEPT_CHECKS_PER_CHAT`] of its checks: neither pushes the other out.
     fn prune(&self, chat_id: &str) {
         let mut terminals = lock(&self.inner.terminals);
-        let ended: Vec<String> = terminals
-            .iter()
-            .filter(|t| {
-                let info = lock(&t.info);
-                info.chat_id == chat_id && !info.running
-            })
-            .map(|t| t.info().id)
-            .collect();
-        if ended.len() > KEPT_PER_CHAT {
-            let drop_ids = &ended[..ended.len() - KEPT_PER_CHAT];
-            terminals.retain(|t| !drop_ids.contains(&lock(&t.info).id));
+        for (check, keep) in [(false, KEPT_PER_CHAT), (true, KEPT_CHECKS_PER_CHAT)] {
+            let ended: Vec<String> = terminals
+                .iter()
+                .filter(|t| {
+                    let info = lock(&t.info);
+                    info.chat_id == chat_id && !info.running && info.check == check
+                })
+                .map(|t| t.info().id)
+                .collect();
+            if ended.len() > keep {
+                let drop_ids = &ended[..ended.len() - keep];
+                terminals.retain(|t| !drop_ids.contains(&lock(&t.info).id));
+            }
         }
     }
 
-    /// A chat's commands, oldest first.
+    /// A chat's commands and checks, oldest first.
     pub fn list(&self, chat_id: &str) -> Vec<AgentTerminalInfo> {
         lock(&self.inner.terminals)
             .iter()
@@ -683,7 +728,7 @@ impl AgentTerminals {
             .iter()
             .find(|t| {
                 let info = lock(&t.info);
-                info.chat_id == chat_id && info.name == name.trim()
+                info.chat_id == chat_id && info.name == name.trim() && !info.check
             })
             .cloned()
             .ok_or_else(|| AgentTerminalError::Unknown(name.trim().to_owned()))
@@ -787,19 +832,20 @@ impl AgentTerminals {
     }
 
     /// Stops every command that runs, in every chat (the person turned the agent terminal off).
-    /// Their output stays listed; new commands may start once it is on again.
+    /// Their output stays listed; new commands may start once it is on again. The project's checks
+    /// go on: they are not the agent's.
     pub fn stop_running(&self) {
         let all: Vec<Arc<Terminal>> = lock(&self.inner.terminals).clone();
-        for terminal in all.iter().filter(|terminal| terminal.running()) {
+        for terminal in all.iter().filter(|terminal| terminal.agents_and_running()) {
             self.stop(terminal);
         }
     }
 
-    /// The commands that run now, in every chat, as they were typed.
+    /// The commands of agents that run now, in every chat, as they were typed.
     pub fn running_commands(&self) -> Vec<String> {
         lock(&self.inner.terminals)
             .iter()
-            .filter(|t| t.running())
+            .filter(|t| t.agents_and_running())
             .map(|t| t.info().command)
             .collect()
     }
@@ -837,6 +883,11 @@ const AGENT_HEAD_CHARS: usize = 4_000;
 /// left after any carriage returns (a progress bar's last state), and cut to [`AGENT_CHARS`]
 /// with its start and end kept.
 pub fn agent_text(bytes: &[u8]) -> String {
+    cut(&plain_text(bytes))
+}
+
+/// All of the output as plain text, uncut.
+pub fn plain_text(bytes: &[u8]) -> String {
     let text = strip_codes(&String::from_utf8_lossy(bytes));
     let mut lines = Vec::new();
     for line in text.split('\n') {
@@ -846,7 +897,7 @@ pub fn agent_text(bytes: &[u8]) -> String {
             None => line,
         });
     }
-    cut(&lines.join("\n"))
+    lines.join("\n")
 }
 
 fn cut(text: &str) -> String {
@@ -1008,6 +1059,7 @@ mod tests {
             kind: ShellKind::PowerShell,
             label: "PowerShell".into(),
             program: PathBuf::from("powershell.exe"),
+            distro: None,
         };
         let args = shell.args("Write-Output \"it's\"");
         let encoded = args.last().unwrap().to_string_lossy().into_owned();
@@ -1102,6 +1154,7 @@ mod tests {
         StartSpec {
             chat_id: chat.into(),
             command,
+            check: None,
             shell: shell.clone(),
             folder: folder.into(),
             env: real_env(),
@@ -1378,6 +1431,111 @@ mod tests {
         );
     }
 
+    /// The project's checks run beside the agent's commands: they take none of its places, end
+    /// none of its commands, and nothing the agent can say reaches them.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_project_s_check_is_the_person_s_and_not_the_agent_s() {
+        let folder = tempfile::tempdir().unwrap();
+        let env = real_env();
+        let shell = default_shell(&env);
+        let terminals = registry();
+        let check = |name: &str, command: String| StartSpec {
+            check: Some(name.into()),
+            ..spec("chat", command, &shell, folder.path())
+        };
+        let mut agents = Vec::new();
+        for _ in 0..MAX_RUNNING_PER_CHAT {
+            agents.push(
+                terminals
+                    .start(spec(
+                        "chat",
+                        keeps_running(&shell, "agent"),
+                        &shell,
+                        folder.path(),
+                    ))
+                    .await
+                    .expect("the agent's own"),
+            );
+        }
+        // The agent's places are taken, and a check starts all the same, by its own name.
+        let tests = terminals
+            .start(check("Tests", keeps_running(&shell, "tests")))
+            .await
+            .expect("a check needs no place of the agent's");
+        assert_eq!(
+            (tests.info().name.as_str(), tests.info().check),
+            ("Tests", true)
+        );
+        assert_eq!(
+            terminals.named("chat", "Tests").unwrap_err(),
+            AgentTerminalError::Unknown("Tests".into()),
+            "no tool of the agent's names it"
+        );
+        assert_eq!(terminals.running_commands().len(), MAX_RUNNING_PER_CHAT);
+        // Turning the agent terminal off ends the agent's commands and not the person's checks.
+        terminals.stop_running();
+        for agent in &agents {
+            ended(agent).await;
+        }
+        assert!(terminals.running_commands().is_empty());
+        assert!(tests.info().running);
+        terminals.stop(&tests);
+        ended(&tests).await;
+        assert!(tests.info().stopped);
+
+        // Ended ones are kept apart: neither pushes the other out of the list.
+        for at in 0..KEPT_CHECKS_PER_CHAT + 1 {
+            let one = terminals
+                .start(check(&format!("Check {at}"), says(&shell, "ok", 0)))
+                .await
+                .unwrap();
+            ended(&one).await;
+        }
+        let listed = terminals.list("chat");
+        let names: Vec<&str> = listed
+            .iter()
+            .filter(|info| info.check)
+            .map(|info| info.name.as_str())
+            .collect();
+        assert_eq!(names.len(), KEPT_CHECKS_PER_CHAT);
+        assert_eq!(names[0], "Check 1", "the newest are kept");
+        assert_eq!(
+            listed.iter().filter(|info| !info.check).count(),
+            MAX_RUNNING_PER_CHAT
+        );
+        // The next command of the agent's goes on counting as if no check had been there.
+        let next = terminals
+            .start(spec("chat", says(&shell, "hi", 0), &shell, folder.path()))
+            .await
+            .unwrap();
+        assert_eq!(next.info().name, format!("t{}", MAX_RUNNING_PER_CHAT + 1));
+        ended(&next).await;
+        assert_eq!(plain_text(&next.printed()).trim(), "hi");
+    }
+
+    #[test]
+    fn a_wsl_command_goes_to_the_distribution_it_is_for() {
+        let mut shell = Shell {
+            kind: ShellKind::Wsl,
+            label: "WSL".into(),
+            program: PathBuf::from("wsl.exe"),
+            distro: None,
+        };
+        let args = |shell: &Shell| {
+            shell
+                .args("npm test")
+                .into_iter()
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(args(&shell), ["-e", "bash", "-lc", "npm test"]);
+        shell.distro = Some("Ubuntu".into());
+        assert_eq!(
+            args(&shell),
+            ["-d", "Ubuntu", "-e", "bash", "-lc", "npm test"]
+        );
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_command_that_cannot_start_says_why_in_its_tab() {
         let folder = tempfile::tempdir().unwrap();
@@ -1391,6 +1549,7 @@ mod tests {
             kind: ShellKind::Bash,
             label: "Bash".into(),
             program: folder.path().join("no-such-shell"),
+            distro: None,
         };
         let error = terminals
             .start(spec("chat", "echo hi".into(), &missing, folder.path()))
