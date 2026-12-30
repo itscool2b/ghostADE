@@ -42,6 +42,7 @@ pub mod schedules;
 pub mod search;
 pub mod session;
 pub mod setup_actions;
+pub mod several;
 pub mod side_chat;
 pub mod signals;
 pub mod speed;

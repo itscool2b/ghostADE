@@ -203,6 +203,8 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             crate::instructions_commands::instructions_apply,
             crate::instructions_commands::instructions_include_in_worktrees,
             crate::instructions_commands::instructions_commit,
+            crate::several::several_create,
+            crate::several::several_action,
             crate::side_chat::side_chats,
             crate::side_chat::side_history,
             crate::side_chat::side_models,

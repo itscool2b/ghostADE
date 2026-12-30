@@ -17,6 +17,10 @@ use crate::ids::new_id;
 #[derive(Debug, Clone)]
 pub(crate) enum OrganizationCommand {
     Snapshot(WorkspaceFilter),
+    Group {
+        group: String,
+        op: super::several::Change,
+    },
     CreateProject {
         id: String,
         input: ProjectInput,
@@ -112,6 +116,7 @@ impl OrganizationCommand {
                 + input.default_model.as_ref().map_or(0, String::len)
         };
         256 + match self {
+            Self::Group { group, .. } => group.len() + 512,
             Self::Snapshot(filter) => filter.project_id.as_ref().map_or(0, String::len),
             Self::CreateProject {
                 id,
@@ -211,6 +216,10 @@ pub(crate) fn execute(
 ) -> rusqlite::Result<Organization> {
     let mut load = None;
     let affected_id = match command {
+        OrganizationCommand::Group { group, op } => {
+            super::several::change(conn, &group, op, now)?;
+            group
+        }
         OrganizationCommand::Snapshot(filter) => return snapshot(conn, device, &filter),
         OrganizationCommand::Loose(command) => {
             let moves = command.moves();

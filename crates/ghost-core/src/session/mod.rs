@@ -63,6 +63,7 @@ mod room;
 mod rules;
 mod schedules;
 mod search;
+mod several;
 mod side_chat;
 pub(crate) mod snooze;
 mod spawner;
@@ -472,6 +473,7 @@ pub(crate) struct Shared {
     pub(crate) chat_import: import::Import,
     /// "Rules from your chats": the look that runs, if one does.
     pub(crate) rules: rules::Looks,
+    groups: tokio::sync::Mutex<()>,
     side: side_chat::Questions,
     /// The model catalog each agent connection last reported, kept across restarts, so a chat
     /// whose agent is not running still offers models and thinking levels (and Settings too).
@@ -692,6 +694,7 @@ impl SessionManager {
                     schedules: schedules::Schedules::default(),
                     chat_import: import::Import::default(),
                     rules: rules::Looks::default(),
+                    groups: tokio::sync::Mutex::new(()),
                     side: side_chat::Questions::default(),
                     catalogs,
                     #[cfg(test)]
