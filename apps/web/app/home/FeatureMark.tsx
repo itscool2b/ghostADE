@@ -13,6 +13,30 @@ const bubble = "M6 4h12q4 0 4 4v6q0 4-4 4h-8l-6 4v-5q-2-1-2-4V8q0-4 4-4Z";
 const lens = `${circle(10, 10, 7)}M15 15l6 6`;
 const check = "M8 12l3 3 5-6";
 const marks: Record<string, string> = {
+  "fast-mode": "M14 2 4 14h7l-1 8 10-13h-7Z",
+  "side-chat": `${bubble}M15 5v12M6 9h5m-5 4h3`,
+  "saved-prompts": "M6 3h12v18l-6-4-6 4ZM9 8h6m-6 4h3",
+  "added-agents": `${circle(8, 8, 4)}M2 20v-2q0-4 6-4t6 4v2M19 10v8m-4-4h8`,
+  "loose-chats": `${bubble}M8 11h8m-4-4v8`,
+  "chat-import": "M12 2v12m-5-5 5 5 5-5M4 14v6h16v-6",
+  beside: `${windowFrame}M12 4v16M5 8h4m6 0h4`,
+  snooze: `${dial}M9 8h6l-6 8h6`,
+  "chat-schedules": "M3 5h18v16H3ZM7 2v6m10-6v6M3 10h18M9 13l5 3-5 2Z",
+  "project-checks": "M3 6l2 2 4-5M3 13l2 2 4-5M3 20l2 2 4-5M12 6h9m-9 7h9m-9 7h9",
+  pulls:
+    circle(6, 5, 2) +
+    circle(6, 19, 2) +
+    circle(18, 19, 2) +
+    "M6 7v10m12 0V8q0-3-3-3h-3l3-3m-3 3 3 3",
+  "until-green": `M20 8a9 9 0 1 0 .2 8M20 3v5h-5${check}`,
+  "bot-permissions": `${shield + circle(12, 10, 2)}M12 12v4`,
+  "bot-steering":
+    "M3 5h10m4 0h4M3 12h3m4 0h11M3 19h10m4 0h4" +
+    circle(15, 5, 2) +
+    circle(8, 12, 2) +
+    circle(15, 19, 2),
+  computers: "M2 4h16v11H2ZM6 19h4m-2-4v4M18 9h4v11h-9v-5",
+  "disk-space": "M6 4h12l4 11v5H2v-5ZM2 15h20M6 18h1m3 0h1",
   // Agents
   "sign-ins": `${circle(16, 8, 5)}M12 12 3 21m2-2-2-2m5-1-2-2`,
   "agent-setup": `${circle(9, 8, 4)}M2 20q0-6 7-6t7 6M19 6v6m-3-3h6`,
