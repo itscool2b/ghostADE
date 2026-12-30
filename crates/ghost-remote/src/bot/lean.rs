@@ -25,12 +25,22 @@ use crate::{
 };
 
 /// The tools every bot link has.
-pub const CHAT_TOOLS: [&str; 13] = [
+pub const CHAT_TOOLS: [&str; 16] = [
     "ask", "queue", "find", "inbox", "chats", "projects", "read", "send", "wait", "answer", "stop",
-    "task", "wake_me",
+    "task", "wake_me", "usage", "checks", "plan",
 ];
 /// The tools only a full-control link has.
-pub const FULL_TOOLS: [&str; 6] = ["history", "set", "changes", "look", "memory", "new_project"];
+pub const FULL_TOOLS: [&str; 9] = [
+    "run",
+    "factory",
+    "automation",
+    "history",
+    "set",
+    "changes",
+    "look",
+    "memory",
+    "new_project",
+];
 /// What `send` takes only from a full-control link: they choose how the agent runs.
 const FULL_SEND: &str = "This link has the chat tools only, so it cannot choose a chat's model, thinking or access. Its owner can turn on full control for it, on its page in Ghost: Settings, Remote access.";
 
