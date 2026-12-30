@@ -21,6 +21,7 @@ import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "re
 import type {
   ChatSummary,
   CoordinationMember,
+  OtherComputer,
   ProjectSummary,
   WorkspaceSnapshot,
 } from "../../bindings";
@@ -31,6 +32,7 @@ import { memberWords } from "../../lib/factory";
 import { type ProjectTab, projectMenuItems } from "../../lib/projectTabs";
 import { steady } from "../../lib/steady";
 import { deletionDate } from "../../lib/workspace";
+import { ComputersGroup, RailComputer, railComputers } from "../computers/ComputersGroup";
 import { useDashboardButton } from "../dashboard/useDashboardButton";
 import { MakeRoom } from "../MakeRoom";
 import { RowMenu, type RowMenuHandle } from "../RowMenu";
@@ -202,7 +204,8 @@ function Reveal({
 
 /**
  * New chat and Search share the first row. The workspace tools stay above the scrolling list
- * of chats waiting on you, projects with their chats, and the way to the archive.
+ * of chats waiting on you, projects with their chats, the way to the archive, and the person's
+ * other computers once there is one.
  */
 export const ChatList = steady(function ChatList({
   active = true,
@@ -230,6 +233,9 @@ export const ChatList = steady(function ChatList({
   onFactory,
   factoryOpen = false,
   members,
+  computers,
+  computer = null,
+  onComputer,
   opening = false,
   onRetry,
   rail = false,
@@ -289,11 +295,17 @@ export const ChatList = steady(function ChatList({
   readonly factoryOpen?: boolean;
   /** Membership groups each project's running workers under its coordinator. */
   readonly members?: ReadonlyMap<string, CoordinationMember>;
+  /** The person's other computers, a group of their own once there is one. */
+  readonly computers?: readonly OtherComputer[] | null;
+  /** The one in the place of a chat, by id. */
+  readonly computer?: string | null;
+  readonly onComputer?: (id: string) => void;
 }) {
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const [sectionFolded, setSectionFolded] = useState(false);
+  const [computersFolded, setComputersFolded] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
   // A project just made is shown: its section unfolds, a search ends, and Reveal goes to it.
@@ -410,11 +422,17 @@ export const ChatList = steady(function ChatList({
     }
   }
   const visible = visibleChatIds(projects, folded, sectionFolded);
+  // The chats come first: the group takes its place under them.
+  const others =
+    onComputer && chats !== null
+      ? (computers ?? []).filter(({ name }) => name.toLowerCase().includes(query.toLowerCase()))
+      : [];
   // What the list holds, in its order: when it changes, the rows that stay glide to their places.
   const held = [
     waiting.map((chat) => chat.id),
     sectionFolded ? [] : projects.map((project) => project.folder),
     visible,
+    computersFolded ? others.length > 0 : others.map(({ id }) => id),
   ].join("|");
   const shortcuts = useRef(visible);
   shortcuts.current = visible;
@@ -449,7 +467,8 @@ export const ChatList = steady(function ChatList({
   const section = archived ? "Archived" : "Projects";
   const busy = chats?.filter((chat) => chat.status === "running").length ?? 0;
   const needing = chats?.filter((chat) => chat.needs_attention).length ?? 0;
-  const railed = rail ? railChats(rows, selected) : [];
+  const railedComputers = rail ? railComputers(others, computer) : [];
+  const railed = rail ? railChats(rows, selected, RAIL_CHATS - railedComputers.length) : [];
   const dashboardWords = [
     "Dashboard",
     needing > 0 ? `${needing} ${needing === 1 ? "needs" : "need"} you` : null,
@@ -594,13 +613,25 @@ export const ChatList = steady(function ChatList({
           />
         ) : null}
       </div>
-      {railed.length > 0 ? (
+      {railed.length + railedComputers.length > 0 ? (
         <ul className="chat-rail" aria-label="Chats at work">
           {railed.map((chat) => (
             <li key={chat.id}>
               <RailChat chat={chat} selected={chat.id === selected} onSelect={onSelect} />
             </li>
           ))}
+          {onComputer
+            ? railedComputers.map((entry) => (
+                <li key={entry.id}>
+                  <RailComputer
+                    computer={entry}
+                    open={entry.id === computer}
+                    now={now}
+                    onOpen={onComputer}
+                  />
+                </li>
+              ))
+            : null}
         </ul>
       ) : null}
       {error !== null ? (
@@ -799,6 +830,16 @@ export const ChatList = steady(function ChatList({
             </button>
           ) : null}
         </section>
+        {onComputer && others.length > 0 ? (
+          <ComputersGroup
+            computers={others}
+            open={computer}
+            folded={computersFolded}
+            now={now}
+            onFold={() => setComputersFolded((value) => !value)}
+            onOpen={onComputer}
+          />
+        ) : null}
       </div>
       {/* Under the lists: above them it would push every row away from the hand that goes for one. */}
       {late ? (
