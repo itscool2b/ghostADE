@@ -69,7 +69,8 @@ impl ChatActor {
                 SessionError::OptionInvalid("No active turn to steer. Nothing sent.".into())
             })?;
             let (reply, answer) = oneshot::channel();
-            self.steer(turn.id.clone(), text, parts, PromptOrigin::Project, reply);
+            let turn_id = turn.id.clone();
+            self.steer(turn_id, text, parts, PromptOrigin::Project, None, reply);
             return Ok(WorkerDelivery::Steering(answer));
         }
         let redirect = running && mode != WorkerMode::Queue;
@@ -118,6 +119,7 @@ impl ChatActor {
         text: String,
         parts: Vec<PromptPart>,
         origin: PromptOrigin,
+        sender: Option<PromptSender>,
         reply: oneshot::Sender<Result<SteeringAck, SessionError>>,
     ) {
         self.flush();
@@ -170,7 +172,8 @@ impl ChatActor {
                 message_id: message_id.clone(),
                 state: SteeringState::Pending,
                 detail: None,
-                sender: None,
+                // Said once, here: what comes of the message names it by its id.
+                sender,
             },
             Some(&turn_id),
         );

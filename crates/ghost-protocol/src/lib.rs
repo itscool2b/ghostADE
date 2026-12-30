@@ -950,7 +950,7 @@ pub struct SessionInfo {
     /// the transcript, not in the queue. `None` once it went, or when a stop or a failed
     /// checkpoint put it back in the queue, held.
     #[serde(default)]
-    pub sending: Option<session::SendingPrompt>,
+    pub sending: Option<Box<session::SendingPrompt>>,
     /// The added account ([`agents::AgentAccount`]) the current or last start signed in with.
     /// `None`: the agent's own sign-in, or no start yet.
     #[serde(default)]
