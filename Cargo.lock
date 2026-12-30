@@ -2117,6 +2117,7 @@ dependencies = [
  "ghost-agents",
  "ghost-core",
  "ghost-drivers",
+ "ghost-host",
  "ghost-process",
  "ghost-protocol",
  "hostname",
@@ -2373,9 +2374,15 @@ dependencies = [
 name = "ghost-host"
 version = "0.1.0"
 dependencies = [
+ "futures",
+ "ghost-agents",
  "ghost-core",
+ "ghost-drivers",
+ "ghost-process",
  "ghost-protocol",
  "ghost-remote",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

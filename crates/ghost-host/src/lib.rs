@@ -5,6 +5,7 @@ use ghost_protocol::{EventBatch, session::ChatStatusUpdate};
 use ghost_remote::{Frames, Statuses};
 
 pub mod bots;
+pub mod headless;
 
 pub struct FrameAdapter {
     pub owner: String,
