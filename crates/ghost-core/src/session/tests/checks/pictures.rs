@@ -57,15 +57,15 @@ async fn a_run_gets_a_picture_of_the_page_unless_the_chat_went_on() {
     add(&rig, &project, check("Tests", STATE)).await;
     let (asked_for, ready) = camera(&rig, true);
 
+    let mut changes = rig.manager.checks_changes();
     // It passes, and the picture comes a moment later, by itself.
     rig.manager.send(&chat, "work".into()).await.expect("send");
     let (turn, _) = asked(&rig, &handle, 1).await;
     write_state(&rig, "0");
     ends(&handle, &turn, StopReason::EndTurn);
     let first = runs(&rig, &chat, 1).await.remove(0);
-    let mut changes = rig.manager.checks_changes();
     let pictured = async || {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+        let deadline = tokio::time::Instant::now() + PATIENCE;
         loop {
             let run = rig
                 .manager
@@ -96,9 +96,17 @@ async fn a_run_gets_a_picture_of_the_page_unless_the_chat_went_on() {
         rig.manager.checks_picture(&run.id).await.expect("jpeg"),
         [1, 2, 3]
     );
-    if let Ok(change) = changes.try_recv() {
-        assert!(change.run.is_some_and(|run| run.picture.is_some()));
-    }
+    let told = async {
+        while let Ok(change) = changes.recv().await {
+            if change.run.is_some_and(|run| run.picture.is_some()) {
+                return;
+            }
+        }
+        panic!("nobody hears of the picture");
+    };
+    tokio::time::timeout(PATIENCE, told)
+        .await
+        .expect("whoever shows the run hears of its picture");
     assert_eq!(*lock(&asked_for), [(chat.clone(), None)]);
 
     // The person goes on while the page still loads: what it shows then belongs to nothing.
@@ -156,10 +164,10 @@ async fn without_a_page_a_run_is_as_it_was_and_nobody_is_told() {
     assert!(missing.is_err());
     // A run from the project's page belongs to no chat, and so to no browser.
     rig.manager
-        .run_project_checks(&project, None, Asker::Person)
+        .run_project_checks(&project, None, None, Asker::Person)
         .await
         .expect("run");
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    let deadline = tokio::time::Instant::now() + PATIENCE;
     while rig
         .manager
         .project_checks(&project)

@@ -34,7 +34,7 @@ async fn a_project_s_page_offers_what_its_files_name_and_runs_what_was_added() {
     );
     let nothing = rig
         .manager
-        .run_project_checks(&project, None, Asker::Person)
+        .run_project_checks(&project, None, None, Asker::Person)
         .await
         .expect_err("no checks")
         .to_string();
@@ -58,19 +58,19 @@ async fn a_project_s_page_offers_what_its_files_name_and_runs_what_was_added() {
     // A run from the page is nobody's chat's, and there is one at a time.
     let run = rig
         .manager
-        .run_project_checks(&project, None, Asker::Person)
+        .run_project_checks(&project, None, None, Asker::Person)
         .await
         .expect("run");
     assert_eq!((run.chat_id.as_deref(), run.results.len()), (None, 2));
     let twice = rig
         .manager
-        .run_project_checks(&project, Some(&lint), Asker::Person)
+        .run_project_checks(&project, Some(&lint), None, Asker::Person)
         .await
         .expect("run");
     assert_eq!(twice.id, run.id);
     std::fs::write(rig.folder.join("go"), "").expect("go");
     let ended = async |id: &str| {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+        let deadline = tokio::time::Instant::now() + PATIENCE;
         loop {
             let page = rig.manager.project_checks(&project).await.expect("page");
             if page
@@ -112,7 +112,7 @@ async fn a_project_s_page_offers_what_its_files_name_and_runs_what_was_added() {
     // One of them alone, and what the page says of the other stays.
     let one = rig
         .manager
-        .run_project_checks(&project, Some(&lint), Asker::Person)
+        .run_project_checks(&project, Some(&lint), None, Asker::Person)
         .await
         .expect("run");
     assert_eq!(one.results.len(), 1);
@@ -123,7 +123,7 @@ async fn a_project_s_page_offers_what_its_files_name_and_runs_what_was_added() {
     );
     let gone = rig
         .manager
-        .run_project_checks(&project, Some("gone"), Asker::Person)
+        .run_project_checks(&project, Some("gone"), None, Asker::Person)
         .await;
     assert!(gone.is_err());
     assert!(handle.commands().is_empty(), "no agent hears of any of it");
@@ -238,10 +238,10 @@ async fn the_project_s_variables_reach_a_check_and_its_secrets_are_never_kept() 
 
     // A run from the project's page has them too.
     rig.manager
-        .run_project_checks(&project, None, Asker::Person)
+        .run_project_checks(&project, None, None, Asker::Person)
         .await
         .expect("run");
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+    let deadline = tokio::time::Instant::now() + PATIENCE;
     let page = loop {
         let page = rig.manager.project_checks(&project).await.expect("page");
         if page.run.as_ref().is_some_and(|run| !run.state.open()) {

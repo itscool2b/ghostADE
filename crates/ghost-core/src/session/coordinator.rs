@@ -2023,9 +2023,14 @@ impl SessionManager {
     }
 
     /// Tells a worker's coordinator what the project's own checks found in the worker's work, once
-    /// nobody else acts on it. False when nobody is there to tell, or was told enough this hour:
-    /// then it is the person's.
-    pub(super) async fn coordinator_told_of_checks(&self, chat_id: &str, said: &str) -> bool {
+    /// nobody else acts on it, or that they wait for the person (`waits`). False when nobody is
+    /// there to tell, or was told enough this hour: then it is the person's.
+    pub(super) async fn coordinator_told_of_checks(
+        &self,
+        chat_id: &str,
+        said: &str,
+        waits: bool,
+    ) -> bool {
         if !self.coordination() {
             return false;
         }
@@ -2052,10 +2057,16 @@ impl SessionManager {
             .and_then(|worker| worker.task)
             .map(|number| format!(" on T-{number}"))
             .unwrap_or_default();
-        let prompt = format!(
-            "{EVENT_PREFIX}Checks failed\n\nGhost ran the project's own checks on the work of worker \"{}\"{task}. {said}\n\nCall project_overview, then decide what follows: send the worker back to it with what is wrong, or tell the person when it needs them. A task whose checks fail is not done.",
-            member.name
-        );
+        let work = format!("the work of worker \"{}\"{task}", member.name);
+        let prompt = if waits {
+            format!(
+                "{EVENT_PREFIX}Checks wait for the person\n\nGhost did not run the project's own checks on {work}. {said}\n\nNeither you nor the worker can change that, and the worker was not told. Go on with the rest of the plan, and do not call this work checked."
+            )
+        } else {
+            format!(
+                "{EVENT_PREFIX}Checks failed\n\nGhost ran the project's own checks on {work}. {said}\n\nCall project_overview, then decide what follows: send the worker back to it with what is wrong, or tell the person when it needs them. A task whose checks fail is not done."
+            )
+        };
         let sent = self
             .send_from(&coordinator, prompt, ghost_protocol::PromptOrigin::Project)
             .await

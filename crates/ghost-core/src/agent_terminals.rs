@@ -410,6 +410,11 @@ impl Terminal {
         lock(&self.output).from(0, RING_BYTES).1
     }
 
+    /// The command printed more than is kept: what is left begins somewhere in the middle.
+    pub fn lost_output(&self) -> bool {
+        lock(&self.output).start > 0
+    }
+
     /// The output the agent has not read yet, which it has read from now on. `skipped`: bytes
     /// it never saw because the ring dropped them first.
     pub fn take_for_agent(&self) -> (Vec<u8>, u64) {

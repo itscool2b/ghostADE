@@ -699,6 +699,11 @@ impl Masker {
         self.finder.is_none()
     }
 
+    /// There are secrets to hide and nothing that finds them: what this lets through is not masked.
+    pub fn is_blind(&self) -> bool {
+        self.finder.is_none() && !self.values.is_empty()
+    }
+
     /// `text` with every secret value replaced, or `None` when it holds none.
     pub fn mask(&self, text: &str) -> Option<String> {
         let finder = self.finder.as_ref()?;

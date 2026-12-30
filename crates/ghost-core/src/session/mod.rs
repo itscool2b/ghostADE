@@ -277,6 +277,9 @@ pub(crate) struct Knobs {
     pub(crate) busy_settle: Duration,
     /// A minute of a check's time limit.
     pub(crate) check_minute: Duration,
+    /// Whoever adds a check waits this long at most for what its command runs to be read. It is
+    /// read to the end beside them.
+    pub(crate) check_read: Duration,
 }
 
 impl Knobs {
@@ -287,6 +290,7 @@ impl Knobs {
         folder_check_wait: Duration::from_secs(1),
         busy_settle: Duration::from_secs(15),
         check_minute: Duration::from_secs(60),
+        check_read: Duration::from_secs(5),
     };
 }
 

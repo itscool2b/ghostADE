@@ -7,9 +7,10 @@ use ghost_protocol::PromptOrigin;
 use ghost_protocol::agents::AgentHost;
 use ghost_protocol::checks::CheckResult;
 
+use super::known::Sums;
 use super::*;
 use crate::agent_terminals::{self, Shell, ShellKind, StartSpec, Terminal, Waited};
-use crate::project_env::Masker;
+use crate::project_env::{ChatEnv, MAX_BYTES};
 
 /// So many runs go at once, in folders of their own; others wait. Checks take a computer's whole
 /// strength, and the person works on it.
@@ -32,6 +33,9 @@ struct Live {
     holds: bool,
     began: Instant,
     stop: watch::Sender<Option<CheckStop>>,
+    /// Hides the secrets it runs with, from when it has them. The project's may be others by the
+    /// time somebody looks at what it printed.
+    own: Option<Masker>,
 }
 
 /// The runs that have not ended, the oldest first.
@@ -87,6 +91,10 @@ pub(super) struct Begin {
     pub(super) alone: bool,
     /// How far the chat was when its turn ended.
     pub(super) step: u64,
+    /// What each check's command ran as the turn began.
+    pub(super) before: Sums,
+    /// What the person saw a check's command to run, and lets it.
+    pub(super) allows: Sums,
 }
 
 /// The way to stop a run, as the run hears it.
@@ -142,6 +150,26 @@ impl Checks {
             meet(folders, &here)
                 && (run.cause == CheckCause::Turn || turn.is_some_and(|turn| *began < turn))
         });
+    }
+
+    /// The run has these secrets from here on.
+    fn hides(&self, id: &str, masker: Masker) {
+        if let Some(live) = lock(&self.runs)
+            .live
+            .iter_mut()
+            .find(|live| live.run.id == id)
+        {
+            live.own = Some(masker);
+        }
+    }
+
+    /// What hides the secrets of a run that has not ended; `None` for one that has none yet.
+    pub(super) fn own_masker(&self, id: &str) -> Option<Masker> {
+        lock(&self.runs)
+            .live
+            .iter()
+            .find(|live| live.run.id == id)
+            .and_then(|live| live.own.clone())
     }
 
     /// Whether a run had `folder` at any time since `since`.
@@ -294,13 +322,24 @@ impl SessionManager {
     }
 
     /// Runs a project's checks from its page, in the project's own folders and for no chat; one of
-    /// them alone when `check` names it.
+    /// them alone when `check` names it, or the ones an earlier run (`again`) had.
     pub async fn run_project_checks(
         &self,
         project_id: &str,
         check: Option<&str>,
+        again: Option<&str>,
         asker: Asker,
     ) -> Result<CheckRun, SessionError> {
+        let before = match again {
+            Some(again) => Some(self.checks_row(again).await?),
+            None => None,
+        };
+        if before
+            .as_ref()
+            .is_some_and(|before| before.run.project_id != project_id)
+        {
+            return Err(refused("These checks are another project's."));
+        }
         let Reply::Project(Some(rows)) = self
             .checks_store(Command::Project(project_id.to_owned()))
             .await?
@@ -313,13 +352,14 @@ impl SessionManager {
             .checks
             .into_iter()
             .filter(|known| check.is_none_or(|check| known.id == check))
+            .filter(|known| before.as_ref().is_none_or(|before| before.had(&known.id)))
             .map(|check| Job {
                 folder: PathBuf::from(&check.folder),
                 check,
             })
             .collect();
         if jobs.is_empty() {
-            return Err(refused(if check.is_some() {
+            return Err(refused(if check.is_some() || before.is_some() {
                 "This check is no longer here. Refresh and try again."
             } else {
                 "This project has no checks yet. Add one first."
@@ -336,6 +376,8 @@ impl SessionManager {
             most: rows.send_back,
             alone: false,
             step: 0,
+            before: Sums::new(),
+            allows: before.map_or_else(Sums::new, |before| asker.allows(&before)),
         })
         .await
     }
@@ -362,16 +404,16 @@ impl SessionManager {
                 "The project has no checks for this chat's folder. Add them on the project's page, under Checks.",
             ));
         }
+        let mut allows = Sums::new();
         if let Some(again) = again {
-            let before = self.checks_row(again).await?.run;
+            let before = self.checks_row(again).await?;
+            if before.run.chat_id.as_deref() != Some(chat_id) {
+                return Err(refused("These checks ran for another chat."));
+            }
+            allows = asker.allows(&before);
             let same: Vec<ProjectCheck> = checks
                 .iter()
-                .filter(|check| {
-                    before
-                        .results
-                        .iter()
-                        .any(|result| result.check_id == check.id)
-                })
+                .filter(|check| before.had(&check.id))
                 .cloned()
                 .collect();
             // Those of the earlier run that are still there; when none is, what there is now.
@@ -396,6 +438,8 @@ impl SessionManager {
             most: here.place.send_back,
             alone: false,
             step: 0,
+            before: Sums::new(),
+            allows,
         })
         .await
     }
@@ -430,6 +474,7 @@ impl SessionManager {
             alone: begin.alone,
             sent_prompt: None,
             outputs: vec![String::new(); begin.jobs.len()],
+            sums: vec![None; begin.jobs.len()],
             run: CheckRun {
                 id: crate::ids::new_id(),
                 project_id: begin.project_id.clone(),
@@ -452,6 +497,7 @@ impl SessionManager {
                         terminal_id: None,
                         started_at: None,
                         ended_at: None,
+                        changed: None,
                     })
                     .collect(),
                 tries: begin.tries,
@@ -483,6 +529,7 @@ impl SessionManager {
                 holds: false,
                 began: Instant::now(),
                 stop,
+                own: None,
             });
         }
         if begin.cause == CheckCause::Turn {
@@ -553,6 +600,9 @@ impl SessionManager {
             let _one = self.checks().sending.lock().await;
             self.checks_failed(&mut row, &begin).await;
             self.checks_put(&row).await;
+        } else if row.run.asks() {
+            self.checks_ask(&mut row, &begin).await;
+            self.checks_put(&row).await;
         } else {
             self.checks_put(&row).await;
         }
@@ -590,9 +640,22 @@ impl SessionManager {
             row.run.note = Some("This copy of Ghost has no terminal to run them in.".into());
             return Err(CheckStop::Start);
         };
-        let (project, unread) = self.checks_env(&row.run).await;
-        row.run.note = unread;
-        let masker = Masker::new(&project);
+        // Without the variables nothing runs: they may be what a check needs, and nobody could say
+        // which of what it prints is a secret.
+        let project = match self.checks_env(&row.run).await {
+            Ok(project) => project,
+            Err(error) => {
+                row.run.note = Some(format!("The project's variables cannot be read. {error}"));
+                return Err(CheckStop::Start);
+            }
+        };
+        let own = Masker::new(&project);
+        if own.is_blind() {
+            row.run.note =
+                Some("The project's secrets cannot be hidden in what they print.".into());
+            return Err(CheckStop::Start);
+        }
+        self.checks().hides(&row.run.id, own.clone());
         let mut set_env = agent_terminals::quiet_env();
         if let Some(chat_id) = &begin.chat_id {
             set_env.extend(
@@ -605,9 +668,9 @@ impl SessionManager {
             set_env.extend(agent_terminals::wsl_env(&env, &names));
         }
         set_env.extend(project.command_vars());
-        row.run.state = CheckState::Running;
         for (at, job) in begin.jobs.iter().enumerate() {
-            stop.told()?;
+            stop.or(self.checks_known(row, begin, at)).await??;
+            row.run.state = CheckState::Running;
             row.run.results[at].state = CheckState::Running;
             row.run.results[at].started_at = Some(now_millis());
             // Its own start is told once, with the terminal it runs in.
@@ -631,7 +694,7 @@ impl SessionManager {
                 Err(error) => {
                     // The quit that closed the terminals stopped the run as well.
                     stop.told()?;
-                    row.run.note = Some(format!("{error}"));
+                    row.run.note = Some(self.checks_hidden(&own, &error.to_string()));
                     return Err(CheckStop::Start);
                 }
             };
@@ -658,7 +721,10 @@ impl SessionManager {
                 Ok(Waited::TimedOut | Waited::Found) => CheckState::TimedOut,
                 Err(_) => CheckState::Stopped,
             };
-            row.outputs[at] = self.checks_printed(&terminal, &masker);
+            // What was ended while it printed may have been ended in the middle of a word.
+            let whole = matches!(waited, Ok(Waited::Ended)) && !info.stopped;
+            let masker = self.checks_masker(&row.run).await.unwrap_or(own.clone());
+            row.outputs[at] = self.checks_printed(&terminal, &masker, whole);
             waited?;
             if at + 1 < begin.jobs.len() {
                 self.checks_put(row).await;
@@ -711,34 +777,116 @@ impl SessionManager {
         Ok(held)
     }
 
-    /// The project's variables for a run, read as it begins, and a sentence when they could not be.
-    async fn checks_env(&self, run: &CheckRun) -> (crate::project_env::ChatEnv, Option<String>) {
-        let env = match &run.chat_id {
+    /// The project's variables as they are now, for the chat or the page a run belongs to.
+    async fn checks_env(&self, run: &CheckRun) -> Result<ChatEnv, SessionError> {
+        match &run.chat_id {
             Some(chat_id) => self.chat_command_env(chat_id).await,
             None => self.project_command_env(&run.project_id).await,
-        };
-        match env {
-            Ok(env) => (env, None),
-            Err(error) => (
-                crate::project_env::ChatEnv::default(),
-                Some(format!(
-                    "They ran without the project's variables, which could not be read: {error}"
-                )),
-            ),
         }
     }
 
-    pub(super) async fn checks_masker(&self, run: &CheckRun) -> (Masker, Option<String>) {
-        let (env, unread) = self.checks_env(run).await;
-        (Masker::new(&env), unread)
+    /// What hides a run's secrets: those it runs with, which stay with it, and those the project has
+    /// by now. `None` when the project's cannot be read: then nobody can say what is safe to show,
+    /// and nothing is.
+    pub(super) async fn checks_masker(&self, run: &CheckRun) -> Option<Masker> {
+        let now = Masker::new(&self.checks_env(run).await.ok()?);
+        let masker = match self.checks().own_masker(&run.id) {
+            Some(own) => now.keeping(&own),
+            None => now,
+        };
+        (!masker.is_blind()).then_some(masker)
     }
 
-    /// The end of what a check printed as it is kept and shown: plain, and with the project's
-    /// secrets and anything that looks like one masked.
-    pub(super) fn checks_printed(&self, terminal: &Terminal, masker: &Masker) -> String {
-        let text = agent_terminals::plain_text(&terminal.printed());
-        let text = masker.mask(&text).unwrap_or(text);
+    /// The end of what a check printed as it is kept and shown: plain, and with its secrets masked.
+    ///
+    /// Half a secret is none the masker knows. So where the beginning of the output is gone, so is
+    /// what a secret may have left of itself behind it; and unless the output is `whole`, an end
+    /// that could begin a secret is kept back.
+    pub(super) fn checks_printed(
+        &self,
+        terminal: &Terminal,
+        masker: &Masker,
+        whole: bool,
+    ) -> String {
+        let printed = terminal.printed();
+        let mut bytes = printed.as_slice();
+        if terminal.lost_output() {
+            bytes = &bytes[MAX_BYTES.min(bytes.len())..];
+            let line = bytes.iter().position(|byte| matches!(byte, b'\n' | b'\r'));
+            bytes = &bytes[line.map_or(bytes.len(), |line| line + 1)..];
+        }
+        // Once as it was printed, once as it reads: codes and line ends may stand within a secret.
+        let raw = String::from_utf8_lossy(bytes).into_owned();
+        let raw = masker.mask(&raw).unwrap_or(raw);
+        let text = agent_terminals::plain_text(raw.as_bytes());
+        let text = if whole {
+            masker.mask(&text).unwrap_or(text)
+        } else {
+            masker.split_stream(&text).0
+        };
         words::end_of(&self.deps().redactor.redact_text(&text), KEPT_CHARS)
+    }
+
+    /// `text` with the secrets `masker` knows, and anything that looks like one, masked.
+    pub(super) fn checks_hidden(&self, masker: &Masker, text: &str) -> String {
+        let masked = masker.mask(text);
+        let text = masked.as_deref().unwrap_or(text);
+        self.deps().redactor.redact_text(text).into_owned()
+    }
+
+    /// What checks printed as it may be shown now. It was masked as it was kept, with the secrets
+    /// of its run. Those the project has by now are masked here; when they cannot be read, nothing
+    /// of it is shown.
+    pub(super) fn checks_shown(
+        &self,
+        masker: Option<&Masker>,
+        printed: Vec<String>,
+    ) -> Vec<String> {
+        printed
+            .into_iter()
+            .map(|text| match masker {
+                _ if text.is_empty() => text,
+                Some(masker) => masker.mask(&text).unwrap_or(text),
+                None => words::UNSAFE.to_owned(),
+            })
+            .collect()
+    }
+
+    /// A run for whoever is not the person at this computer: an agent, a bot, a phone. What in it
+    /// are not Ghost's own words has the project's secrets masked, and is left out when they
+    /// cannot be read.
+    pub(super) fn checks_for_others(&self, run: &CheckRun, masker: Option<&Masker>) -> CheckRun {
+        let mut run = run.clone();
+        let hidden = |text: &str| masker.map(|masker| self.checks_hidden(masker, text));
+        run.note = run.note.as_deref().and_then(hidden);
+        for result in &mut run.results {
+            result.command = hidden(&result.command).unwrap_or_default();
+            for part in result
+                .changed
+                .iter_mut()
+                .flat_map(|changed| &mut changed.parts)
+            {
+                part.was = part.was.as_deref().and_then(hidden);
+                part.now = part.now.as_deref().and_then(hidden);
+            }
+        }
+        run
+    }
+
+    /// The prompt a failure goes back to the agent with.
+    async fn checks_prompt(&self, row: &RunRow, person: bool) -> String {
+        let masker = self.checks_masker(&row.run).await;
+        words::prompt(
+            &self.checks_for_others(&row.run, masker.as_ref()),
+            &self.checks_shown(masker.as_ref(), row.outputs.clone()),
+            person,
+        )
+    }
+
+    /// A run in words, for whoever does not see the chat.
+    async fn checks_said(&self, run: &CheckRun) -> String {
+        let masker = self.checks_masker(run).await;
+        words::said(&self.checks_for_others(run, masker.as_ref()))
     }
 
     /// Who acts on what an automatic run found: the agent, while the project lets it try and
@@ -752,7 +900,7 @@ impl SessionManager {
         }
         if !row.alone && row.run.tries < row.run.most {
             row.run.tries += 1;
-            let text = words::prompt(&row.run, &row.outputs, false);
+            let text = self.checks_prompt(row, false).await;
             match self.send_from(&chat_id, text, PromptOrigin::Check).await {
                 Ok(ack) => {
                     row.sent_prompt = Some(ack.prompt_id);
@@ -774,8 +922,28 @@ impl SessionManager {
         let Some(chat_id) = &row.run.chat_id else {
             return;
         };
-        let said = words::said(&row.run);
-        row.run.needs = !self.coordinator_told_of_checks(chat_id, &said).await;
+        let said = self.checks_said(&row.run).await;
+        row.run.needs = !self.coordinator_told_of_checks(chat_id, &said, false).await;
+    }
+
+    /// A command runs something the person does not know. Only they can let it, so they are needed
+    /// whoever else hears of it. The agent is told nothing: it is not a failure to put right.
+    async fn checks_ask(&self, row: &mut RunRow, begin: &Begin) {
+        let Some(chat_id) = row.run.chat_id.clone() else {
+            return;
+        };
+        let went_on = match row.run.cause {
+            // They pressed it, and look at what it says.
+            CheckCause::Person => true,
+            CheckCause::Turn => self.checks().steps(&chat_id) != begin.step,
+            CheckCause::Asked => false,
+        };
+        if went_on || self.shared().is_shutting_down() {
+            return;
+        }
+        row.run.needs = true;
+        let said = self.checks_said(&row.run).await;
+        self.coordinator_told_of_checks(&chat_id, &said, true).await;
     }
 
     /// "Fix it": a failure goes back to the agent once, now, because the person asked. What the
@@ -802,7 +970,7 @@ impl SessionManager {
         if row.run.sent {
             return Err(refused("The agent has this already."));
         }
-        let text = words::prompt(&row.run, &row.outputs, true);
+        let text = self.checks_prompt(&row, true).await;
         let ack = self.send_from(chat_id, text, PromptOrigin::Check).await?;
         row.sent_prompt = Some(ack.prompt_id);
         row.run.sent = true;
@@ -862,6 +1030,7 @@ mod tests {
             terminal_id: None,
             started_at: None,
             ended_at: None,
+            changed: None,
         }
     }
 
@@ -943,6 +1112,7 @@ mod tests {
                 holds: false,
                 began: Instant::now(),
                 stop,
+                own: None,
             });
         };
         for (id, folder) in [

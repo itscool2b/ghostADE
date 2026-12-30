@@ -1,10 +1,12 @@
 //! The commands a project's own files name that could be its checks (docs/checks.md): what the
-//! person may add with one press. Only names are read here. Nothing is run, nothing is added, and
-//! no file can make either happen.
+//! person may add with one press, each with what the script it names runs. Nothing is run here,
+//! nothing is added, and no file can make either happen.
 
 use std::path::Path;
 
 use serde_json::Value;
+
+use super::recipe::{script_text, spelled, target_text};
 
 /// The most of a file that is read for this.
 const MAX_FILE: u64 = 1024 * 1024;
@@ -18,6 +20,8 @@ pub(super) struct Found {
     pub(super) command: String,
     /// The file that names it.
     pub(super) from: String,
+    /// What the script it names runs, for one that names a script.
+    pub(super) runs: Option<String>,
 }
 
 /// Collects what is found, and gives two commands of one kind names that tell them apart.
@@ -28,6 +32,17 @@ impl List {
     /// `plain` is what it is called alone (`Tests`), `full` when another has that name already
     /// (`Cargo tests`).
     fn add(&mut self, plain: &str, full: &str, command: impl Into<String>, from: &str) {
+        self.add_script(plain, full, command, from, None);
+    }
+
+    fn add_script(
+        &mut self,
+        plain: &str,
+        full: &str,
+        command: impl Into<String>,
+        from: &str,
+        runs: Option<String>,
+    ) {
         let taken = |name: &str| self.0.iter().any(|found| found.name == name);
         let name = if taken(plain) { full } else { plain };
         if self.0.len() < MAX_FOUND && !taken(name) {
@@ -35,6 +50,7 @@ impl List {
                 name: name.to_owned(),
                 command: command.into(),
                 from: from.to_owned(),
+                runs,
             });
         }
     }
@@ -139,8 +155,9 @@ fn javascript(folder: &Path, list: &mut List) {
         ("Check", &["check"][..]),
         ("Build", &["build"][..]),
     ] {
-        let command = spellings.iter().find_map(|spelling| {
-            let script = scripts.get(*spelling)?.as_str()?;
+        let found = spellings.iter().find_map(|spelling| {
+            let said = scripts.get(*spelling)?;
+            let script = said.as_str()?;
             runs_once(script).map(|arguments| {
                 let mut command = format!("{manager} run {spelling}");
                 if let Some(arguments) = arguments {
@@ -148,11 +165,11 @@ fn javascript(folder: &Path, list: &mut List) {
                     let dashes = if manager == "npm" { " --" } else { "" };
                     command.push_str(&format!("{dashes} {arguments}"));
                 }
-                command
+                (command, script_text(said))
             })
         });
-        if let Some(command) = command {
-            list.add(name, name, command, FILE);
+        if let Some((command, runs)) = found {
+            list.add_script(name, name, command, FILE, runs);
         }
     }
 }
@@ -284,14 +301,15 @@ fn php(folder: &Path, list: &mut List) {
     else {
         return;
     };
-    let script = |name: &str| {
-        package
-            .get("scripts")
-            .and_then(|scripts| scripts.get(name))
-            .is_some()
-    };
-    if script("test") {
-        list.add("Tests", "PHP tests", "composer run-script test", FILE);
+    let script = |name: &str| package.get("scripts").and_then(|scripts| scripts.get(name));
+    if let Some(test) = script("test") {
+        list.add_script(
+            "Tests",
+            "PHP tests",
+            "composer run-script test",
+            FILE,
+            script_text(test),
+        );
     } else if package
         .get("require-dev")
         .and_then(|dev| dev.get("phpunit/phpunit"))
@@ -304,12 +322,13 @@ fn php(folder: &Path, list: &mut List) {
         ("Check", &["check"][..]),
         ("Analysis", &["analyse", "analyze", "phpstan"][..]),
     ] {
-        if let Some(found) = scripts.iter().find(|name| script(name)) {
-            list.add(
+        if let Some((found, said)) = scripts.iter().find_map(|name| Some((name, script(name)?))) {
+            list.add_script(
                 name,
                 &format!("Composer {found}"),
                 format!("composer run-script {found}"),
                 FILE,
+                script_text(said),
             );
         }
     }
@@ -350,6 +369,8 @@ fn recipes(folder: &Path, list: &mut List, program: &str, names: &[&str]) {
     let Some((file, text)) = first(folder, names) else {
         return;
     };
+    let file = spelled(folder.join(file));
+    let file = file.file_name().unwrap_or_default().to_string_lossy();
     for (name, spellings) in [
         ("Tests", &["test", "tests"][..]),
         ("Lint", &["lint"][..]),
@@ -361,11 +382,12 @@ fn recipes(folder: &Path, list: &mut List, program: &str, names: &[&str]) {
             .iter()
             .find(|target| text.lines().any(|line| names_target(line, target, program)));
         if let Some(target) = found {
-            list.add(
+            list.add_script(
                 name,
                 &format!("{program} {target}"),
                 format!("{program} {target}"),
-                file,
+                &file,
+                target_text(&text, target, program == "just"),
             );
         }
     }
@@ -394,17 +416,8 @@ fn names_target(line: &str, target: &str, program: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::project;
     use super::*;
-
-    fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
-        let dir = tempfile::tempdir().unwrap();
-        for (name, text) in files {
-            let path = dir.path().join(name);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, text).unwrap();
-        }
-        dir
-    }
 
     fn found(files: &[(&str, &str)]) -> Vec<(String, String, String)> {
         found_in(project(files).path())
@@ -617,6 +630,35 @@ mod tests {
                 "set shell := [\"bash\"]\n@test:\n  cargo test\nbuild target:\n  x {{target}}\nlint: test\n  y\ncheck all=\"yes\":\n  z\n"
             )]),
             ["just test", "just lint", "just check"]
+        );
+    }
+
+    /// Before somebody adds one they see what the script it names does.
+    #[test]
+    fn one_that_names_a_script_says_what_that_runs() {
+        let dir = project(&[
+            ("package.json", r#"{"scripts": {"test": "vitest run"}}"#),
+            ("Cargo.toml", "[package]\n"),
+            ("Makefile", "test: build\n\t@go test ./...\n"),
+            (
+                "composer.json",
+                r#"{"scripts": {"test": ["@lint", "phpunit"]}}"#,
+            ),
+        ]);
+        let runs: Vec<(String, Option<String>)> = found_in(dir.path())
+            .into_iter()
+            .filter(|found| found.command.contains("test"))
+            .map(|found| (found.command, found.runs))
+            .collect();
+        assert_eq!(
+            runs,
+            [
+                ("npm run test", Some("vitest run")),
+                ("cargo test", None),
+                ("composer run-script test", Some("@lint\nphpunit")),
+                ("make test", Some("go test ./...")),
+            ]
+            .map(|(command, runs)| (command.to_owned(), runs.map(str::to_owned)))
         );
     }
 

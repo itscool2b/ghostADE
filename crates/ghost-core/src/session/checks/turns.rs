@@ -15,6 +15,7 @@ use ghost_protocol::{
     GhostEvent, PromptOrigin, PromptState, StopReason, ToolContent, ToolKind, ToolStatus,
 };
 
+use super::known::Sums;
 use super::runs::{Begin, Job};
 use super::*;
 use crate::gitworkspaces::changed::Files;
@@ -126,8 +127,17 @@ impl Tool {
     }
 }
 
-/// The reading of a repository that began with a turn: `None` until it is done.
-type Reading = watch::Receiver<Option<Option<Arc<Files>>>>;
+/// How a turn found its folder.
+#[derive(Debug, Clone)]
+struct Before {
+    /// Its files, where Git can say.
+    files: Option<Arc<Files>>,
+    /// What each check's command ran.
+    sums: Arc<Sums>,
+}
+
+/// The reading that began with a turn: `None` until it is done.
+type Reading = watch::Receiver<Option<Before>>;
 
 #[derive(Debug, Clone)]
 struct Turn {
@@ -420,23 +430,35 @@ impl SessionManager {
         }
     }
 
-    /// Reads the repository the chat works in, beside everything else.
-    fn read_files(&self, here: &Here) -> Reading {
+    /// Reads the folder the chat works in, beside everything else.
+    fn read_files(&self, here: &Arc<Here>) -> Reading {
         let (done, reading) = watch::channel(None);
         if !here.automatic() {
             return reading;
         }
-        let Ok(service) = self.worktrees() else {
-            done.send_replace(Some(None));
-            return reading;
-        };
-        let folder = here.folder.clone();
-        #[cfg(test)]
+        let service = self.worktrees().ok();
+        let here = Arc::clone(here);
         let manager = self.clone();
         self.deps().rt.spawn(async move {
-            done.send_replace(Some(service.files_now(&folder).await.map(Arc::new)));
+            let git = service.is_some();
+            let files = async {
+                match service {
+                    Some(service) => service.files_now(&here.folder).await.map(Arc::new),
+                    None => None,
+                }
+            };
+            let (files, sums) = tokio::join!(files, manager.checks_sums(&here));
+            done.send_replace(Some(Before {
+                files,
+                sums: Arc::new(sums),
+            }));
             #[cfg(test)]
-            manager.checks().read.fetch_add(1, Ordering::SeqCst);
+            manager
+                .checks()
+                .read
+                .fetch_add(u64::from(git), Ordering::SeqCst);
+            #[cfg(not(test))]
+            let _ = git;
         });
         reading
     }
@@ -461,6 +483,10 @@ impl SessionManager {
             return;
         }
         let (tries, alone) = answers.map_or((0, false), |row| (row.run.tries, row.alone));
+        let before = self
+            .checks_before(&turn)
+            .await
+            .map_or_else(Sums::new, |before| Sums::clone(&before.sums));
         let begin = Begin {
             project_id: here.place.project_id,
             chat_id: Some(chat_id),
@@ -480,21 +506,28 @@ impl SessionManager {
             most: here.place.send_back,
             alone,
             step: turn.step,
+            before,
+            allows: Sums::new(),
         };
         if let Err(error) = self.begin_checks(begin).await {
             tracing::info!(%error, "a turn that changed files was not checked");
         }
     }
 
+    /// How the turn found its folder, once that is read.
+    async fn checks_before(&self, turn: &Turn) -> Option<Before> {
+        let mut before = turn.before.clone();
+        let read = before.wait_for(Option::is_some).await.ok()?;
+        (*read).clone()
+    }
+
     async fn turn_changed(&self, here: &Here, turn: &Turn) -> bool {
         let git = match self.worktrees() {
             Ok(service) => {
-                let mut before = turn.before.clone();
-                let before = before
-                    .wait_for(Option::is_some)
+                let before = self
+                    .checks_before(turn)
                     .await
-                    .ok()
-                    .and_then(|read| (*read).clone().flatten());
+                    .and_then(|before| before.files);
                 match (before, service.files_now(&here.folder).await) {
                     (Some(before), Some(now)) => service.files_changed(&before, &now).await,
                     _ => None,

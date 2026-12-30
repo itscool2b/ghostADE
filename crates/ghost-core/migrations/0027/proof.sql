@@ -14,6 +14,16 @@ CREATE TABLE project_checks (
   updated_at    INTEGER NOT NULL
 );
 CREATE INDEX project_checks_folder ON project_checks(folder_id, position);
+-- What a check's command runs, as the person knows it: the text of the script it names, the lines
+-- of its Makefile target, the script file it starts. From when they added the check, and each
+-- change of it they allowed since. Ghost starts a check whose text is not among these for nobody.
+CREATE TABLE check_known (
+  check_id TEXT NOT NULL REFERENCES project_checks(id) ON DELETE CASCADE,
+  sum      TEXT NOT NULL,
+  parts    TEXT NOT NULL,
+  known_at INTEGER NOT NULL,
+  PRIMARY KEY (check_id, sum)
+);
 -- How often a project's failures go back to the agent by themselves. None: the person is told.
 CREATE TABLE project_check_rules (
   project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
@@ -41,7 +51,8 @@ CREATE TABLE check_runs (
 );
 CREATE INDEX check_runs_chat ON check_runs(chat_id, started_at);
 CREATE INDEX check_runs_project ON check_runs(project_id, started_at);
--- What each check of a run said, with its words as they were then.
+-- What each check of a run said, with its words as they were then. sum: of the texts its command ran
+-- (check_known); changed: how they differ from the ones the person knows, when it was not started.
 CREATE TABLE check_results (
   run_id        TEXT NOT NULL REFERENCES check_runs(id) ON DELETE CASCADE,
   position      INTEGER NOT NULL,
@@ -55,6 +66,8 @@ CREATE TABLE check_results (
   output        TEXT NOT NULL DEFAULT '',
   started_at    INTEGER,
   ended_at      INTEGER,
+  sum           TEXT,
+  changed       TEXT,
   PRIMARY KEY (run_id, position)
 );
 CREATE INDEX check_results_check ON check_results(check_id, started_at);

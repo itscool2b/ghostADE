@@ -5,6 +5,8 @@
 //! * Which turn changed files is found out in [`turns`], from what every chat's actor tells
 //!   ([`Checks::saw`], [`Checks::rests`]).
 //! * How a run goes, one after another in a folder, and what becomes of a failure is in [`runs`].
+//! * What a command itself runs is read in [`recipe`], and [`known`] sees to it that this is what the
+//!   person knows.
 //! * What it is called for whoever does not see the chat is in [`words`].
 //! * What the project's page looks like afterwards is in [`picture`].
 //!
@@ -14,7 +16,9 @@
 //! Nothing here holds the person up. Ghost quits without waiting for a check, a change to a folder
 //! stops the checks in it, and so does the next turn that changes files.
 
+mod known;
 mod picture;
+mod recipe;
 mod runs;
 mod suggest;
 mod turns;
@@ -31,6 +35,8 @@ use tokio::sync::{broadcast, watch};
 
 use super::*;
 use crate::chatstore::checks::{Command, Place, Reply, RunRow};
+use crate::project_env::Masker;
+use known::Sums;
 pub use picture::PageCamera;
 use runs::Runs;
 
@@ -71,6 +77,22 @@ impl Asker {
             Asker::Agent | Asker::Bot | Asker::Phone => CheckCause::Asked,
         }
     }
+
+    /// What whoever runs an earlier run's checks again lets their commands do: the very texts that
+    /// run shows as changed. Only the person sees them, so only they let anything.
+    fn allows(self, before: &RunRow) -> Sums {
+        if self != Asker::Person {
+            return Sums::new();
+        }
+        before
+            .run
+            .results
+            .iter()
+            .zip(&before.sums)
+            .filter(|(result, _)| result.changed.is_some())
+            .filter_map(|(result, sum)| Some((result.check_id.clone(), sum.clone()?)))
+            .collect()
+    }
 }
 
 /// A chat's newest run, for whoever holds what the agent said against it.
@@ -102,7 +124,7 @@ pub(crate) struct Checks {
     /// How often each chat went on since Ghost started: a turn began, the person wrote or stopped
     /// it. A failure goes back by itself only while its chat stands where the turn left it.
     steps: Mutex<HashMap<String, u64>>,
-    /// Of each chat its newest run, while that goes on or found something wrong.
+    /// Of each chat its newest run, while a list says something about it.
     standing: Mutex<HashMap<String, CheckRun>>,
     /// Chats whose turn (this one) came to its end, until it is known whether it is checked.
     settling: Mutex<HashMap<String, String>>,
@@ -172,7 +194,7 @@ impl Checks {
             let newest = standing
                 .get(chat_id)
                 .is_none_or(|known| known.id == run.id || known.started_at <= run.started_at);
-            if newest && (run.state.open() || run.state.wrong()) {
+            if newest && run.stands() {
                 standing.insert(chat_id.clone(), run.clone());
             } else if newest {
                 standing.remove(chat_id);
@@ -253,7 +275,7 @@ impl SessionManager {
         &self.shared().checks
     }
 
-    async fn checks_store(&self, command: Command) -> Result<Reply, SessionError> {
+    pub(super) async fn checks_store(&self, command: Command) -> Result<Reply, SessionError> {
         self.deps()
             .store
             .checks(command)
@@ -481,6 +503,7 @@ impl SessionManager {
                     folder_id: folder_id.clone(),
                     folder: folder.clone(),
                     from: found.from,
+                    runs: found.runs,
                 });
             }
         }
@@ -512,15 +535,101 @@ impl SessionManager {
     ) -> Result<ProjectChecks, SessionError> {
         asker.may_change()?;
         let input = tidy(input)?;
-        self.checks_write(
-            project_id,
-            Command::Save {
-                project_id: project_id.to_owned(),
-                id: crate::ids::new_id(),
-                input,
-            },
-        )
-        .await
+        let new = crate::ids::new_id();
+        let id = input.id.clone().unwrap_or_else(|| new.clone());
+        let command = input.command.clone();
+        let another = self.check_folder(project_id, &input).await?;
+        let mut known = None;
+        let mut reading = None;
+        if let Some((folder_id, folder)) = another.clone() {
+            let manager = self.clone();
+            let (project, command) = (project_id.to_owned(), command.clone());
+            let mut read = self
+                .deps()
+                .rt
+                .spawn(async move { manager.checks_read(project, folder, command).await });
+            match tokio::time::timeout(self.shared().knobs.check_read, &mut read).await {
+                Ok(done) => known = done.ok().flatten().map(|recipe| (folder_id, recipe)),
+                Err(_) => reading = Some((folder_id, read)),
+            }
+        }
+        let page = self
+            .checks_write(
+                project_id,
+                Command::Save {
+                    project_id: project_id.to_owned(),
+                    id: new,
+                    input,
+                    known,
+                },
+            )
+            .await?;
+        if another.is_some() {
+            self.checks_dropped(&id);
+        }
+        // A large folder keeps nobody waiting: what stood there is written down when it is read.
+        if let Some((folder_id, read)) = reading {
+            let manager = self.clone();
+            self.deps().rt.spawn(async move {
+                let Ok(Some(recipe)) = read.await else { return };
+                let allowed = Command::Allow {
+                    check_id: id,
+                    command,
+                    folder_id,
+                    recipe,
+                };
+                if let Err(error) = manager.checks_store(allowed).await {
+                    tracing::warn!(%error, "what a new check runs was not kept, so its first run asks");
+                }
+            });
+        }
+        Ok(page)
+    }
+
+    /// The folder a check is saved for, when its command or its folder is another one than before:
+    /// then what it runs is read there. `None` when both stay as they are.
+    async fn check_folder(
+        &self,
+        project_id: &str,
+        input: &CheckInput,
+    ) -> Result<Option<(String, PathBuf)>, SessionError> {
+        let Reply::Project(Some(rows)) = self
+            .checks_store(Command::Project(project_id.to_owned()))
+            .await?
+        else {
+            // The write says what is wrong.
+            return Ok(None);
+        };
+        let before = rows
+            .checks
+            .iter()
+            .find(|check| Some(&check.id) == input.id.as_ref());
+        let folder = match input
+            .folder_id
+            .as_ref()
+            .or(before.map(|check| &check.folder_id))
+        {
+            Some(wanted) => rows.folders.iter().find(|(id, _)| id == wanted),
+            None => rows.folders.first(),
+        };
+        let Some((folder_id, folder)) = folder else {
+            return Ok(None);
+        };
+        if before
+            .is_some_and(|check| check.command == input.command && check.folder_id == *folder_id)
+        {
+            return Ok(None);
+        }
+        Ok(Some((folder_id.clone(), PathBuf::from(folder))))
+    }
+
+    /// A check that was removed, or is another command now, does not go on as it was.
+    fn checks_dropped(&self, id: &str) {
+        self.checks().stop_where(CheckStop::Person, |run, _| {
+            run.results
+                .iter()
+                .any(|result| result.check_id == id && result.state.open())
+        });
     }
 
     pub async fn remove_check(
@@ -530,14 +639,17 @@ impl SessionManager {
         id: &str,
     ) -> Result<ProjectChecks, SessionError> {
         asker.may_change()?;
-        self.checks_write(
-            project_id,
-            Command::Remove {
-                project_id: project_id.to_owned(),
-                id: id.to_owned(),
-            },
-        )
-        .await
+        let page = self
+            .checks_write(
+                project_id,
+                Command::Remove {
+                    project_id: project_id.to_owned(),
+                    id: id.to_owned(),
+                },
+            )
+            .await?;
+        self.checks_dropped(id);
+        Ok(page)
     }
 
     /// Puts a project's checks into this order: they run in it.
@@ -598,24 +710,34 @@ impl SessionManager {
     }
 
     /// The end of what each check of a run printed, in the order of its results; of one that runs
-    /// now, what it printed so far.
+    /// now, what it printed so far. Its secrets are masked: those the run has, which stay with it
+    /// while it runs, and those the project has by now ([`Self::checks_masker`]).
     pub async fn checks_output(&self, run_id: &str) -> Result<Vec<String>, SessionError> {
-        let row = self.checks_row(run_id).await?;
-        let mut outputs = row.outputs;
-        let running = row
-            .run
-            .results
-            .iter()
-            .position(|result| result.state == CheckState::Running);
-        if let Some(at) = running
+        let mut row = self.checks_row(run_id).await?;
+        let runs = |row: &RunRow| {
+            row.run
+                .results
+                .iter()
+                .position(|result| result.state == CheckState::Running)
+        };
+        // A run that is over took its secrets along, and what it printed is saved by then.
+        if runs(&row).is_some() && self.checks().own_masker(run_id).is_none() {
+            row = self.checks_row(run_id).await?;
+        }
+        let masker = self.checks_masker(&row.run).await;
+        let mut outputs = self.checks_shown(masker.as_ref(), row.outputs.clone());
+        if let Some(at) = runs(&row)
+            && self.checks().own_masker(run_id).is_some()
             && let Some(terminals) = self.agent_terminals()
             && let Some(terminal) = row.run.results[at]
                 .terminal_id
                 .as_deref()
                 .and_then(|id| terminals.by_id(id))
         {
-            let (masker, _) = self.checks_masker(&row.run).await;
-            outputs[at] = self.checks_printed(&terminal, &masker);
+            outputs[at] = match &masker {
+                Some(masker) => self.checks_printed(&terminal, masker, false),
+                None => words::UNSAFE.to_owned(),
+            };
         }
         Ok(outputs)
     }
@@ -645,10 +767,11 @@ impl SessionManager {
                 .await,
             Ok(Reply::Flag(true))
         );
-        let run = live.unwrap_or(row.run);
+        let masker = self.checks_masker(&row.run).await;
+        let run = self.checks_for_others(&live.unwrap_or(row.run), masker.as_ref());
         Some(LastChecks {
             said: words::said(&run),
-            outputs: row.outputs,
+            outputs: self.checks_shown(masker.as_ref(), row.outputs),
             run,
             current,
         })
@@ -684,7 +807,7 @@ impl SessionManager {
         !self.checks().running().is_empty()
     }
 
-    /// Of every chat a list shows its newest run, when that goes on or found something wrong.
+    /// Of every chat a list shows its newest run, when a list says something about it.
     pub fn checks_standing(&self) -> Vec<CheckRun> {
         lock(&self.checks().standing).values().cloned().collect()
     }
@@ -724,6 +847,17 @@ impl SessionManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A small invented project.
+    pub(super) fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, text) in files {
+            let path = dir.path().join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        dir
+    }
 
     fn input(name: &str, command: &str, limit_minutes: u32) -> CheckInput {
         CheckInput {

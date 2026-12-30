@@ -92,6 +92,7 @@ fn left(chat: &str, project: &str, id: &str, state: CheckState, needs: bool) -> 
         alone: false,
         sent_prompt: None,
         outputs: vec![String::new()],
+        sums: vec![None],
         run: CheckRun {
             id: id.into(),
             project_id: project.into(),
@@ -111,6 +112,7 @@ fn left(chat: &str, project: &str, id: &str, state: CheckState, needs: bool) -> 
                 terminal_id: Some("gone".into()),
                 started_at: Some(1),
                 ended_at: (!state.open()).then_some(2),
+                changed: None,
             }],
             tries: 0,
             most: 0,

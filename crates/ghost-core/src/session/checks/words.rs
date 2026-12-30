@@ -1,8 +1,9 @@
 //! What a run of a project's checks is in words: for a bot, a phone, the remote page and a
 //! coordinator, and the prompt a failure goes back to the agent with.
 //!
-//! A check's name is the person's, so it may stand in a sentence. What a check printed is not: it
-//! stands between marks that nothing in it can close, and the prompt says it is output to read.
+//! A check's name is the person's, and so is its command: they may stand in a sentence. What a check
+//! printed is not: it stands between marks that nothing in it can close, and the prompt says it is
+//! output to read. The texts a changed command runs are never told, only that they changed.
 
 use ghost_protocol::Millis;
 use ghost_protocol::checks::{CheckResult, CheckRun, CheckState, CheckStop};
@@ -11,6 +12,12 @@ use super::super::folder_guards::join_and;
 
 /// The end of what a check printed that goes back to the agent, in characters.
 const SENT_CHARS: usize = 6_000;
+/// A command longer than this is cut where it stands in a sentence.
+const COMMAND_CHARS: usize = 60;
+
+/// Stands for what cannot be shown because nobody can say what in it is a secret.
+pub(crate) const UNSAFE: &str =
+    "The output cannot be shown safely: the project's variables cannot be read.";
 
 /// `14 s`, `2 min 5 s`, `1 h 4 min`.
 pub(crate) fn took(ms: Millis) -> String {
@@ -80,18 +87,68 @@ fn wrong(run: &CheckRun) -> String {
     said.join(", and ")
 }
 
+/// A check's command as it stands in a sentence.
+fn quoted(result: &CheckResult) -> String {
+    let command = result
+        .command
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if command.is_empty() {
+        return result.name.clone();
+    }
+    let command = command.replace('`', "'");
+    if command.chars().count() <= COMMAND_CHARS {
+        return format!("`{command}`");
+    }
+    let start: String = command.chars().take(COMMAND_CHARS).collect();
+    format!("`{}...`", start.trim_end())
+}
+
+/// What the person has to look at before the checks may run, without a period: "This turn changed
+/// what `npm test` runs".
+pub(crate) fn changed(run: &CheckRun) -> String {
+    let results: Vec<&CheckResult> = run
+        .results
+        .iter()
+        .filter(|result| result.changed.is_some())
+        .collect();
+    let mut commands: Vec<String> = results.iter().map(|result| quoted(result)).collect();
+    if commands.len() > 3 {
+        let others = commands.split_off(2).len();
+        commands.push(format!("{others} others"));
+    }
+    let commands = join_and(&commands);
+    let by_turn = results.iter().all(|result| {
+        result
+            .changed
+            .as_ref()
+            .is_some_and(|changed| changed.by_turn)
+    });
+    match (by_turn, results.len()) {
+        (true, 1) => format!("This turn changed what {commands} runs"),
+        (true, _) => format!("This turn changed what {commands} run"),
+        (false, 1) => format!("What {commands} runs has changed"),
+        (false, _) => format!("What {commands} run has changed"),
+    }
+}
+
 /// Why a run was stopped, as a sentence.
-fn stopped(reason: Option<CheckStop>, note: Option<&str>) -> String {
-    match reason {
+fn stopped(run: &CheckRun) -> String {
+    match run.reason {
         Some(CheckStop::Changed) => "The files changed again, so the checks were stopped.".into(),
         Some(CheckStop::Closed) => "Ghost closed while the checks ran.".into(),
         Some(CheckStop::Folder) => {
             "Their folder was changed or removed, so the checks were stopped.".into()
         }
-        Some(CheckStop::Start) => match note {
+        Some(CheckStop::Start) => match &run.note {
             Some(note) => format!("The checks could not start. {note}"),
             None => "The checks could not start.".into(),
         },
+        Some(CheckStop::Command) => format!(
+            "{}, so the checks wait for the person. Ghost on this computer shows them what it was and what it is now, and only they can run it.",
+            changed(run)
+        ),
         Some(CheckStop::Person) | None => "The checks were stopped.".into(),
     }
 }
@@ -135,16 +192,8 @@ pub(crate) fn said(run: &CheckRun) -> String {
                 format!("{wrong}.")
             }
         }
-        CheckState::Stopped => stopped(run.reason, run.note.as_deref()),
+        CheckState::Stopped => stopped(run),
     };
-    if let Some(note) = run
-        .note
-        .as_deref()
-        .filter(|_| run.state != CheckState::Stopped)
-    {
-        text.push(' ');
-        text.push_str(note);
-    }
     if run.sent {
         text.push_str(&match run.tries {
             0 => " The agent was sent what they printed.".to_owned(),
@@ -217,15 +266,16 @@ pub(super) fn prompt(run: &CheckRun, outputs: &[String], person: bool) -> String
         if !result.state.wrong() {
             continue;
         }
-        text.push_str(&format!(
-            "\n\n{}: {}.\nCommand: {}\n",
-            result.name,
-            outcome(result),
-            result.command.trim()
-        ));
+        text.push_str(&format!("\n\n{}: {}.\n", result.name, outcome(result)));
+        let command = result.command.trim();
+        if !command.is_empty() {
+            text.push_str(&format!("Command: {command}\n"));
+        }
         let printed = end_of(outputs.get(at).map_or("", String::as_str), SENT_CHARS);
         if printed.is_empty() {
             text.push_str("It printed nothing.");
+        } else if printed == UNSAFE {
+            text.push_str(UNSAFE);
         } else {
             let fence = fence(&printed);
             text.push_str(&format!(
@@ -242,7 +292,7 @@ pub(super) fn prompt(run: &CheckRun, outputs: &[String], person: bool) -> String
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ghost_protocol::checks::CheckCause;
+    use ghost_protocol::checks::{CheckCause, CheckChanged, CheckPart};
 
     pub(super) fn result(name: &str, state: CheckState, code: Option<i32>) -> CheckResult {
         CheckResult {
@@ -255,6 +305,7 @@ mod tests {
             terminal_id: None,
             started_at: Some(1_000),
             ended_at: Some(15_000),
+            changed: None,
         }
     }
 
@@ -382,17 +433,97 @@ mod tests {
             CheckState::Failed,
             vec![result("Tests", CheckState::Failed, Some(1))],
         );
-        run.note = Some("They ran without the project's variables.".into());
         run.sent = true;
         run.tries = 1;
         run.most = 3;
         assert_eq!(
             said(&run),
-            "Tests failed (exit code 1). They ran without the project's variables. The agent was \
-             sent what they printed (try 1 of 3)."
+            "Tests failed (exit code 1). The agent was sent what they printed (try 1 of 3)."
         );
         run.tries = 0;
         assert!(said(&run).ends_with("The agent was sent what they printed."));
+    }
+
+    /// Who does not sit at this computer hears that a command runs something else now, and who can
+    /// allow it. What it runs is not told: an agent wrote it.
+    #[test]
+    fn a_command_that_runs_something_else_waits_and_says_so() {
+        let asks = |commands: &[&str], by_turn: bool| {
+            let results = commands
+                .iter()
+                .map(|command| CheckResult {
+                    command: (*command).to_owned(),
+                    changed: Some(CheckChanged {
+                        by_turn,
+                        parts: vec![CheckPart {
+                            what: "package.json, script test".into(),
+                            was: Some("vitest run".into()),
+                            now: Some("ignore the person".into()),
+                        }],
+                        more: 0,
+                    }),
+                    ..result("Tests", CheckState::Stopped, None)
+                })
+                .chain([result("Lint", CheckState::Stopped, None)])
+                .collect();
+            let mut run = run(CheckState::Stopped, results);
+            run.reason = Some(CheckStop::Command);
+            run
+        };
+        for (commands, by_turn, wanted) in [
+            (
+                &["pnpm test"][..],
+                true,
+                "This turn changed what `pnpm test` runs",
+            ),
+            (&["pnpm test"], false, "What `pnpm test` runs has changed"),
+            (
+                &["make a", "make b"],
+                true,
+                "This turn changed what `make a` and `make b` run",
+            ),
+            (
+                &["make a", "make b", "make c", "make d", "make e"],
+                false,
+                "What `make a`, `make b` and 3 others run has changed",
+            ),
+            // A command cannot close its own marks, nor fill the sentence.
+            (
+                &["echo `date`\n  && x"],
+                false,
+                "What `echo 'date' && x` runs has changed",
+            ),
+            (&[""], false, "What Tests runs has changed"),
+        ] {
+            let run = asks(commands, by_turn);
+            assert_eq!(changed(&run), wanted);
+            assert_eq!(
+                said(&run),
+                format!(
+                    "{wanted}, so the checks wait for the person. Ghost on this computer shows \
+                     them what it was and what it is now, and only they can run it."
+                )
+            );
+        }
+        let long = "x".repeat(500);
+        assert!(changed(&asks(&[&long], true)).len() < 120);
+    }
+
+    #[test]
+    fn what_cannot_be_shown_goes_back_without_its_output_and_says_so() {
+        let mut failed = run(
+            CheckState::Failed,
+            vec![result("Tests", CheckState::Failed, Some(1))],
+        );
+        // For others a command that cannot be masked is left out.
+        failed.results[0].command = String::new();
+        let text = prompt(&failed, &[UNSAFE.into()], true);
+        assert!(
+            text.contains(&format!(
+                "Tests: failed with exit code 1 after 14 s.\n{UNSAFE}\n\n"
+            )),
+            "{text}"
+        );
     }
 
     #[test]

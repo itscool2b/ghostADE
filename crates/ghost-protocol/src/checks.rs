@@ -79,6 +79,8 @@ pub enum CheckStop {
     Folder,
     /// It could not begin.
     Start,
+    /// A command of it runs something else than the person knows, so it waits for them.
+    Command,
 }
 
 impl CheckStop {
@@ -89,6 +91,7 @@ impl CheckStop {
             CheckStop::Closed => "closed",
             CheckStop::Folder => "folder",
             CheckStop::Start => "start",
+            CheckStop::Command => "command",
         }
     }
 
@@ -98,6 +101,7 @@ impl CheckStop {
             "closed" => CheckStop::Closed,
             "folder" => CheckStop::Folder,
             "start" => CheckStop::Start,
+            "command" => CheckStop::Command,
             _ => CheckStop::Person,
         }
     }
@@ -181,6 +185,8 @@ pub struct CheckSuggestion {
     pub folder: String,
     /// The file that names it: `package.json`.
     pub from: String,
+    /// What the command runs, where that file says it: the text of the script it names.
+    pub runs: Option<String>,
 }
 
 /// A project's checks as its page shows them.
@@ -230,6 +236,19 @@ pub struct CheckRun {
     pub ended_at: Option<Millis>,
 }
 
+impl CheckRun {
+    /// Nothing began, because what one of its commands runs has changed: the person looks at the
+    /// change and runs the checks, or leaves it.
+    pub fn asks(&self) -> bool {
+        self.state == CheckState::Stopped && self.reason == Some(CheckStop::Command)
+    }
+
+    /// Whether a list of chats says something about it: it goes on, found something wrong or asks.
+    pub fn stands(&self) -> bool {
+        self.state.open() || self.state.wrong() || self.asks()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct CheckPicture {
     pub width: u32,
@@ -249,6 +268,29 @@ pub struct CheckResult {
     pub terminal_id: Option<String>,
     pub started_at: Option<Millis>,
     pub ended_at: Option<Millis>,
+    /// Its command runs something else than the person knows, so it was not started.
+    pub changed: Option<CheckChanged>,
+}
+
+/// What a check's command runs now, beside what the person knew it to run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct CheckChanged {
+    /// The turn the run stands under changed it. Off: it is not known who did, or when.
+    pub by_turn: bool,
+    pub parts: Vec<CheckPart>,
+    /// So many more changed than are listed.
+    pub more: u32,
+}
+
+/// One text a command runs: a script of a package.json, a target of a Makefile, a whole file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct CheckPart {
+    /// What it is: `package.json, script test`.
+    pub what: String,
+    /// The lines in which it differs, as they were and as they are. None where it was not there,
+    /// or is not there any more.
+    pub was: Option<String>,
+    pub now: Option<String>,
 }
 
 /// A run began, went on or ended, or a project's checks changed (then without a run).

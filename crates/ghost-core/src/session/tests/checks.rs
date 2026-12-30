@@ -2,8 +2,10 @@
 //! agent (docs/checks.md). The commands go through the shell Ghost takes first, which is Bash
 //! wherever Git is (on Windows it comes with it), and these tests need Git anyway.
 
+mod changed;
 mod ends;
 mod folders;
+mod hidden;
 mod pictures;
 mod project;
 mod rights;
@@ -11,6 +13,7 @@ mod rights;
 use super::worktree_guards::enable_worktree_fixture;
 use super::*;
 use crate::agent_terminals::AgentTerminals;
+use crate::chatstore::checks::{Command, Reply};
 use crate::session::checks::Asker;
 use ghost_drivers::driver::LoggedCommand;
 use ghost_drivers::testing::ScriptHandle;
@@ -20,6 +23,20 @@ use ghost_protocol::checks::{
 };
 use ghost_protocol::workspace::WorkspaceFilter;
 use ghost_protocol::{PromptOrigin, ToolCall, ToolKind, ToolLocation, ToolStatus};
+
+/// These tests start many processes, and a computer that builds at the same time takes long to.
+const PATIENCE: Duration = Duration::from_secs(180);
+
+async fn eventually(what: &str, mut condition: impl FnMut() -> bool) {
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    while !condition() {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "timed out waiting until {what}"
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
 
 /// An agent that takes `prompts` prompts. The test does its work and ends its turns.
 fn agent(native: &str, prompts: usize) -> (ScriptedDriver, ScriptHandle) {
@@ -99,10 +116,34 @@ async fn project_of(rig: &Rig, chat: &str) -> String {
 }
 
 async fn add(rig: &Rig, project: &str, input: CheckInput) -> ProjectChecks {
-    rig.manager
+    let page = rig
+        .manager
         .save_check(Asker::Person, project, input)
         .await
-        .expect("the check is added")
+        .expect("the check is added");
+    // On a busy computer what it runs may be read only after the save.
+    for check in &page.checks {
+        known(rig, &check.id).await;
+    }
+    page
+}
+
+/// Waits until it is written down what a check was added with.
+async fn known(rig: &Rig, id: &str) {
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    loop {
+        let known = Command::Known(vec![id.to_owned()]);
+        if let Ok(Reply::Known(known)) = rig.manager.checks_store(known).await
+            && known.get(id).is_some_and(|texts| !texts.is_empty())
+        {
+            return;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "nothing is known of a check"
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
 }
 
 /// How many turns' beginnings the engine has read, and how many ends it has looked at.
@@ -186,7 +227,7 @@ const GATE: &str = "while [ ! -f go ]; do sleep 0.05; done; exit $(cat state)";
 
 /// The chat's runs once there are `count` of them and none goes on.
 async fn runs(rig: &Rig, chat: &str, count: usize) -> Vec<CheckRun> {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+    let deadline = tokio::time::Instant::now() + PATIENCE;
     loop {
         let runs = rig.manager.chat_checks(chat).await.expect("runs");
         if runs.len() >= count && runs.iter().all(|run| !run.state.open()) {
@@ -203,7 +244,7 @@ async fn runs(rig: &Rig, chat: &str, count: usize) -> Vec<CheckRun> {
 
 /// The chat's newest run once it is in `state`.
 async fn newest(rig: &Rig, chat: &str, state: CheckState) -> CheckRun {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+    let deadline = tokio::time::Instant::now() + PATIENCE;
     loop {
         let runs = rig.manager.chat_checks(chat).await.expect("runs");
         if let Some(run) = runs.last().filter(|run| run.state == state) {
@@ -490,7 +531,7 @@ async fn a_turn_s_end_can_be_told_together_with_what_the_checks_say() {
     let rig = bench(vec![driver], Knobs::STANDARD).await;
     let chat = chat(&rig).await;
     let project = project_of(&rig, &chat).await;
-    let limit = Duration::from_secs(60);
+    let limit = PATIENCE;
     let short = Duration::from_millis(300);
     assert!(rig.manager.checks_settled(&chat, short).await);
     add(&rig, &project, check("Tests", GATE)).await;
@@ -600,7 +641,7 @@ async fn a_check_that_runs_too_long_is_ended_and_says_so() {
     .await;
     let chat = chat(&rig).await;
     let project = project_of(&rig, &chat).await;
-    let mut slow = check("Tests", "echo begun; sleep 60");
+    let mut slow = check("Tests", "echo begun; sleep 900");
     slow.limit_minutes = 1;
     add(&rig, &project, slow).await;
     add(&rig, &project, check("Lint", "exit 0")).await;
@@ -611,7 +652,7 @@ async fn a_check_that_runs_too_long_is_ended_and_says_so() {
     ends(&handle, &turn, StopReason::EndTurn);
     let run = runs(&rig, &chat, 1).await.remove(0);
     assert!(
-        began.elapsed() < Duration::from_secs(30),
+        began.elapsed() < Duration::from_secs(600),
         "it was not waited for"
     );
     assert_eq!(run.state, CheckState::Failed);

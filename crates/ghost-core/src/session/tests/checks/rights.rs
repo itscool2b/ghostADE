@@ -206,7 +206,7 @@ async fn a_file_of_the_project_adds_no_check_and_runs_nothing() {
     );
     assert!(
         rig.manager
-            .run_project_checks(&project, None, Asker::Person)
+            .run_project_checks(&project, None, None, Asker::Person)
             .await
             .is_err()
     );
