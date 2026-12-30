@@ -6,6 +6,7 @@ import {
   ChevronDown,
   CircleDot,
   GitPullRequest,
+  Monitor,
   Plus,
   Settings,
   SquarePen,
@@ -13,6 +14,7 @@ import {
 import type { CSSProperties, ReactNode } from "react";
 import { MODES } from "../../settings/AppearanceModes";
 import { ThemeWindow } from "../../settings/ThemeWindow";
+import "../../computers/computers.css";
 import {
   Carried,
   ChatRow,
@@ -412,6 +414,74 @@ const settings: Scene = {
   ),
 };
 
+/** Another computer needs an answer: its row opens its chats in the place of one, and it gets it. */
+const computers: Scene = {
+  moments: [
+    { name: "here", ms: 700, hand: null },
+    { name: "asks", ms: 800 },
+    ...press("studio"),
+    { name: "there", ms: 1300 },
+    ...press("allow"),
+    { name: "allowed", ms: 2500, hand: null },
+  ],
+  still: "there",
+  draw: ({ since }) => {
+    const waits = since("asks") && !since("allowed");
+    return (
+      <Sheet at={[16, 10, 364, 190]} className="scene-window">
+        <span className="scene-window-side scene-computers">
+          <span>
+            <span className="chat-section-label">Projects</span>
+            <Chats>
+              <ChatRow title="Fix refunds" on={!since("there")} />
+            </Chats>
+          </span>
+          <span>
+            <span className="chat-section-label">Computers</span>
+            <span
+              className="chat-row computer-row"
+              aria-current={since("there")}
+              data-hand="studio"
+            >
+              <span className="chat-row-mark">
+                <Monitor size={16} />
+              </span>
+              <span className="chat-row-title">studio</span>
+              {waits ? (
+                <span className="chat-nav-count">
+                  <StatusDot tone="volt" />1
+                </span>
+              ) : null}
+            </span>
+          </span>
+        </span>
+        <span className="scene-window-pane">
+          <In on={!since("there")} from="here" at={[20, 18, 190]}>
+            <Lines widths={[84, 96, 62]} />
+          </In>
+          <In on={since("there")} grows="0% 60%" at={[16, 12, 200]} className="scene-plan">
+            <span className="g-statement">studio</span>
+            <span className="g-card">
+              <SettingRow name="Train the model" line={since("allowed") ? "Working" : "Asks you"}>
+                {since("allowed") ? (
+                  <StatusDot live />
+                ) : (
+                  <span className="g-button g-button-primary g-button-24" data-hand="allow">
+                    Allow
+                  </span>
+                )}
+              </SettingRow>
+              <SettingRow name="Nightly tests" line="Finished">
+                <Chosen on />
+              </SettingRow>
+            </span>
+          </In>
+        </span>
+      </Sheet>
+    );
+  },
+};
+
 /** The window turns from the button that was pressed: to dark, and back to light. */
 const themes: Scene = {
   moments: [
@@ -518,6 +588,7 @@ export const ORGANIZE: Readonly<Record<string, Scene>> = {
   automations,
   notifications,
   settings,
+  computers,
   themes,
   "chat-cleanup": chatCleanup,
 };

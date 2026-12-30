@@ -1730,6 +1730,16 @@
   gap: var(--g-space-2);
 }
 
+/* A sidebar with its two groups, as the app's own stands. */
+.scene-computers {
+  gap: var(--g-space-8);
+  padding: var(--g-space-4) var(--g-space-8);
+}
+
+.scene-computers .chat-section-label {
+  margin: 0;
+}
+
 /* A window that turns: the next look comes out of the button that was pressed, in a circle. */
 .scene-look {
   position: absolute;

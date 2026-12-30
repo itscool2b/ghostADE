@@ -18,6 +18,7 @@
  * its saved draft twice.
  * `&history` adds a scheduled archive and lets you archive, restore, pin and delete sample chats.
  * `&sidebar` lets you create and manage projects in memory. Choose folder supplies a sample folder.
+ * `&computers=studio:ready` has other computers in the sidebar (computersFixture.ts).
  */
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -49,6 +50,7 @@ import {
   numbered,
   sessionInfo,
 } from "../lib/chat/testing";
+import { ComputersStore } from "../lib/computers";
 import { installFocusReturn } from "../lib/focusReturn";
 import { GameStore } from "../lib/game";
 import { MobileStore } from "../lib/mobile";
@@ -62,6 +64,7 @@ import { worktreeChatApi } from "../lib/worktreeChat";
 import { worktreeRecoveryApi } from "../lib/worktreeRecovery";
 import { createAccountsFixture } from "./accountsFixture";
 import { FixtureBrowser } from "./browserPreview";
+import { computersFixture } from "./computersFixture";
 import { fakeCoordinator } from "./coordinatorFixture";
 import { fixtureFolderMatches } from "./folderMatches";
 import { FakeGame } from "./gameFixture";
@@ -95,6 +98,7 @@ declare global {
 }
 
 const params = new URLSearchParams(location.search);
+const computers = new ComputersStore(computersFixture());
 const working = params.has("working");
 const historyDemo = params.has("history");
 const sidebar = params.has("sidebar") || historyDemo;
@@ -545,6 +549,7 @@ export function TourWindow() {
       transport={fixture.transport}
       workspace={fixture.workspace}
       coordinator={fixture.coordinator}
+      computers={computers}
       info={info}
       setup={setup}
       offersTour={params.has("offer")}

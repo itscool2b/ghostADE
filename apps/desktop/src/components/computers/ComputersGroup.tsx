@@ -62,10 +62,11 @@ export function ComputersGroup({
       aria-label="Computers"
       data-testid="computers-group"
     >
-      <h2 className="chat-section-label" data-tour="computers">
+      <h2 className="chat-section-label">
         <button
           type="button"
           className="chat-section-toggle"
+          data-testid="computers-fold"
           aria-expanded={!folded}
           onClick={onFold}
         >

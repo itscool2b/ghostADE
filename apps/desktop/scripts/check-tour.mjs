@@ -589,13 +589,14 @@ async function flight(browser, label, look, command) {
 
 /** Who is offered what, and that no control is left out. */
 async function rules(browser, label) {
-  const t = await visit(browser, label, { fixture: "&open" });
+  const t = await visit(browser, label, { fixture: "&open&computers=studio:ready" });
   const { page, what, offer, chooser, next } = t;
   const stops = await t.stops();
 
   // The rule: every control of the sidebar and the header is toured, or says why not.
   await page.getByTestId("chat-header").waitFor();
   await t.control("composer").waitFor();
+  await page.getByTestId("computer-row").waitFor();
   const untoured = await page.evaluate(() => {
     const reasons = window.tourFixture.notToured;
     const controls = [
