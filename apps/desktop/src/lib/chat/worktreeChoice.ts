@@ -1,5 +1,6 @@
 import type {
-  StartChoices, IssuePick,
+  IssuePick,
+  StartChoices,
   WorktreeChatPlan,
   WorktreeChatPreview,
   WorktreeChatResult,

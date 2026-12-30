@@ -40,10 +40,7 @@ fn asks(run: &CheckRun) -> (bool, Vec<CheckPart>) {
             .iter()
             .all(|result| result.terminal_id.is_none())
     );
-    let changed = run
-        .results
-        .iter()
-        .find_map(|result| result.changed.clone())
+    let changed = run.changed.clone()
         .expect("what changed");
     (changed.by_turn, changed.parts)
 }
@@ -157,7 +154,7 @@ async fn a_turn_that_changed_what_a_check_runs_waits_for_the_person() {
         (run.state, run.results[0].exit_code, run.cause),
         (CheckState::Failed, Some(1), CheckCause::Person)
     );
-    assert!(ran(&rig) && run.results[0].changed.is_none());
+    assert!(ran(&rig) && run.changed.is_none());
     std::fs::remove_file(rig.folder.join("ran")).expect("the mark");
     turn(&rig, &handle, &chat, 2, || write_state(&rig, "7")).await;
     asked(&rig, &handle, 3).await;
@@ -386,15 +383,15 @@ async fn a_check_cannot_change_unseen_what_the_next_one_runs() {
     assert_eq!(
         run.results
             .iter()
-            .map(|result| (result.state, result.changed.is_some()))
+            .map(|result| result.state)
             .collect::<Vec<_>>(),
         [
-            (CheckState::Passed, false),
-            (CheckState::Stopped, true),
-            (CheckState::Stopped, false)
+            CheckState::Passed,
+            CheckState::Stopped,
+            CheckState::Stopped
         ]
     );
-    let changed = run.results[1].changed.clone().expect("what changed");
+    let changed = run.changed.clone().expect("what changed");
     assert!(!changed.by_turn);
     assert_eq!(changed.parts[0].now.as_deref(), Some("touch ran"));
     assert!(!ran(&rig));

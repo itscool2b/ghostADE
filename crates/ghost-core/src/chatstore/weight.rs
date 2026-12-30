@@ -179,7 +179,11 @@ impl Sum {
         let share = self.at.saturating_mul(100) / self.end.max(1);
         let mut weight = Weight {
             // Never 100 before it is.
-            read: if done { 100 } else { u8::try_from(share.clamp(0, 99)).unwrap_or(99) },
+            read: if done {
+                100
+            } else {
+                u8::try_from(share.clamp(0, 99)).unwrap_or(99)
+            },
             done,
             written: 0,
             tools: 0,
@@ -212,9 +216,11 @@ impl Sum {
                 bytes: messages.all(),
             });
         }
-        weight
-            .largest
-            .sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.chat_id.cmp(&b.chat_id)));
+        weight.largest.sort_by(|a, b| {
+            b.bytes
+                .cmp(&a.bytes)
+                .then_with(|| a.chat_id.cmp(&b.chat_id))
+        });
         weight.largest.truncate(LARGEST);
         weight.largest.retain(|chat| chat.bytes > 0);
         weight

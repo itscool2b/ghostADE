@@ -62,9 +62,9 @@ import type { UpdatesApi } from "../../lib/updates";
 import {
   type ChatListView,
   chatLists,
+  EMPTY_WORKSPACE,
   isLoose,
   listedProjects,
-  EMPTY_WORKSPACE,
   type WorkspaceStore,
   type WorkspaceView,
 } from "../../lib/workspace";
@@ -952,15 +952,15 @@ export function ChatsScreen({
                   onDismissNotice: (notice) =>
                     setDismissedNotices((current) => toggled(current, notice, true)),
                   schedules: stoppedSchedules.map((schedule) => ({
-                  id: schedule.id,
-                  name: schedule.name,
-                  text: schedule.stopped?.text ?? "",
-                  onOpen: onAutomations ? () => onAutomations(openProjectId) : undefined,
-                  onDismiss: () =>
-                    void schedules?.change(() => schedules.api.seen(schedule.id)).catch(() => {}),
-                })),
-                memoryEdits: memoryBanners,
-                
+                    id: schedule.id,
+                    name: schedule.name,
+                    text: schedule.stopped?.text ?? "",
+                    onOpen: onAutomations ? () => onAutomations(openProjectId) : undefined,
+                    onDismiss: () =>
+                      void schedules?.change(() => schedules.api.seen(schedule.id)).catch(() => {}),
+                  })),
+                  memoryEdits: memoryBanners,
+
                   updates: updateItems(agentUpdates, {
                     working: (agentId) => workingChats(snapshot.chats, agentId),
                     updatability,

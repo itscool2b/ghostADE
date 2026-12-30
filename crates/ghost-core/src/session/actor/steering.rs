@@ -260,7 +260,14 @@ impl ChatActor {
         speed: Option<PromptSpeed>,
         reply: oneshot::Sender<Result<SteeringAck, SessionError>>,
     ) {
-        if let Some(error) = self.steering_refusal(&turn_id, &text, &parts, speed.clone().unwrap_or_else(||speed::speed_by_origin(origin))) {
+        if let Some(error) = self.steering_refusal(
+            &turn_id,
+            &text,
+            &parts,
+            speed
+                .clone()
+                .unwrap_or_else(|| speed::speed_by_origin(origin)),
+        ) {
             let _ = reply.send(Err(error));
             return;
         }
@@ -289,7 +296,14 @@ impl ChatActor {
             && self.require_workspace().is_ok()
             && self.control_pending.is_none()
             && self
-                .steering_refusal(&turn.id, &row.text, &row.parts, row.speed.clone().unwrap_or_else(||speed::speed_by_origin(row.origin)))
+                .steering_refusal(
+                    &turn.id,
+                    &row.text,
+                    &row.parts,
+                    row.speed
+                        .clone()
+                        .unwrap_or_else(|| speed::speed_by_origin(row.origin)),
+                )
                 .is_none();
         fits.then_some(at)
     }
@@ -840,7 +854,7 @@ impl ChatActor {
             .is_some_and(|held| behind.contains(held));
         let mut timing = PromptTiming::new(self.prompt_accepted.get(&row.id).copied());
         timing.driver_enqueued = Some(Instant::now());
-        let prompt = Prompt {
+        let prompt = Prompt {speed: row.speed, 
             id: row.id,
             parts: row.parts,
             text: row.text,

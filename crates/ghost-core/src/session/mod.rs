@@ -13,8 +13,8 @@
 
 mod activity;
 mod actor;
-mod after_limit;
 mod added_agents;
+mod after_limit;
 pub use actor::TerminalOpened;
 pub(crate) use composer::restricted;
 pub use composer::{Photo, prepare_photo};
@@ -55,12 +55,12 @@ mod project_tools;
 mod pulls;
 mod repository_publication;
 mod retention;
-mod schedules;
 mod room;
 mod rules;
+mod schedules;
 mod search;
-pub(crate) mod snooze;
 mod side_chat;
+pub(crate) mod snooze;
 mod spawner;
 mod stopping;
 mod terminal_import;
@@ -315,6 +315,7 @@ pub(crate) struct Knobs {
     /// The chat list waits this long for its folder checks; a folder that has not answered by then
     /// (a hung network mount) shows what it showed last.
     pub(crate) folder_check_wait: Duration,
+    pub(crate) check_read: Duration,
     /// An agent that started or ended a turn this recently still makes its folder busy for a new
     /// chat: it is likely to get the next message.
     pub(crate) busy_settle: Duration,
@@ -330,6 +331,7 @@ impl Knobs {
     pub(crate) const STANDARD: Knobs = Knobs {
         outbox_bytes: 4 * 1024 * 1024,
         folder_check_wait: Duration::from_secs(1),
+        check_read: Duration::from_secs(60),
         busy_settle: Duration::from_secs(15),
         check_minute: Duration::from_secs(60),
         rules_answer: Duration::from_secs(5 * 60),
@@ -1362,7 +1364,8 @@ impl SessionManager {
                 attachments,
                 ..Default::default()
             };
-            self.prepare_composer_input(chat_id, input).await?
+            let (text,parts,_) = self.prepare_composer_input(chat_id, input).await?;
+            (text, parts)
         };
         let speed = speed.map_or(PromptSpeed::Ordinary, PromptSpeed::Exactly);
         self.ask(chat_id, |reply| ChatMsg::Send {
@@ -1951,7 +1954,13 @@ impl SessionManager {
             self.kill_all_now();
         }
         let left = deadline.saturating_sub(started.elapsed());
-        tokio::join!(self.shared().checks.all_ended(left.min(Duration::from_secs(2))), self.shared().rules.finish(left), self.shared().side.finish(left));
+        tokio::join!(
+            self.shared()
+                .checks
+                .all_ended(left.min(Duration::from_secs(2))),
+            self.shared().rules.finish(left),
+            self.shared().side.finish(left)
+        );
         // The agents' model lists learned since the last save, before the store closes.
         let _ = tokio::time::timeout(
             Duration::from_secs(1),

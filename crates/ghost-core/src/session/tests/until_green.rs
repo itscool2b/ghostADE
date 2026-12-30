@@ -125,7 +125,7 @@ impl Chat {
         )
         .await
         .expect("a message for the agent");
-        let LoggedCommand::Prompt { turn_id, parts } = got else {
+        let LoggedCommand::Prompt { turn_id, parts, .. } = got else {
             unreachable!("asked for a prompt");
         };
         let text = parts

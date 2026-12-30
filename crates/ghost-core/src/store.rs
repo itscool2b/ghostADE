@@ -69,11 +69,11 @@ use crate::profile::Profile;
 use crate::time::now_millis;
 
 pub use copies::Copies;
-pub use shrink::{Fullness, NotShrunk, Shrinking, Shrunk};
-pub(crate) use shrink::{Means, Smaller, fullness, make as make_smaller};
 use copies::{Rules, Safe};
 use lock::OpenLock;
 use recovery::Recovery;
+pub use shrink::{Fullness, NotShrunk, Shrinking, Shrunk};
+pub(crate) use shrink::{Means, Smaller, fullness, make as make_smaller};
 
 /// The schema version this build reads and writes; equals the number of migrations.
 pub const SCHEMA_VERSION: u32 = 27;

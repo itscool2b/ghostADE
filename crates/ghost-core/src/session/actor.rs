@@ -1213,11 +1213,14 @@ impl ChatActor {
             None => {
                 let catalog = spec.as_ref().and_then(|spec| shared.catalogs.get(spec.id));
                 (
-                    agent_session
-                        .as_ref()
-                        .map_or(super::added_agents::first_access(&shared.deps.detector, &chat.agent_id, defaults.autonomy_for(marks.loose)), |session| {
-                            session.autonomy
-                        }),
+                    agent_session.as_ref().map_or(
+                        super::added_agents::first_access(
+                            &shared.deps.detector,
+                            &chat.agent_id,
+                            defaults.autonomy_for(marks.loose),
+                        ),
+                        |session| session.autonomy,
+                    ),
                     controls::preferences(agent_session.as_ref()),
                     initial_options(
                         agent_session.as_ref(),
@@ -1809,7 +1812,14 @@ impl ChatActor {
                 reply,
             } => {
                 let before = self.steered.len();
-                self.steer(expected_turn_id, text, parts, PromptOrigin::Person, None, reply);
+                self.steer(
+                    expected_turn_id,
+                    text,
+                    parts,
+                    PromptOrigin::Person,
+                    None,
+                    reply,
+                );
                 if self.steered.len() > before {
                     self.person_ends_watch("You wrote in this chat");
                 }
@@ -1853,17 +1863,20 @@ impl ChatActor {
                 drop(reply.send(result));
             }
             ChatMsg::SendNow { prompt_id, reply } => match self.steerable(&prompt_id) {
-                Some(at) => { self.person_took_over(); self.person_ends_watch("You wrote in this chat"); self.steer_queued(at, reply) },
+                Some(at) => {
+                    self.person_took_over();
+                    self.person_ends_watch("You wrote in this chat");
+                    self.steer_queued(at, reply)
+                }
                 None => {
                     let result = self.send_now(&prompt_id);
-                if result.is_ok() {
-                    self.person_took_over();
-                    if !self.is_fix(&prompt_id) {
-                        self.person_ends_watch("You wrote in this chat");
+                    if result.is_ok() {
+                        self.person_took_over();
+                        if !self.is_fix(&prompt_id) {
+                            self.person_ends_watch("You wrote in this chat");
+                        }
                     }
-                }
-                drop(reply.send(result));
-
+                    drop(reply.send(result));
                 }
             },
             ChatMsg::Interrupt { reply } => {
@@ -3275,7 +3288,10 @@ impl ChatActor {
         let Some(commands) = self.driver.as_ref().map(|driver| driver.commands.clone()) else {
             return;
         };
-        let speed = self.pace_of(prompt.origin, prompt.speed.clone()).rule().clone();
+        let speed = self
+            .pace_of(prompt.origin, prompt.speed.clone())
+            .rule()
+            .clone();
         self.open_turn(
             &prompt,
             &turn_id,
@@ -7014,27 +7030,27 @@ The person continues this conversation here, in your terminal. Reply only that y
             };
             let mut held = Vec::new();
             for row in gone_on.stood_for(row) {
-            held.push(row.id.clone());
-            let at = self
-                .queue
-                .iter()
-                .position(|queued| (queued.created_at, &queued.id) > (row.created_at, &row.id))
-                .unwrap_or(self.queue.len());
-            self.queue.insert(at, row.clone());
-            // Listed again at once, held: the queue shows what waits, and what is typed meanwhile
-            // goes behind it in plain sight.
-            self.push(
-                GhostEvent::PromptLifecycle {
-                    prompt_id: row.id.clone(),
-                    state: PromptState::Queued,
-                    preview: Some(cap_chars(row.text.clone(), PREVIEW_CHARS)),
-                    held: Some(true),
-                    origin: ghost_origin(row.origin),
-                    place: u32::try_from(at).ok(),
-                },
-                None,
-            );
-            self.queue_op(Op::QueuePut(row));
+                held.push(row.id.clone());
+                let at = self
+                    .queue
+                    .iter()
+                    .position(|queued| (queued.created_at, &queued.id) > (row.created_at, &row.id))
+                    .unwrap_or(self.queue.len());
+                self.queue.insert(at, row.clone());
+                // Listed again at once, held: the queue shows what waits, and what is typed meanwhile
+                // goes behind it in plain sight.
+                self.push(
+                    GhostEvent::PromptLifecycle {
+                        prompt_id: row.id.clone(),
+                        state: PromptState::Queued,
+                        preview: Some(cap_chars(row.text.clone(), PREVIEW_CHARS)),
+                        held: Some(true),
+                        origin: ghost_origin(row.origin),
+                        place: u32::try_from(at).ok(),
+                    },
+                    None,
+                );
+                self.queue_op(Op::QueuePut(row));
             }
             let cause = if auth {
                 HoldCause::SignIn

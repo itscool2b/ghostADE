@@ -45,7 +45,7 @@ export function autonomyDetail(autonomy: Autonomy, chosen = true, added = false)
     : `${LEVEL_DETAIL[autonomy]} Chats without a folder start on ${autonomyLabel(
         "auto_edit",
       )} until you choose a level here.`;
-  return added && autonomy !== "ask" ? detail+" An agent you added starts at Ask." : detail;
+  return added && autonomy !== "ask" ? detail + " An agent you added starts at Ask." : detail;
 }
 
 /**
@@ -253,7 +253,11 @@ export function GeneralPage({
           ) : null}
           <Row
             title="Autonomy"
-            detail={autonomyDetail(general.default_autonomy, general.default_autonomy_chosen, addsAgents(agents))}
+            detail={autonomyDetail(
+              general.default_autonomy,
+              general.default_autonomy_chosen,
+              addsAgents(agents),
+            )}
           >
             <fieldset className="g-segmented settings-control" disabled={disabled}>
               <legend className="sr-only">Autonomy</legend>

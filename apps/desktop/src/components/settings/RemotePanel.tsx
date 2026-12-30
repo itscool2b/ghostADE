@@ -427,7 +427,9 @@ export function RemotePanel({
   };
   // This computer reaching another needs neither its own remote access nor its own plan.
   const outward = tab === "computers";
-  const shut = outward ? others.unavailable !== null : status === null || (blocked !== null && tab !== "bots");
+  const shut = outward
+    ? others.unavailable !== null
+    : status === null || (blocked !== null && tab !== "bots");
   const counts: Readonly<Record<Tab, number>> = {
     devices: devices.length,
     bots: bots.length,

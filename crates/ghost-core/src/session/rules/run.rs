@@ -14,7 +14,9 @@ use ghost_drivers::driver::{
 use ghost_process::ShutdownPlan;
 use ghost_protocol::session::{Availability, ConfigValue};
 use ghost_protocol::side_chat::SideChoice;
-use ghost_protocol::{DriverKind, ToolKind, Autonomy, ErrorKind, GhostEvent, PromptPart, StopReason};
+use ghost_protocol::{
+    Autonomy, DriverKind, ErrorKind, GhostEvent, PromptPart, StopReason, ToolKind,
+};
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -94,13 +96,20 @@ async fn answer(shared: &Shared, reader: Reader<'_>, question: String) -> Result
     let (env, launch) = with_account(deps.env.get().await, launch, account.as_ref());
     let files = controls.is_some();
     let server = if files && matches!(spec.kind, DriverKind::Codex | DriverKind::Pi) {
-        Some(crate::files_service::server(&[folder.to_string_lossy().into_owned()])
-            .ok_or_else(|| "Ghost could not start its file reader. Restart Ghost and try again.".to_owned())?)
+        Some(
+            crate::files_service::server(&[folder.to_string_lossy().into_owned()]).ok_or_else(
+                || "Ghost could not start its file reader. Restart Ghost and try again.".to_owned(),
+            )?,
+        )
     } else {
         None
     };
     if files {
-        if !folder.is_absolute() || !tokio::fs::metadata(&folder).await.is_ok_and(|path| path.is_dir()) {
+        if !folder.is_absolute()
+            || !tokio::fs::metadata(&folder)
+                .await
+                .is_ok_and(|path| path.is_dir())
+        {
             return Err("The chat's folder is unavailable on this computer.".into());
         }
     } else {
@@ -110,14 +119,21 @@ async fn answer(shared: &Shared, reader: Reader<'_>, question: String) -> Result
             .map_err(|_| "Ghost could not make an empty folder for it.".to_owned())?
             .map_err(|error| format!("Ghost could not make an empty folder for it: {error}"))?;
     }
-    let mut desired: std::collections::BTreeMap<String,ConfigValue> = model
-        .into_iter().map(|(option, value)| (option,ConfigValue::Choice{value})).collect();
-    if let Some(choice)=controls {
-        if let Some(effort)=choice.effort {
-            desired.insert("effort".into(),ConfigValue::Choice{value:effort});
+    let mut desired: std::collections::BTreeMap<String, ConfigValue> = model
+        .into_iter()
+        .map(|(option, value)| (option, ConfigValue::Choice { value }))
+        .collect();
+    if let Some(choice) = controls {
+        if let Some(effort) = choice.effort {
+            desired.insert("effort".into(), ConfigValue::Choice { value: effort });
         }
         if matches!(spec.kind, DriverKind::Claude | DriverKind::Codex) {
-            desired.insert("speed".into(),ConfigValue::Choice{value:choice.speed.unwrap_or_else(||"standard".into())});
+            desired.insert(
+                "speed".into(),
+                ConfigValue::Choice {
+                    value: choice.speed.unwrap_or_else(|| "standard".into()),
+                },
+            );
         }
     }
     let setup = SessionSetup {
@@ -299,7 +315,8 @@ async fn heard(
             DriverEvent::Event {
                 event: GhostEvent::ToolUpdate(update),
                 ..
-            } if files && matches!(update.kind, None | Some(ToolKind::Read | ToolKind::Search)) => {}
+            } if files && matches!(update.kind, None | Some(ToolKind::Read | ToolKind::Search)) => {
+            }
             DriverEvent::Event {
                 event: GhostEvent::ToolCall(_) | GhostEvent::ToolUpdate(_),
                 ..
@@ -353,7 +370,11 @@ async fn heard(
             && let Some(text) = question.take()
         {
             let _ = agent.commands.send(DriverCommand::Prompt {
-                speed: if files { ghost_drivers::driver::PromptSpeed::Chosen } else { ghost_drivers::driver::PromptSpeed::Ordinary },
+                speed: if files {
+                    ghost_drivers::driver::PromptSpeed::Chosen
+                } else {
+                    ghost_drivers::driver::PromptSpeed::Ordinary
+                },
                 turn: TurnRef {
                     turn_id: turn.clone(),
                 },

@@ -46,16 +46,26 @@ impl Place {
             )
             .expect("chat");
             for seq in 0..MESSAGES {
-                let text = format!("{chat} {seq} ").repeat(40 + usize::try_from(seq).expect("seq") * 9);
+                let text =
+                    format!("{chat} {seq} ").repeat(40 + usize::try_from(seq).expect("seq") * 9);
                 tx.execute(
                     "INSERT INTO events (id, chat_id, seq, kind, payload, created_at, device_id) \
                      VALUES (?1, ?2, ?3, 'message', ?4, 1, 'dev')",
-                    params![format!("event-{chat}-{seq}"), format!("chat-{chat}"), seq, text],
+                    params![
+                        format!("event-{chat}-{seq}"),
+                        format!("chat-{chat}"),
+                        seq,
+                        text
+                    ],
                 )
                 .expect("event");
                 tx.execute(
                     "INSERT INTO message_fts (chat_id, message_id, text) VALUES (?1, ?2, ?3)",
-                    params![format!("chat-{chat}"), format!("m-{chat}-{seq}"), &text[..40]],
+                    params![
+                        format!("chat-{chat}"),
+                        format!("m-{chat}-{seq}"),
+                        &text[..40]
+                    ],
                 )
                 .expect("search");
             }
@@ -83,7 +93,13 @@ impl Place {
     fn beside(&self) -> Vec<String> {
         let mut names: Vec<String> = fs::read_dir(self.db.parent().expect("profile"))
             .expect("folder")
-            .map(|entry| entry.expect("entry").file_name().to_string_lossy().into_owned())
+            .map(|entry| {
+                entry
+                    .expect("entry")
+                    .file_name()
+                    .to_string_lossy()
+                    .into_owned()
+            })
             .filter(|name| !matches!(name.as_str(), "aura.db" | "aura.db.lock" | "backups"))
             .collect();
         names.sort();
@@ -198,7 +214,13 @@ fn the_file_gets_smaller_and_nothing_is_lost() {
     let full = fullness(store.conn()).expect("fullness");
     assert_eq!(full.bytes, place.bytes());
     assert!(full.empty > full.bytes / 3, "{full:?}");
-    let settings = ["page_size", "auto_vacuum", "encoding", "user_version", "application_id"];
+    let settings = [
+        "page_size",
+        "auto_vacuum",
+        "encoding",
+        "user_version",
+        "application_id",
+    ];
     let of = |conn: &Connection| settings.map(|name| pragma(conn, name));
     let before = of(store.conn());
 
@@ -218,20 +240,28 @@ fn the_file_gets_smaller_and_nothing_is_lost() {
 
     assert_eq!(everything(store.conn()), had);
     assert_eq!(of(store.conn()), before);
-    assert_eq!(pragma(store.conn(), "journal_mode"), "Text([119, 97, 108])", "wal");
+    assert_eq!(
+        pragma(store.conn(), "journal_mode"),
+        "Text([119, 97, 108])",
+        "wal"
+    );
     assert_eq!(pragma(store.conn(), "foreign_keys"), "Integer(1)");
     let now = fullness(store.conn()).expect("fullness");
     assert_eq!(now.empty, 0);
     assert!(now.bytes <= full.bytes - full.empty, "{now:?} of {full:?}");
     let found: i64 = store
         .conn()
-        .query_row("SELECT count(*) FROM message_fts WHERE message_fts MATCH '\"3\"'", [], |row| {
-            row.get(0)
-        })
+        .query_row(
+            "SELECT count(*) FROM message_fts WHERE message_fts MATCH '\"3\"'",
+            [],
+            |row| row.get(0),
+        )
         .expect("search");
     assert!(found > 0, "the search still finds");
     let told = told.into_inner().expect("told");
-    assert!(matches!(told.first(), Some(Shrinking::Writing { bytes: 0, of }) if *of == full.bytes - full.empty));
+    assert!(
+        matches!(told.first(), Some(Shrinking::Writing { bytes: 0, of }) if *of == full.bytes - full.empty)
+    );
     assert_eq!(told.last(), Some(&Shrinking::Checking));
 
     // The store goes on on the new file, and nothing of the old one is left.
@@ -331,7 +361,11 @@ fn stop_ends_it_at_once_and_removes_what_was_written() {
         },
     );
     assert_eq!(made.err(), Some(NotShrunk::Stopped));
-    assert!(began.elapsed() < Duration::from_secs(15), "{:?}", began.elapsed());
+    assert!(
+        began.elapsed() < Duration::from_secs(15),
+        "{:?}",
+        began.elapsed()
+    );
     assert_eq!(place.beside(), ["aura.db-shm", "aura.db-wal"]);
     assert_eq!(everything(store.conn()), had);
 }
@@ -494,7 +528,11 @@ fn the_old_file_comes_back_when_the_new_one_does_not_open() {
     save(store.conn(), "just now");
     let had = everything(store.conn());
     let made = smaller(&place).expect("made");
-    fs::write(place.named(NEW), b"this is not a database at all, not even close to one").expect("break it");
+    fs::write(
+        place.named(NEW),
+        b"this is not a database at all, not even close to one",
+    )
+    .expect("break it");
     let (store, outcome) = store.put_in_place(made);
     assert!(matches!(outcome, Err(NotShrunk::Failed(_))), "{outcome:?}");
     let store = store.expect("open");
@@ -526,7 +564,11 @@ fn it_works_on_a_disk_without_second_names() {
     assert!(place.bytes() < bytes);
     // And there, too, the old one comes back.
     let made = smaller(&place).expect("made");
-    fs::write(place.named(NEW), b"this is not a database at all, not even close to one").expect("break it");
+    fs::write(
+        place.named(NEW),
+        b"this is not a database at all, not even close to one",
+    )
+    .expect("break it");
     let (store, outcome) = store.put_in_place_with(made, &refuse);
     assert!(outcome.is_err());
     let store = store.expect("open");
@@ -695,7 +737,12 @@ fn a_rehearsal_with_a_large_file() {
             tx.execute(
                 "INSERT INTO events (id, chat_id, seq, kind, payload, created_at, device_id) \
                  VALUES (?1, ?2, ?3, 'tool_update', ?4, 1, 'dev')",
-                params![format!("event-{chat}-{seq}"), format!("chat-{chat}"), seq, format!("{chat} {seq} {text}")],
+                params![
+                    format!("event-{chat}-{seq}"),
+                    format!("chat-{chat}"),
+                    seq,
+                    format!("{chat} {seq} {text}")
+                ],
             )
             .expect("event");
         }
@@ -703,7 +750,10 @@ fn a_rehearsal_with_a_large_file() {
     tx.commit().expect("commit");
     store
         .conn()
-        .execute("DELETE FROM events WHERE CAST(substr(chat_id, 6) AS INTEGER) % 2 = 0", [])
+        .execute(
+            "DELETE FROM events WHERE CAST(substr(chat_id, 6) AS INTEGER) % 2 = 0",
+            [],
+        )
         .expect("delete");
     store
         .conn()
@@ -711,7 +761,12 @@ fn a_rehearsal_with_a_large_file() {
         .expect("fold");
     let full = fullness(store.conn()).expect("fullness");
     let free = room::free(place.db.parent().expect("folder")).expect("room");
-    eprintln!("{} with {} empty, {} free", words(full.bytes), words(full.empty), words(free));
+    eprintln!(
+        "{} with {} empty, {} free",
+        words(full.bytes),
+        words(full.empty),
+        words(free)
+    );
     let began = Instant::now();
     if std::env::var_os("GHOST_REHEARSAL_FULL").is_some() {
         // The disk says it has the room, and has not.
@@ -726,7 +781,10 @@ fn a_rehearsal_with_a_large_file() {
             },
         );
         assert_eq!(made.err(), Some(NotShrunk::DiskFull));
-        assert_eq!(room::free(place.db.parent().expect("folder")).expect("room"), free);
+        assert_eq!(
+            room::free(place.db.parent().expect("folder")).expect("room"),
+            free
+        );
         return;
     }
     let made = smaller(&place).expect("made");
@@ -736,6 +794,10 @@ fn a_rehearsal_with_a_large_file() {
     eprintln!(
         "copied and read back in {copied:?}, put in place in {:?}, {} now",
         began.elapsed() - copied,
-        words(fullness(store.expect("open").conn()).expect("fullness").bytes)
+        words(
+            fullness(store.expect("open").conn())
+                .expect("fullness")
+                .bytes
+        )
     );
 }

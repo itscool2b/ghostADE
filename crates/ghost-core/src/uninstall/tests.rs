@@ -488,7 +488,14 @@ fn the_profiles_a_cleanup_removes_name_what_they_keep_in_secure_storage() {
     );
     assert_eq!(
         secret_ids(&targets.data_roots),
-        ["a", "b", "c", "e", "linear-0123456789abcdef", "project-env-key:d"]
+        [
+            "a",
+            "b",
+            "c",
+            "e",
+            "linear-0123456789abcdef",
+            "project-env-key:d"
+        ]
     );
     assert_eq!(secret_ids(&Targets::data_folder(chosen).data_roots), ["e"]);
 }

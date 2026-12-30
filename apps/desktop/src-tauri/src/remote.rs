@@ -838,7 +838,11 @@ impl AppBackend {
     ///
     /// The project's and Settings' are the person's own choice, whoever starts the chat. One they
     /// removed since counts no more, and one they added is never picked by itself.
-    async fn agent_for(&self, folder_id: Option<&str>, asked: Option<&str>) -> Result<String, AppError> {
+    async fn agent_for(
+        &self,
+        folder_id: Option<&str>,
+        asked: Option<&str>,
+    ) -> Result<String, AppError> {
         let sessions = self.sessions()?;
         if let Some(agent) = asked {
             if self.links {
@@ -858,11 +862,16 @@ impl AppBackend {
                 .iter()
                 .find(|project| project.folders.iter().any(|folder| folder.id == folder_id))
                 .ok_or_else(|| AppError::invalid_argument("That folder is no longer here."))?;
-            if let Some(agent) = project.default_agent.as_ref().filter(|agent| sessions.has_agent(agent)) {
+            if let Some(agent) = project
+                .default_agent
+                .as_ref()
+                .filter(|agent| sessions.has_agent(agent))
+            {
                 return Ok(agent.clone());
             }
         }
-        if let Some(agent) = default_agent(&self.state()).filter(|agent| sessions.has_agent(agent)) {
+        if let Some(agent) = default_agent(&self.state()).filter(|agent| sessions.has_agent(agent))
+        {
             return Ok(agent);
         }
         sessions

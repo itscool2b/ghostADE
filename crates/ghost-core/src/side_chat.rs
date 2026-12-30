@@ -116,7 +116,8 @@ impl Told {
             .iter()
             .map(|location| location.path.as_str())
             .collect();
-        let named = |text: &str| cut(text.lines().next().unwrap_or_default(), LINE_BYTES).to_owned();
+        let named =
+            |text: &str| cut(text.lines().next().unwrap_or_default(), LINE_BYTES).to_owned();
         let title = named(call.title.trim());
         let what = match (call.kind, paths.as_slice()) {
             (ToolKind::Read, [path]) => format!("read {path}"),
@@ -173,7 +174,11 @@ impl Told {
                 Ok(())
             }
             Told::Waits(text) => {
-                writeln!(out, "- waits for the person: {}", clip(text.trim(), ERROR_BYTES))
+                writeln!(
+                    out,
+                    "- waits for the person: {}",
+                    clip(text.trim(), ERROR_BYTES)
+                )
             }
             Told::Wrong(text) => writeln!(out, "- went wrong: {}", clip(text.trim(), ERROR_BYTES)),
             Told::Steps(steps) => {
@@ -234,11 +239,7 @@ pub(crate) struct Record {
 
 /// `turns`, oldest first, within `budget` bytes. The newest turns are kept, each whole; of one that is
 /// too long by itself its question and its end.
-pub(crate) fn record(
-    turns: &[ToldTurn],
-    budget: usize,
-    name: &dyn Fn(&str) -> String,
-) -> Record {
+pub(crate) fn record(turns: &[ToldTurn], budget: usize, name: &dyn Fn(&str) -> String) -> Record {
     let mut kept: Vec<String> = Vec::new();
     let mut used = 0;
     let mut left_out = false;
@@ -278,7 +279,13 @@ const EARLIER: &str = "[Earlier steps of this turn are left out here.]\n";
 fn whole(turn: &ToldTurn, agent: &str) -> String {
     let mut text = heading(turn, agent);
     for (index, item) in turn.items.iter().enumerate() {
-        if turn.cut && index == usize::from(matches!(turn.items.first().map(|item| &item.what), Some(Told::Asked { .. }))) {
+        if turn.cut
+            && index
+                == usize::from(matches!(
+                    turn.items.first().map(|item| &item.what),
+                    Some(Told::Asked { .. })
+                ))
+        {
             text.push_str(EARLIER);
         }
         item.what.write(agent, &mut text);
@@ -561,7 +568,11 @@ mod tests {
         let mut command = call(ToolKind::Execute, ToolStatus::InProgress);
         command.raw_input = Some(json!({"command": "npm test"}));
         let turns = [
-            turn(1, "completed", vec![asked("Fix the crash"), said("a", "Fixed.")]),
+            turn(
+                1,
+                "completed",
+                vec![asked("Fix the crash"), said("a", "Fixed.")],
+            ),
             turn(
                 2,
                 "running",
@@ -665,8 +676,16 @@ mod tests {
         let mut items = vec![asked("What was asked")];
         items.extend((0..500).map(|n| said(&format!("m{n}"), &format!("message {n}"))));
         let huge = turn(4, "running", items);
-        let told = record(&[turn(3, "completed", vec![asked("Before")]), huge], 2000, &name);
-        assert!(told.left_out && told.text.len() <= 2000, "{}", told.text.len());
+        let told = record(
+            &[turn(3, "completed", vec![asked("Before")]), huge],
+            2000,
+            &name,
+        );
+        assert!(
+            told.left_out && told.text.len() <= 2000,
+            "{}",
+            told.text.len()
+        );
         assert!(told.text.contains("What was asked") && told.text.contains("message 499"));
         assert!(told.text.contains(EARLIER) && !told.text.contains("message 0\n"));
         assert!(!told.text.contains("Before"));
@@ -675,7 +694,10 @@ mod tests {
         let mut read = turn(5, "running", vec![asked("Go"), said("m", "At it")]);
         read.cut = true;
         let told = record(&[read], 2000, &name);
-        assert!(told.text.contains(&format!("Go\n\n{EARLIER}Claude Code:\nAt it")));
+        assert!(
+            told.text
+                .contains(&format!("Go\n\n{EARLIER}Claude Code:\nAt it"))
+        );
     }
 
     #[test]
@@ -686,7 +708,10 @@ mod tests {
         assert!(short.starts_with("文文") && short.ends_with("文文"));
         assert!(short.contains("characters left out here"));
         let kept = short.matches('文').count();
-        assert!(short.contains(&format!("[{} characters", 1000 - kept)), "{short}");
+        assert!(
+            short.contains(&format!("[{} characters", 1000 - kept)),
+            "{short}"
+        );
     }
 
     #[test]
@@ -718,7 +743,9 @@ mod tests {
             reads_through_ghost: false,
             ..place
         });
-        assert!(copy.contains("a copy of a conversation") && copy.contains("not working right now"));
+        assert!(
+            copy.contains("a copy of a conversation") && copy.contains("not working right now")
+        );
         assert!(!copy.contains("ghost_files") && !copy.contains("It also has"));
     }
 

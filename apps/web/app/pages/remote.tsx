@@ -777,30 +777,30 @@ function ListScreen({
       {inGhost() ? (
         <h1 className="sr-only">{name}</h1>
       ) : (
-      <header className="remote-bar">
-        {installed ? (
-          <span className="remote-mark">
-            <LinkGhost state={state} />
-          </span>
-        ) : (
-          <a className="remote-mark" href="/" aria-label="Ghost">
-            <LinkGhost state={state} />
-          </a>
-        )}
-        <div className="remote-bar-title">
-          <h1>{name}</h1>
-          <LinkState state={state} />
-        </div>
-        <button
-          type="button"
-          className="remote-icon"
-          aria-label="This computer"
-          aria-expanded={menu}
-          onClick={() => setMenu(!menu)}
-        >
-          <Dots />
-        </button>
-      </header>
+        <header className="remote-bar">
+          {installed ? (
+            <span className="remote-mark">
+              <LinkGhost state={state} />
+            </span>
+          ) : (
+            <a className="remote-mark" href="/" aria-label="Ghost">
+              <LinkGhost state={state} />
+            </a>
+          )}
+          <div className="remote-bar-title">
+            <h1>{name}</h1>
+            <LinkState state={state} />
+          </div>
+          <button
+            type="button"
+            className="remote-icon"
+            aria-label="This computer"
+            aria-expanded={menu}
+            onClick={() => setMenu(!menu)}
+          >
+            <Dots />
+          </button>
+        </header>
       )}
       {menu ? <HostMenu client={client} state={state} onClose={() => setMenu(false)} /> : null}
       <div className="remote-list">

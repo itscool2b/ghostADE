@@ -603,7 +603,7 @@ async fn a_look_that_comes_to_nothing_says_why_and_the_next_reads_the_same() {
         }))
     };
     let sign_in = || {
-        told(DriverEvent::AuthRequired(AuthPrompt {
+        told(DriverEvent::AuthRequired(AuthPrompt {methods: Vec::new(), 
             message: "Sign in".into(),
             commands: Vec::new(),
         }))

@@ -13,7 +13,6 @@ mod rights;
 use super::worktree_guards::enable_worktree_fixture;
 use super::*;
 use crate::agent_terminals::AgentTerminals;
-use crate::chatstore::checks::{Command, Reply};
 use crate::session::checks::Asker;
 use ghost_drivers::driver::LoggedCommand;
 use ghost_drivers::testing::ScriptHandle;
@@ -121,29 +120,9 @@ async fn add(rig: &Rig, project: &str, input: CheckInput) -> ProjectChecks {
         .save_check(Asker::Person, project, input)
         .await
         .expect("the check is added");
-    // On a busy computer what it runs may be read only after the save.
-    for check in &page.checks {
-        known(rig, &check.id).await;
-    }
+    // Wait for the same scan a saved check triggers in the background.
+    rig.manager.checks_added().await;
     page
-}
-
-/// Waits until it is written down what a check was added with.
-async fn known(rig: &Rig, id: &str) {
-    let deadline = tokio::time::Instant::now() + PATIENCE;
-    loop {
-        let known = Command::Known(vec![id.to_owned()]);
-        if let Ok(Reply::Known(known)) = rig.manager.checks_store(known).await
-            && known.get(id).is_some_and(|texts| !texts.is_empty())
-        {
-            return;
-        }
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "nothing is known of a check"
-        );
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
 }
 
 /// How many turns' beginnings the engine has read, and how many ends it has looked at.

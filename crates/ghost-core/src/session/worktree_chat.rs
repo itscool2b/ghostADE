@@ -283,7 +283,8 @@ impl SessionManager {
         token: &str,
         choices: StartChoices,
     ) -> Result<WorktreeChatResult, SessionError> {
-        self.apply_worktree_chat_owned(token, None, true, choices).await
+        self.apply_worktree_chat_owned(token, None, true, choices)
+            .await
     }
 
     /// [`worktree_chat_apply`](Self::worktree_chat_apply) without starting the agent: a project's

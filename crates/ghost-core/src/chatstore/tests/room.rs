@@ -115,7 +115,9 @@ async fn the_chats_are_added_up_by_who_wrote_and_how_old_they_are() {
         ]
     );
     assert!(
-        told[..told.len() - 1].iter().all(|weight| !weight.done && weight.read < 100),
+        told[..told.len() - 1]
+            .iter()
+            .all(|weight| !weight.done && weight.read < 100),
         "it is done once"
     );
     assert!(fixture.store.shutdown(Duration::from_secs(20)).await);
@@ -443,7 +445,13 @@ async fn closing_ends_it() {
     let folder = folder.parent().expect("profile");
     let left: Vec<String> = std::fs::read_dir(folder)
         .expect("folder")
-        .map(|entry| entry.expect("entry").file_name().to_string_lossy().into_owned())
+        .map(|entry| {
+            entry
+                .expect("entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
         .filter(|name| name.starts_with("aura.db") && name != "aura.db" && name != "aura.db.lock")
         .collect();
     assert_eq!(left, Vec::<String>::new());
@@ -462,7 +470,9 @@ async fn a_damaged_store_keeps_its_file() {
         "{}",
     );
     marked.expect("mark");
-    let refused = shrink(store, |_| {}).await.expect_err("it waits for its repair");
+    let refused = shrink(store, |_| {})
+        .await
+        .expect_err("it waits for its repair");
     assert!(refused.to_string().contains("Restart Ghost"), "{refused}");
     assert!(store.shutdown(Duration::from_secs(20)).await);
 }

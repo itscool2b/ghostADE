@@ -453,7 +453,7 @@ impl SessionManager {
     }
 
     /// The words shown, the parts the agent is given, and the first issue among them.
-    async fn prepare_composer_input(
+    pub(super) async fn prepare_composer_input(
         &self,
         chat_id: &str,
         input: ComposerInput,

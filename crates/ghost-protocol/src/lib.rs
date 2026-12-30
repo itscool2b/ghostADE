@@ -17,8 +17,8 @@ pub mod activity;
 pub mod added;
 pub mod agents;
 pub mod changes;
-pub mod checks;
 pub mod chat_import;
+pub mod checks;
 pub mod commands;
 pub mod composer;
 pub mod conversation;
@@ -37,8 +37,8 @@ pub mod project_tools;
 pub mod pulls;
 pub mod remote;
 pub mod repository_publication;
-pub mod schedules;
 pub mod rules;
+pub mod schedules;
 pub mod search;
 pub mod session;
 pub mod setup_actions;
@@ -955,6 +955,11 @@ pub struct SessionInfo {
     /// while it is stopped, since its next start signs in with it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account_switch: Option<Box<AccountSwitch>>,
+    /// The speed the turn under way runs at ("Fast"), when the agent said it is faster than
+    /// standard. What the chat chose is in its options; this is what happens.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub speed: Option<String>,
     /// A usage limit holds the chat, and it is known when it can go on. Absent: no limit holds it,
     /// or nobody said when the limit ends.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -975,11 +980,6 @@ pub struct GoesOn {
     /// Ghost goes on by itself then. `false`: the person may ask for it.
     #[serde(default)]
     pub planned: bool,
-    /// The speed the turn under way runs at ("Fast"), when the agent said it is faster than
-    /// standard. What the chat chose is in its options; this is what happens.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[specta(optional)]
-    pub speed: Option<String>,
 }
 
 /// A continue on another account still to finish: the chat's next start signs in with it.
