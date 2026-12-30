@@ -19,6 +19,7 @@ import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "./engines.mjs";
+import { freePort } from "./preview-server.mjs";
 import { address, SURFACES, settle, shown } from "./surfaces.mjs";
 
 const args = process.argv.slice(2);
@@ -30,7 +31,8 @@ const flag = (name, fallback) => {
 const label = flag("label", "now");
 const only = (flag("only", "") || "").split(",").filter(Boolean);
 const themes = flag("themes", "dark,light").split(",").filter(Boolean);
-const port = Number(flag("port", "1481"));
+/** A free one, so that two runs never look at each other's pages. */
+const port = Number(flag("port", "")) || (await freePort());
 const workers = Number(flag("workers", "4"));
 
 const [width, height] = flag("size", "1440x900").split("x").map(Number);
