@@ -1815,7 +1815,12 @@ async function readerGoesFirst(context, engine) {
     say([ev.turnEnded("next"), ev.turnStarted("written"), ev.user("written-user", "Write on.")]);
     window.__write(80);
     window.__rests = false;
-    window.setInterval(() => window.__rests || window.__write(1), 50);
+    window.__lines = 0;
+    window.setInterval(() => {
+      if (window.__rests) return;
+      window.__write(1);
+      window.__lines += 1;
+    }, 50);
   });
   await count();
   await page.evaluate(() => {
@@ -1918,7 +1923,11 @@ async function readerGoesFirst(context, engine) {
     await latest.waitFor({ state: "detached" });
     await page.waitForFunction(() => window.__asked > 4);
     await act();
-    await page.waitForTimeout(250);
+    // Five lines while the reader is away. On a busy Mac a quarter second can end
+    // before WebKit has run the interval or drawn the way back to the end.
+    const since = await page.evaluate(() => window.__lines);
+    await page.waitForFunction((from) => window.__lines >= from + 5, since);
+    await latest.waitFor({ state: "visible" });
     assert.equal(
       await page.evaluate(() => window.__asked),
       0,

@@ -1193,7 +1193,16 @@ try {
                 : `${url}/?preview=${preview}&theme=${theme}${values.glass ? `&glass=acrylic&backdrop=${values.glass}` : ""}`,
             );
             await page.waitForLoadState("networkidle").catch(() => {});
-            await page.evaluate(() => document.fonts.ready);
+            // Ask for layout in this document before checking its fonts. A pending
+            // fonts.ready promise has held an entire run across page changes. The
+            // page timeout applies to waitForFunction, not to a promise in evaluate.
+            await page.waitForFunction(() => {
+              document.documentElement.getBoundingClientRect();
+              for (const face of document.fonts) {
+                if (face.status === "error") throw new Error(`Font failed to load: ${face.family}`);
+              }
+              return document.fonts.status === "loaded";
+            });
             await page.waitForTimeout(900);
             if (view) {
               await OPENERS[view](page);
