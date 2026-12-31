@@ -65,13 +65,26 @@ async fn steering_saves_exact_input_before_delivery_and_preserves_accepted_conte
             text: "Focus on tests".into()
         }]
     );
+    // The reply is from the driver. A direct saved read uses a second channel
+    // and can overtake the actor's writes. Read the live chat through the actor first.
+    let history = rig
+        .manager
+        .history(&chat, u32::MAX, Some(64 * 1024))
+        .await
+        .unwrap();
+    assert_eq!(history.unsaved_from, None);
+    let message_id = ack.message_id;
+    let check = message_id.clone();
+    let (report, saved) = tokio::sync::oneshot::channel();
     rig.store.with_store(move |store| {
-        let (state,json): (String,String) = store.conn().query_row("SELECT state,parts_json FROM steering_inputs WHERE message_id=?1",[&ack.message_id],|row| Ok((row.get(0)?,row.get(1)?))).unwrap();
-        assert_eq!(state,"accepted");
-        assert_eq!(serde_json::from_str::<Vec<PromptPart>>(&json).unwrap(),parts);
-        let pending: bool = store.conn().query_row("SELECT EXISTS(SELECT 1 FROM events WHERE kind='steering_status' AND json_extract(payload,'$.message_id')=?1 AND json_extract(payload,'$.state')='pending')",[&ack.message_id],|row| row.get(0)).unwrap();
-        assert!(pending);
+        let pending: bool = store.conn().query_row(
+            "SELECT EXISTS(SELECT 1 FROM events WHERE kind='steering_status'
+             AND json_extract(payload,'$.message_id')=?1 AND json_extract(payload,'$.state')='pending')",
+            [&check], |row| row.get(0),
+        ).unwrap();
+        report.send(pending).unwrap();
     });
+    assert!(saved.await.unwrap());
     let context = rig
         .store
         .conversation(
@@ -93,6 +106,26 @@ async fn steering_saves_exact_input_before_delivery_and_preserves_accepted_conte
     );
     assert_eq!(context.selected.as_ref().unwrap().parts.len(), 2);
     rig.manager.shutdown_all(Duration::from_secs(5)).await;
+    assert!(rig.store.shutdown(Duration::from_secs(30)).await);
+    drop(rig.manager);
+    drop(rig.store);
+
+    // Check the committed outcome and the exact input after reopening the profile.
+    let _owner = ProfileOwner::acquire(&rig.profile).unwrap();
+    let (reopened, _) = Store::open(&rig.profile).unwrap();
+    let (state, json): (String, String) = reopened
+        .conn()
+        .query_row(
+            "SELECT state,parts_json FROM steering_inputs WHERE message_id=?1",
+            [&message_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(state, "accepted");
+    assert_eq!(
+        serde_json::from_str::<Vec<PromptPart>>(&json).unwrap(),
+        parts
+    );
 }
 
 #[tokio::test]
