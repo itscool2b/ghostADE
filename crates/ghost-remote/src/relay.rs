@@ -63,16 +63,31 @@ pub async fn connect(
 
 /// A connection failure as one sentence for Settings.
 fn reason(error: &tokio_tungstenite::tungstenite::Error) -> String {
-    use tokio_tungstenite::tungstenite::Error;
+    use tokio_tungstenite::tungstenite::{Error, error::ProtocolError};
     match error {
         Error::Http(response) if response.status() == 401 => {
             "The relay did not recognize this computer.".into()
         }
         Error::Http(response) if response.status() == 426 => ACCOUNT_REQUIRED.into(),
         Error::Http(response) => format!("The relay answered {}.", response.status().as_u16()),
-        Error::Io(_) | Error::Tls(_) => {
+        // A peer closing before the upgrade can surface as a reset or an incomplete handshake.
+        Error::Io(_) | Error::Tls(_) | Error::Protocol(ProtocolError::HandshakeIncomplete) => {
             "The relay could not be reached. Check the connection.".into()
         }
         other => other.to_string(),
+    }
+}
+
+#[test]
+fn a_relay_closing_before_the_upgrade_has_one_explanation() {
+    use tokio_tungstenite::tungstenite::{Error, error::ProtocolError};
+    for error in [
+        Error::Io(std::io::ErrorKind::ConnectionReset.into()),
+        Error::Protocol(ProtocolError::HandshakeIncomplete),
+    ] {
+        assert_eq!(
+            reason(&error),
+            "The relay could not be reached. Check the connection."
+        );
     }
 }
