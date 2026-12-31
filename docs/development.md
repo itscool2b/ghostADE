@@ -111,9 +111,9 @@ scenario against the newest Hermes each day on GitHub's machines, on a scripted 
 
 ### Checks
 
-CI runs only when deliberately dispatched for an integration checkpoint or final verification. The
-active matrix is Windows and macOS. Routine commits and pushes do not trigger CI. To run focused
-checks locally, from the repository root:
+CI runs on pull requests to `main` and by manual dispatch. Pushing to a branch with an open
+pull request updates its checks. A push by itself starts no CI run. To run focused checks
+locally, start in the repository root.
 
 ```sh
 pnpm check                      # pnpm lint, pnpm typecheck, pnpm test (Vitest)
@@ -206,10 +206,10 @@ goes through the relay Worker (`apps/relay`). The Cloudflare resources are liste
 deleted with it.
 React/TypeScript handles interfaces. Optional local AGENTS.md and CLAUDE.md files are ignored by
 Git. When present, the lint gate requires both files to be identical; a clean checkout needs neither.
-Installers are unsigned preview builds: publisher signing is deferred at the owner's request. They
+Windows and macOS installers are signed by their publisher, and Apple has notarized the Mac's. They
 are published on this repository's Releases page and listed with their checksums at
-[onghost.dev/download](https://onghost.dev/download); [docs/releases.md](releases.md) says
-how. Ghost is open source under the [MIT License](../LICENSE).
+[onghost.dev/download](https://onghost.dev/download), and Homebrew and Scoop install the same files;
+[docs/releases.md](releases.md) says how. Ghost is open source under the [MIT License](../LICENSE).
 
 Current source includes native agent drivers, the desktop workspace, onboarding, project and Git
 controls, a per-agent Plugin library, remote access, readable chat export and portable folder

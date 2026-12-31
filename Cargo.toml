@@ -23,9 +23,12 @@ ghost-protocol = { path = "crates/ghost-protocol" }
 ghost-process = { path = "crates/ghost-process" }
 ghost-agents = { path = "crates/ghost-agents" }
 ghost-core = { path = "crates/ghost-core" }
+ghost-host = { path = "crates/ghost-host" }
 ghost-drivers = { path = "crates/ghost-drivers" }
 ghost-config = { path = "crates/ghost-config" }
 ghost-remote = { path = "crates/ghost-remote" }
+ghost-door = { path = "crates/ghost-door" }
+ghost-command = { path = "crates/ghost-command" }
 ghost-devices = { path = "crates/ghost-devices" }
 ghost-fetch = { path = "crates/ghost-fetch" }
 ghost-game = { path = "crates/ghost-game" }

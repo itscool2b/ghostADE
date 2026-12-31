@@ -70,7 +70,10 @@ export function ChatPickers({
   const handoff = agentId !== agent;
   const changing = !handoff && accounts && account && account !== accounts.current;
   const locked = busy || loading;
-  const apply = async (kind: "Model" | "Thinking" | "Account" | "Agent", value: string) => {
+  const apply = async (
+    kind: "Model" | "Thinking" | "Speed" | "Account" | "Agent",
+    value: string,
+  ) => {
     if (locked || !value || (running && (kind === "Agent" || kind === "Account"))) return;
     setBusy(true);
     setError("");
@@ -84,6 +87,7 @@ export function ChatPickers({
       }
       if (kind === "Account") await client.switchAccount(chatId, value);
       else if (kind === "Model") await client.setModel(chatId, value);
+      else if (kind === "Speed") await client.setSpeed(chatId, value);
       else await client.setThinking(chatId, value);
     } catch (error) {
       failure = words(error);
@@ -95,20 +99,28 @@ export function ChatPickers({
         ? fresh.options?.model
         : kind === "Thinking"
           ? fresh.options?.thinking_level
-          : fresh.accounts?.current;
+          : kind === "Speed"
+            ? fresh.options?.speed?.current
+            : fresh.accounts?.current;
     const entries =
       kind === "Model"
         ? fresh.options?.models
         : kind === "Thinking"
           ? fresh.options?.thinking
-          : fresh.accounts?.accounts;
+          : kind === "Speed"
+            ? fresh.options?.speed?.choices
+            : fresh.accounts?.accounts;
     if (failure) setError(failure);
     else if (current === value)
       setSaid(`${kind} set to ${entries?.find((entry) => entry.value === value)?.name ?? value}.`);
     else setError("The computer didn’t confirm this change. Refresh to check what it’s using.");
     setBusy(false);
   };
-  const select = (kind: "Model" | "Thinking", list: Choices["models"], value: string | null) =>
+  const select = (
+    kind: "Model" | "Thinking" | "Speed",
+    list: Choices["models"],
+    value: string | null,
+  ) =>
     list.length > 0 ? (
       <div className="g-card-row remote-picker-row">
         <label htmlFor={`${ids}-${kind}`}>{kind}</label>
@@ -125,7 +137,15 @@ export function ChatPickers({
             </option>
           ) : null}
           {list.map((entry) => (
-            <option key={entry.value} value={entry.value}>
+            <option
+              key={entry.value}
+              value={entry.value}
+              disabled={
+                kind === "Speed" &&
+                !!choices?.speed?.unavailable &&
+                choices.speed.faster.includes(entry.value)
+              }
+            >
               {entry.name}
             </option>
           ))}
@@ -144,7 +164,9 @@ export function ChatPickers({
         >
           <h2 id={titleId}>Model and agent</h2>
           <p className="remote-hint">
-            Model and thinking changes apply to this chat as you choose them.
+            {choices?.speed
+              ? "Model, thinking and speed change right away."
+              : "Model and thinking change right away."}
           </p>
           <div className="g-card remote-pickers">
             <div className="g-card-row remote-picker-row">
@@ -196,7 +218,11 @@ export function ChatPickers({
             ) : null}
             {choices && select("Model", choices.models, choices.model)}
             {choices && select("Thinking", choices.thinking, choices.thinking_level)}
+            {choices?.speed && select("Speed", choices.speed.choices, choices.speed.current)}
           </div>
+          {choices?.speed && (choices.speed.unavailable || choices.speed.note) ? (
+            <p className="remote-hint">{choices.speed.unavailable || choices.speed.note}</p>
+          ) : null}
           {offersAccounts && !loading && (!accounts || accounts.accounts.length < 2) ? (
             <details className="remote-help">
               <summary>Saved Claude accounts</summary>
@@ -213,7 +239,7 @@ export function ChatPickers({
               </button>
             </details>
           ) : null}
-          {choices && !choices.models.length && !choices.thinking.length ? (
+          {choices && !choices.models.length && !choices.thinking.length && !choices.speed ? (
             <p className="remote-hint">{agentName} offers no model or thinking choices here yet.</p>
           ) : null}
           {handoff || changing ? (

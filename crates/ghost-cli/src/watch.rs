@@ -482,6 +482,7 @@ mod tests {
                     turn_id: "T".into(),
                     prompt_id: Some("P".into()),
                     origin: None,
+                    sender: None,
                 },
                 GhostEvent::UserMessageDelta {
                     message_id: "T.u".into(),
@@ -543,6 +544,7 @@ mod tests {
                     }),
                     duration_ms: Some(5),
                     recovered: false,
+                    speed: None,
                 },
                 GhostEvent::MessageDelta {
                     message_id: "late".into(),
@@ -583,8 +585,10 @@ mod tests {
             chat_id: "c".into(),
             status: SessionStatus::Ready,
             needs_attention: false,
+            snoozed: None,
             title: None,
             updated_at: 1,
+            goes_on_at: None,
         });
         assert_eq!(waiting.await.expect("join"), Some(SessionStatus::Ready));
         let none = watch

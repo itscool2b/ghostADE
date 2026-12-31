@@ -25,6 +25,7 @@ import {
   tourOffer,
 } from "../../lib/tour/stops";
 import { focusTyping } from "../../lib/typing";
+import type { ChatListView } from "../../lib/workspace";
 import type { PromptRehearsal } from "../chat/NewChat";
 import type { Tour, TourState } from "./Tour";
 import { PaneKeeper } from "./tries";
@@ -50,7 +51,8 @@ export interface TourView {
   /** New chat shows where no chat is open, and not the start screen. */
   readonly composing: boolean;
   readonly collapsed: boolean;
-  readonly archived: boolean;
+  /** Which of its lists the sidebar shows. */
+  readonly list: ChatListView;
 }
 
 export interface TourScreen {
@@ -152,22 +154,22 @@ export function useTour(screen: TourScreen): Touring {
     latest.current.show(next);
   }, []);
 
-  const { selected, composing, collapsed, archived } = view;
+  const { selected, composing, collapsed, list } = view;
   useEffect(() => {
     const was = before.current;
     const last = shown.current;
     if (!was || !last) return;
-    shown.current = { selected, composing, collapsed, archived };
+    shown.current = { selected, composing, collapsed, list };
     const moved = selected !== last.selected || composing !== last.composing;
     // New chat is where this stop asks you to go, and not where you want to end up.
     const asked = at.current === "new-chat" && selected === null && composing;
     before.current = {
       ...(moved && !asked ? { selected, composing } : was),
       collapsed: collapsed !== last.collapsed ? collapsed : was.collapsed,
-      archived: archived !== last.archived ? archived : was.archived,
+      list: list !== last.list ? list : was.list,
     };
     if (moved && !asked) setVisiting(false);
-  }, [selected, composing, collapsed, archived]);
+  }, [selected, composing, collapsed, list]);
 
   /** The window as it was, but for what you did in it yourself. */
   const restore = useCallback(() => {
@@ -195,7 +197,7 @@ export function useTour(screen: TourScreen): Touring {
     shown.current = view;
     drafted.current = held || (view.composing && view.selected === null);
     setHeld(drafted.current);
-    show({ collapsed: false, archived: false });
+    show({ collapsed: false, list: "chats" });
     setState({ phase: "flight", stops, topic, first });
   };
   const showTopics = (finished?: TourTopic) => {

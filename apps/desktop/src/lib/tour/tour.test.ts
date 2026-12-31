@@ -61,6 +61,7 @@ describe("the tour's stops", () => {
       "first-message",
       "search",
       "chat-view",
+      "side-chat",
       "browser",
       "terminal",
     ]);

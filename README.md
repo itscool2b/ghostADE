@@ -36,10 +36,17 @@ Ghost runs the coding agents already on your computer through their own harnesse
 sign-ins and subscriptions: **Claude Code, Codex, Cursor, Grok Build, OpenCode, Antigravity, Pi,
 oh-my-pi and Hermes**. It finds them on its own, with their versions, sign-in state and updates.
 
-- **Projects and chats.** Every chat lives in a project. Run as many as you like at once, each in
-  its own Git worktree if you want, and see which one needs you.
-- **Switch mid-chat.** Change the agent, the model or the thinking level in the middle of a
-  conversation. The conversation comes with it.
+- **Start anywhere.** Type a message without picking a folder. Keep the work in its own folder,
+  move it to a project or start on a separate Git branch.
+- **Choose how to work.** Switch agents, models, thinking levels and supported speeds. Save prompts
+  for later, schedule a chat or open two chats side by side.
+- **Ask on the side.** Open a read-only side chat with its own model and thinking level. It sees
+  the conversation and cannot edit files. Send its answer back only when you choose to.
+- **Link your assistant.** Choose Grok Bot, Muse, Instinct, Hermes or OpenClaw in Settings under
+  Remote access. Copy the instructions, choose projects and permissions, and approve the link.
+  You can stop a linked bot, review its activity or remove access.
+- **Run project checks.** Choose the commands Ghost may run after a change. Review failures in
+  the chat and decide whether the agent should try again.
 - **Watch it work.** Reasoning streams in as the agent thinks, calls group into readable steps, and
   every file it touched opens in Changes, line by line. Rewind a chat to any earlier message.
 - **A browser beside the chat.** Agents can open, read and click pages while you watch, and you can
@@ -94,8 +101,11 @@ another agent with the plan carried over.
 
 Get the latest from **[onghost.dev/download](https://onghost.dev/download)** or the
 [Releases](https://github.com/itscool2b/ghostADE/releases/latest) page, each with its SHA-256 checksum.
-The installers are not signed by a publisher yet, so Windows and macOS ask before the first run;
-the download page says what to do. After that, Ghost updates itself.
+Windows builds are signed. macOS builds are signed and notarized. Ghost verifies each update before installing it.
+
+See the [install commands](docs/releases.md#what-to-type) for Homebrew, Scoop, Debian and
+Fedora. For a Linux machine without a desktop, the [server guide](docs/server.md) covers
+installation on x64 and ARM64, sign-in, pairing, updates and removal.
 
 ## Build from source
 

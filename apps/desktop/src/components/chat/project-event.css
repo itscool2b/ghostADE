@@ -1,6 +1,6 @@
 /*
- * A prompt Ghost sent a chat for its project's Software Factory (a task, a worker's report, a
- * routine): one quiet line in the transcript that opens what was sent.
+ * A prompt Ghost sent a chat by itself (a Software Factory's task, report or routine, a schedule's
+ * message): one quiet line in the transcript that opens what was sent.
  */
 
 .chat-project-event {

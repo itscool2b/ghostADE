@@ -81,18 +81,22 @@ export const CHECKS = [
       }),
     ),
   ),
-  // What every surface paints: the engines go by the same sheet, so one of them reads it.
-  ...parts("look", 3, { engines: ["chromium"] }),
+  // What every surface paints, in Chromium: the engines go by the same sheet. Where the glyph of a
+  // round button stands, in both.
+  ...parts("look", 3),
   check("accounts"),
   check("agent-installations"),
   check("agent-updates"),
   check("app-update"),
   check("quit"),
+  check("bot-card"),
   check("browser"),
   check("calm"),
   check("canvas"),
+  check("automations"),
   check("chat-auth"),
   check("composer-follow"),
+  check("computers"),
   check("customization"),
   check("dashboard"),
   check("delete-data"),
@@ -102,23 +106,38 @@ export const CHECKS = [
   check("factory"),
   check("folder-resolution"),
   check("game"),
+  check("goes-on"),
   check("header-labels"),
   check("images"),
   check("instructions"),
   check("long-names"),
   check("new-chat-selection"),
+  check("no-folder"),
+  check("local-tools"),
   check("new-chat-worktree"),
   check("opening"),
   check("panes"),
   check("plan"),
   check("plugin-library"),
   check("project"),
+  check("project-checks"),
   check("project-memory"),
   check("read-aloud"),
   check("repository-publication"),
+  check("saved-prompts"),
+  check("quick"),
+  check("extensions"),
+  check("set-aside"),
+  check("rules"),
+  check("side-chat"),
+  check("beside"),
+  check("several"),
+  check("pulls"),
+  check("repos"),
   check("setup"),
   check("setup-actions"),
   check("sidebar-footer"),
+  check("speed"),
   check("terminal-chat", { mac: true }),
   check("terminal-panel"),
   check("tour"),
@@ -129,6 +148,7 @@ export const CHECKS = [
   site("site-looks", "browser.mjs", { half: ["looks"], built: true, mac: true }),
   site("site-moves", "browser.mjs", { half: ["moves"], built: true, mac: true }),
   site("paired-page", "remote-ui.mjs"),
+  site("installed-page", "remote-app.mjs", { built: true }),
 ];
 
 /** What a machine spends on an engine before its first check in it: the download and its libraries. */
@@ -191,7 +211,13 @@ export function share(jobs, machines) {
   for (const job of longest) {
     const install = (one) => (one.engines.includes(job.engine) ? 0 : INSTALL);
     const after = (one) => Math.min(...one.lanes) + install(one) + job.seconds;
-    const least = shares.reduce((best, one) => (after(one) < after(best) ? one : best));
+    // Break ties by the busier lane. Otherwise the first machine starts both long
+    // WebKit layout walks at once while the rest are still empty.
+    const least = shares.reduce((best, one) => {
+      const difference = after(one) - after(best);
+      if (difference !== 0) return difference < 0 ? one : best;
+      return Math.max(...one.lanes) < Math.max(...best.lanes) ? one : best;
+    });
     least.lanes = least.lanes.map((seconds) => seconds + install(least));
     least.lanes[least.lanes.indexOf(Math.min(...least.lanes))] += job.seconds;
     least.jobs.push(job);

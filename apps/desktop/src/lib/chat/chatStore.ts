@@ -145,8 +145,15 @@ export interface ChatState {
   readonly said: number;
   /** The last failed send, shown under the composer. */
   readonly sendError: string | null;
-  /** The last failed header, queue or picker action. */
+  /** The last failed header or picker action. */
   readonly actionError: string | null;
+  /** What went wrong with a message in the queue, said on its row until the message goes. */
+  readonly queueError: QueueError | null;
+}
+
+export interface QueueError {
+  readonly promptId: string;
+  readonly message: string;
 }
 
 /** How much `chat_blob` returns per call at most. */
@@ -263,6 +270,7 @@ function initialState(chatId: string): ChatState {
     said: 0,
     sendError: null,
     actionError: null,
+    queueError: null,
   };
 }
 
@@ -726,10 +734,7 @@ export class ChatStore {
         if (event.state === "sending") {
           // On its way: the transcript shows it as sending; it waits behind nothing.
           this.#queuedSinceUpdate.delete(event.prompt_id);
-          return {
-            ...state,
-            queue: state.queue.filter((row) => row.prompt_id !== event.prompt_id),
-          };
+          return leftQueue(state, event.prompt_id);
         }
         const returned = state.sending?.prompt_id === event.prompt_id ? state.sending : null;
         if (returned !== null) state = { ...state, sending: null };
@@ -748,8 +753,13 @@ export class ChatStore {
           };
           this.#queuedSinceUpdate.add(event.prompt_id);
           const queue = [...state.queue];
+          if (event.place !== null && event.place !== undefined) {
+            // It came back from the agent or its turn, and the core says where it waits.
+            if (index >= 0) queue.splice(index, 1);
+            queue.splice(event.place, 0, queued);
+          }
           // A capture that was stopped returns the Sending head before its waiting followers.
-          if (index < 0 && returned !== null) queue.unshift(queued);
+          else if (index < 0 && returned !== null) queue.unshift(queued);
           else if (
             index < 0 &&
             queued.held &&
@@ -768,7 +778,7 @@ export class ChatStore {
           };
         }
         this.#queuedSinceUpdate.delete(event.prompt_id);
-        return { ...state, queue: state.queue.filter((row) => row.prompt_id !== event.prompt_id) };
+        return leftQueue(state, event.prompt_id);
       }
       case "usage_updated": {
         const { type: _type, ...usage } = event;
@@ -799,11 +809,16 @@ export class ChatStore {
       // Nothing is held.
       if (queue.some((row) => row.held)) queue = queue.map((row) => ({ ...row, held: false }));
     } else if (previous === null || !previous.queue_held) {
-      // A hold ran since the last update and caught every prompt listed before it. One queued
-      // since that update may have come just after the hold: only the snapshot can tell.
-      queue = queue.map((row) =>
-        row.held || recent.has(row.prompt_id) ? row : { ...row, held: true },
-      );
+      // A message the agent may have read is held by itself, and its frame said so. That says
+      // nothing of the others: they stay as they are until the snapshot tells.
+      const alone =
+        session.queue_wait?.reason === "held" && session.queue_wait.after === "unconfirmed";
+      // Any other hold ran since the last update and caught every prompt listed before it. One
+      // queued since that update may have come just after the hold: only the snapshot can tell.
+      if (!alone)
+        queue = queue.map((row) =>
+          row.held || recent.has(row.prompt_id) ? row : { ...row, held: true },
+        );
       rejoin = queue.some((row) => !row.held);
     } else if (previous.status !== session.status && mayHold(previous.status, session.status)) {
       // Some prompts were held already, so a hold now changes nothing the frames show.
@@ -1030,7 +1045,8 @@ export class ChatStore {
 
   /** Native controls keep their requested value visible until the same session acknowledges it. */
   async setControl(change: SessionControlChange): Promise<boolean> {
-    if (!this.#transport.setControl) {
+    const setControl = this.#transport.setControl;
+    if (!setControl) {
       this.#set({
         ...this.#state,
         listsError: "Native session controls are unavailable on this connection.",
@@ -1043,7 +1059,9 @@ export class ChatStore {
     const agentId = this.#state.chat?.agent_id;
     this.#controlRequest = request;
     this.#set({ ...this.#state, controlSaving: change, listsError: null });
-    const answer = await this.#listsAnswer(() => this.#transport.setControl!(this.chatId, change));
+    const answer = await this.#listsAnswer(() =>
+      setControl.call(this.#transport, this.chatId, change),
+    );
     if (this.#closed || generation !== this.#generation) return false;
     if (
       nativeId !== this.#state.session?.native_session_id ||
@@ -1102,13 +1120,17 @@ export class ChatStore {
       text.trim() === "" &&
       !context?.attachments.length &&
       !context?.mentions.length &&
-      !context?.annotations?.length
+      !context?.annotations?.length &&
+      !context?.issues?.length
     )
       return false;
     try {
       if (
         context &&
-        (context.attachments.length || context.mentions.length || context.annotations?.length)
+        (context.attachments.length ||
+          context.mentions.length ||
+          context.annotations?.length ||
+          context.issues?.length)
       ) {
         if (!this.#transport.composer)
           throw new Error("Attachments are unavailable in this session.");
@@ -1164,7 +1186,8 @@ export class ChatStore {
       !text.trim() &&
       !context?.attachments.length &&
       !context?.mentions.length &&
-      !context?.annotations?.length
+      !context?.annotations?.length &&
+      !context?.issues?.length
     )
       return false;
     this.#set({ ...this.#state, steeringPending: true, sendError: null });
@@ -1173,6 +1196,7 @@ export class ChatStore {
         text,
         attachments: [...(context?.attachments ?? [])],
         mentions: [...(context?.mentions ?? [])],
+        ...(context?.issues?.length ? { issues: context.issues } : {}),
         ...(context?.annotations?.length ? { annotations: context.annotations } : {}),
       });
       const accepted = answer.state === "accepted";
@@ -1200,24 +1224,21 @@ export class ChatStore {
     return this.#act(
       () => this.#transport.cancelQueued(this.chatId, promptId),
       (error) => {
-        if (isCode(error, "request_not_pending")) {
-          this.#queueActionFailed(promptId, error, request);
-          return true;
-        }
-        return false;
+        this.#queueActionFailed(promptId, error, request);
+        return true;
       },
     );
   }
 
   /**
    * The words of a queued prompt as typed, for editing it in place; `null` when it is gone (it
-   * started or was removed meanwhile) or could not be read, which `actionError` then says.
+   * started or was removed meanwhile) or could not be read, which `queueError` then says.
    */
   async queuedText(promptId: string): Promise<string | null> {
     const request = this.#queueRequest();
     try {
       const text = await this.#transport.queuedText(this.chatId, promptId);
-      if (this.#state.actionError !== null) this.#set({ ...this.#state, actionError: null });
+      if (this.#state.queueError !== null) this.#set({ ...this.#state, queueError: null });
       return text;
     } catch (error) {
       this.#queueActionFailed(promptId, error, request);
@@ -1280,10 +1301,12 @@ export class ChatStore {
   /** The answer is exact when the action ran, but frames can reach the view before it does. */
   #queueChanged(queue: readonly QueuedPrompt[], request: QueueRequest): void {
     if (this.#closed) return;
+    // A message that goes into the running turn leaves the queue by a frame, before its answer.
+    const known = sameQueue(queue, this.#state.queue);
     this.#set({
       ...this.#state,
-      queue: this.#queueReplyIsCurrent(request) ? queue : this.#state.queue,
-      actionError: null,
+      queue: known || this.#queueReplyIsCurrent(request) ? queue : this.#state.queue,
+      queueError: null,
     });
   }
 
@@ -1292,13 +1315,11 @@ export class ChatStore {
     if (isCode(error, "request_not_pending")) {
       // It was absent when the action ran, but may have returned to the queue since then.
       if (!this.#queueReplyIsCurrent(request)) return;
-      this.#set({
-        ...this.#state,
-        queue: this.#state.queue.filter((row) => row.prompt_id !== promptId),
-      });
+      this.#set(leftQueue(this.#state, promptId));
       return;
     }
-    this.#set({ ...this.#state, actionError: errorMessage(error) });
+    // Send now can fail a moment before the frame that puts the message back: it stands there then.
+    this.#set({ ...this.#state, queueError: { promptId, message: errorMessage(error) } });
   }
 
   resumeQueue(): Promise<void> {
@@ -1308,9 +1329,18 @@ export class ChatStore {
     });
   }
 
+  /** "Go on at 5:32 PM" on the limit card, or its Cancel. Rejects with the reason: the card says it. */
+  async goOnAfterLimit(on: boolean): Promise<void> {
+    const plan = this.#transport.goOnAfterLimit;
+    if (!plan) throw new Error("This chat cannot go on by itself here.");
+    await plan.call(this.#transport, this.chatId, on);
+  }
+
   /**
-   * "Send now": the prompt goes next, released if it was held; a running turn is interrupted
-   * first. The shell's answer is the exact queue after the change.
+   * "Send now": the message goes into the running turn, where the agent reads it and nothing stops.
+   * With an agent that takes none there it goes next, released if it was held, and a running turn is
+   * stopped for it. The shell's answer is the exact queue after the change. A message the agent did
+   * not take is back in the queue, and its row says why (`queueError`).
    */
   async sendNow(promptId: string): Promise<void> {
     const request = this.#queueRequest();
@@ -1547,6 +1577,30 @@ function without<V>(map: ReadonlyMap<string, V>, key: string): ReadonlyMap<strin
   const copy = new Map(map);
   copy.delete(key);
   return copy;
+}
+
+/** The state once a message has left the queue, and with it what went wrong with it there. */
+function leftQueue(state: ChatState, promptId: string): ChatState {
+  return {
+    ...state,
+    queue: state.queue.filter((row) => row.prompt_id !== promptId),
+    queueError: state.queueError?.promptId === promptId ? null : state.queueError,
+  };
+}
+
+/** The same messages in the same order, whenever each was written: a frame does not say that. */
+function sameQueue(a: readonly QueuedPrompt[], b: readonly QueuedPrompt[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((row, index) => {
+      const other = b[index];
+      return (
+        row.prompt_id === other?.prompt_id &&
+        row.held === other.held &&
+        row.preview === other.preview
+      );
+    })
+  );
 }
 
 /**

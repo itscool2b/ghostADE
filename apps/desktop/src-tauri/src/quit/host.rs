@@ -18,7 +18,7 @@ use crate::state::AppState;
 use crate::sync::lock;
 use crate::updater::Updates;
 use crate::window::{MAIN_WINDOW, focus_main};
-use crate::{browser, game, mobile, native_shell, remote};
+use crate::{browser, computers, game, mobile, native_shell, remote};
 
 /// How long the page has to save what was typed. The flow itself gives up a moment later.
 const PAGE_SAVES_WITHIN: Duration = Duration::from_secs(2);
@@ -170,6 +170,7 @@ impl QuitHost for AppQuitHost<'_> {
         tokio::join!(
             terminals,
             browser::close(self.app),
+            computers::close(self.app),
             mobile::stop(self.app),
             game::stop(self.app)
         );
@@ -177,6 +178,7 @@ impl QuitHost for AppQuitHost<'_> {
 
     fn close_the_rest(&self) {
         // Last, so a phone and the tray still hear that the chats have stopped.
+        crate::quick::profile_changed(self.app);
         remote::shutdown(self.app);
         if let Some(shell) = self.app.try_state::<Arc<native_shell::NativeShell>>() {
             shell.shutdown();
@@ -293,6 +295,7 @@ pub fn at_exit(app: &AppHandle) {
         journal::entry("last_resort").write();
         // The browser's pages close before the window they live in.
         browser::shutdown(app);
+        computers::shutdown(app);
         // No emulator and no game outlives the app.
         let rest = async { tokio::join!(mobile::stop(app), game::stop(app)) };
         tauri::async_runtime::block_on(async {

@@ -1,16 +1,22 @@
 import {
   type ChatMove,
   type ChatRole,
+  type ChatSummary,
   commands,
   type ProjectChatCreate,
   type ProjectCreate,
   type ProjectInput,
+  type ProjectSummary,
   type RoleModel,
+  type StartChoices,
   type WorkspaceChat,
   type WorkspaceSnapshot,
 } from "../bindings";
 import { errorMessage } from "./errors";
 import { settle } from "./ipc";
+import { repoApi } from "./repos";
+import { severalApi } from "./several";
+import { soonestFirst } from "./snooze";
 
 /** Earliest eligibility only. The host also checks open views, queued work and dependencies. */
 export function deletionDate(entry: WorkspaceChat | undefined, days: number): Date | null {
@@ -20,6 +26,48 @@ export function deletionDate(entry: WorkspaceChat | undefined, days: number): Da
   );
   return Number.isFinite(date.getTime()) ? date : null;
 }
+
+/** The sidebar's lists: the projects' chats, those set aside until later, and the archive. */
+export type ChatListView = "chats" | "snoozed" | "archived";
+
+/**
+ * Those lists, each chat as it is now (`live`) and in the workspace's order; what is set aside
+ * stands by when it comes back. This is the one place that leaves a chat out of a list: what looks
+ * a chat up by its id (an open chat, the palette, a notification) reads all of them.
+ */
+export function chatLists(
+  entries: readonly Pick<WorkspaceChat, "chat" | "archived">[],
+  live: ReadonlyMap<string, ChatSummary>,
+): Readonly<Record<ChatListView, readonly ChatSummary[]>> {
+  const lists: Record<ChatListView, ChatSummary[]> = { chats: [], snoozed: [], archived: [] };
+  for (const entry of entries) {
+    const chat = live.get(entry.chat.id) ?? entry.chat;
+    lists[entry.archived ? "archived" : chat.snoozed ? "snoozed" : "chats"].push(chat);
+  }
+  return { ...lists, snoozed: soonestFirst(lists.snoozed) };
+}
+
+/**
+ * Whether this chat runs without a folder of the person's. It has an empty one of its own and a
+ * project of its own around it, and that project is never shown.
+ */
+export function isLoose(entry: Pick<WorkspaceChat, "marks"> | null | undefined): boolean {
+  return entry?.marks?.loose === true;
+}
+
+/**
+ * The projects a person sees, in the workspace's order: every list, count and offer of projects reads
+ * them here. A chat without a folder brings its own project, which only its chat is found through.
+ */
+export function listedProjects(
+  workspace: Pick<WorkspaceSnapshot, "projects"> | null | undefined,
+): readonly ProjectSummary[] {
+  const projects = workspace?.projects ?? NONE;
+  return projects.some((project) => project.loose)
+    ? projects.filter((project) => !project.loose)
+    : projects;
+}
+const NONE: readonly ProjectSummary[] = [];
 
 /** Presentation transport only. Rust owns validation, persistence and session/folder safeguards. */
 export const workspaceApi = {
@@ -33,6 +81,9 @@ export const workspaceApi = {
   setRole: (id: string, role: ChatRole, choice: RoleModel | null) =>
     settle(commands.chatSetRole(id, role, choice)),
   archive: (id: string, archived: boolean) => settle(commands.chatArchive(id, archived)),
+  /** Sets a chat aside until a time, or without one until it needs somebody. */
+  snooze: (id: string, until: number | null) => settle(commands.chatSnooze(id, until)),
+  wake: (id: string) => settle(commands.chatWake(id)),
   maintain: () => settle(commands.chatMaintenance()),
   deleteArchived: (id: string, updatedAt: number) => settle(commands.chatDelete(id, updatedAt)),
   move: (id: string, request: ChatMove) => settle(commands.chatMove(id, request)),
@@ -40,11 +91,26 @@ export const workspaceApi = {
   /** What a picked folder already is: its projects (Rust compares canonical folders) and
    * whether it is a managed worktree. */
   folderMatches: (path: string) => settle(commands.workspaceFolderMatches(path)),
-  createChat: (request: ProjectChatCreate) => settle(commands.chatProjectCreate(request)),
+  /** `start` is what was chosen for the chat before it was made. */
+  createChat: (request: ProjectChatCreate, start: StartChoices | null = null) =>
+    settle(commands.chatProjectCreate(request, start)),
+  /** A chat without a folder: Rust makes it an empty one of its own. */
+  repos: repoApi,
+  several: severalApi,
+  createLoose: (agentId: string, start: StartChoices | null = null) =>
+    settle(commands.chatLooseCreate(agentId, start)),
+  /** Makes a project of this name out of a chat without a folder, right where it is. */
+  makeProject: (id: string, name: string) => settle(commands.chatMakeProject(id, name)),
+  /** Deletes a chat without a folder. Its folder and the files in it stay. */
+  deleteLoose: (id: string) => settle(commands.chatLooseDelete(id)),
+  /** Opens the chat's folder in the computer's own file manager. */
+  showFiles: (id: string) => settle(commands.chatShowFiles(id)),
 };
-type Cleanup = "maintain" | "deleteArchived";
-export type WorkspaceApi = Omit<typeof workspaceApi, Cleanup> &
-  Partial<Pick<typeof workspaceApi, Cleanup>>;
+type Cleanup = "maintain" | "deleteArchived" | "snooze" | "wake";
+/** What a chat without a folder needs. Where they are missing, New chat asks for a folder. */
+type Loose = "repos" | "several" | "createLoose" | "makeProject" | "deleteLoose" | "showFiles";
+export type WorkspaceApi = Omit<typeof workspaceApi, Cleanup | Loose> &
+  Partial<Pick<typeof workspaceApi, Cleanup | Loose>>;
 export interface WorkspaceView {
   readonly data: WorkspaceSnapshot | null;
   /** Last project created from this window, once the snapshot includes it. */
@@ -115,8 +181,13 @@ export class WorkspaceStore {
   /** Called inside perform, including when New chat turns a picked folder into a project. */
   async createProject(request: ProjectCreate) {
     const project = await this.api.createProject(request);
-    this.#pendingProjectId = project.id;
+    this.reveal(project.id);
     return project;
+  }
+
+  /** Called inside perform: the next read shows this project as one just made. */
+  reveal(projectId: string): void {
+    this.#pendingProjectId = projectId;
   }
 
   /** Reads the workspace. A read started later answers for this one, so it never lands stale. */

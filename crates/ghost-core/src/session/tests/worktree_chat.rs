@@ -52,7 +52,8 @@ async fn plan(rig: &Rig, input: WorktreeChatInput) -> WorktreeChatPlan {
         .expect("preview")
     {
         WorktreeChatPreview::Worktree { plan } => *plan,
-        WorktreeChatPreview::NotGitRepository { message, .. } => panic!("direct: {message}"),
+        WorktreeChatPreview::NotGitRepository { message, .. }
+        | WorktreeChatPreview::InFolder { message, .. } => panic!("direct: {message}"),
     }
 }
 
@@ -1524,5 +1525,200 @@ async fn a_chats_branch_starts_at_its_worktree_base_or_where_it_left_the_default
             .await
             .expect("not changed since the given base"),
         None
+    );
+}
+
+fn group_reader(name: &str) -> ScriptedDriver {
+    ScriptedDriver::new(vec![
+        ready_step(name),
+        Step::Expect(CommandMatch::Prompt),
+        delta("Finished the task."),
+        Step::EndTurn {
+            stop_reason: StopReason::EndTurn,
+            usage: None,
+            error: None,
+        },
+        Step::Expect(CommandMatch::Shutdown),
+        Step::Exit(DriverExit::Closed),
+    ])
+    .0
+}
+
+#[tokio::test]
+async fn several_agents_use_separate_worktrees_and_keep_does_not_remove_files() {
+    use ghost_protocol::several::{SeveralAction, SeveralAgent, SeveralTask};
+    let mut rig = rig(
+        vec![group_reader("one"), group_reader("two")],
+        WriterConfig::STANDARD,
+        Knobs::STANDARD,
+    );
+    enable_worktree_fixture(&mut rig).await;
+    let project = project(&rig, &rig.folder).await;
+    let agent = SeveralAgent {
+        agent_id: "mock".into(),
+        ..Default::default()
+    };
+    let task = SeveralTask {
+        folder_id: Some(project.folders[0].id.clone()),
+        agents: vec![agent.clone(), agent],
+        text: "Check the totals.".into(),
+        ..Default::default()
+    };
+    let report = rig.manager.several_create(task).await.expect("two chats");
+    assert!(report.refused.is_empty(), "{report:?}");
+    assert_eq!(report.chats.len(), 2);
+    let first = &report.chats[0];
+    let other = &report.chats[1];
+    assert_ne!(first.folder, other.folder);
+    assert_ne!(Path::new(&first.folder), rig.folder.as_path());
+    for chat in &report.chats {
+        status(&rig, &chat.id, SessionStatus::Ready).await;
+    }
+    let group = report.group_id;
+    assert!(
+        rig.manager
+            .several_action(
+                group.clone(),
+                SeveralAction::Keep {
+                    chat_id: "unrelated".into()
+                }
+            )
+            .await
+            .is_err()
+    );
+    let report = rig
+        .manager
+        .several_action(group.clone(), SeveralAction::Compare)
+        .await
+        .expect("results");
+    assert_eq!(report.comparison.len(), 2);
+    std::fs::write(Path::new(&other.folder).join("work.txt"), "unsaved").expect("work");
+    rig.manager
+        .several_action(
+            group.clone(),
+            SeveralAction::Keep {
+                chat_id: first.id.clone(),
+            },
+        )
+        .await
+        .expect("keep");
+    assert!(Path::new(&other.folder).join("work.txt").is_file());
+    assert!(
+        rig.manager
+            .several_action(group.clone(), SeveralAction::Compare)
+            .await
+            .is_err()
+    );
+    rig.manager
+        .several_action(group.clone(), SeveralAction::Undo)
+        .await
+        .expect("undo");
+    assert_eq!(
+        rig.manager
+            .several_action(group.clone(), SeveralAction::Compare)
+            .await
+            .expect("restored")
+            .chats
+            .len(),
+        2
+    );
+    rig.manager
+        .several_action(group, SeveralAction::KeepAll)
+        .await
+        .expect("keep all");
+}
+
+#[tokio::test]
+async fn several_agents_validate_every_choice_before_a_first_chat_can_be_made() {
+    use ghost_protocol::several::{SeveralAgent, SeveralTask};
+    let rig = rig(Vec::new(), WriterConfig::STANDARD, Knobs::STANDARD);
+    let place = rig.folder.join("loose");
+    rig.manager.set_loose_chats_folder(Some(place.clone()));
+    let agent = SeveralAgent {
+        agent_id: "mock".into(),
+        ..Default::default()
+    };
+    let mut task = SeveralTask {
+        agents: vec![agent.clone()],
+        text: "Check this.".into(),
+        ..Default::default()
+    };
+    assert!(rig.manager.several_create(task.clone()).await.is_err());
+    task.agents.push(SeveralAgent {
+        agent_id: "unknown".into(),
+        ..Default::default()
+    });
+    assert!(rig.manager.several_create(task.clone()).await.is_err());
+    task.agents[1] = agent;
+    task.attachments.push("expired".into());
+    assert!(rig.manager.several_create(task).await.is_err());
+    assert!(!place.exists());
+}
+
+#[tokio::test]
+async fn several_agents_keep_their_copies_when_a_start_fails() {
+    use ghost_protocol::several::{SeveralAction, SeveralAgent, SeveralTask};
+    let (missing, _) = ScriptedDriver::new(vec![Step::Exit(DriverExit::StartFailed(
+        ghost_drivers::driver::DriverError {
+            kind: ghost_protocol::ErrorKind::AgentExited,
+            message: "Cannot start.".into(),
+            detail: None,
+        },
+    ))]);
+    let rig = rig(
+        vec![group_reader("one"), missing, group_reader("three")],
+        WriterConfig::STANDARD,
+        Knobs::STANDARD,
+    );
+    rig.manager
+        .set_loose_chats_folder(Some(rig.folder.join("loose")));
+    let path = rig.folder.join("notes.txt");
+    std::fs::write(&path, "Read the totals.").unwrap();
+    let staged = rig
+        .manager
+        .composer_stage(Some(path), None, None)
+        .await
+        .unwrap();
+    let pick = SeveralAgent {
+        agent_id: "mock".into(),
+        ..Default::default()
+    };
+    let result = rig
+        .manager
+        .several_create(SeveralTask {
+            agents: vec![pick.clone(), pick.clone(), pick],
+            text: "Check this.".into(),
+            attachments: vec![staged.id.clone()],
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(result.chats.len(), 3);
+    assert!(rig.manager.composer_text(None, staged.id).await.is_err());
+    for (i, chat) in result.chats.iter().enumerate() {
+        status(
+            &rig,
+            &chat.id,
+            if i == 1 {
+                SessionStatus::Failed
+            } else {
+                SessionStatus::Ready
+            },
+        )
+        .await;
+        assert!(Path::new(&chat.folder).is_dir());
+    }
+    let report = rig
+        .manager
+        .several_action(result.group_id, SeveralAction::Compare)
+        .await
+        .unwrap();
+    assert_eq!(
+        report
+            .comparison
+            .values()
+            .filter(|column| column.answer.is_some())
+            .count(),
+        2
     );
 }

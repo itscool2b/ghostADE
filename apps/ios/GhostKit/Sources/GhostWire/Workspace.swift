@@ -42,12 +42,13 @@ public struct ChatSummary: Codable, Hashable, Sendable, Identifiable {
     public var needsAttention: Bool
     public var createdAt: Int64
     public var updatedAt: Int64
+    public var goesOnAt: Int64?
 
     enum CodingKeys: String, CodingKey {
         case id, title, folder, status
         case agentId = "agent_id", agentHost = "agent_host", agentName = "agent_name"
         case folderState = "folder_state", needsAttention = "needs_attention"
-        case createdAt = "created_at", updatedAt = "updated_at"
+        case createdAt = "created_at", updatedAt = "updated_at", goesOnAt = "goes_on_at"
     }
 
     public init(
@@ -147,9 +148,11 @@ public struct ProjectSummary: Codable, Hashable, Sendable, Identifiable {
     public var folders: [ProjectFolder]
     public var createdAt: Int64
     public var updatedAt: Int64
+    /// Where the computer lists every chat without a folder. No project: they share no brief.
+    public var loose: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case id, name, color, folders
+        case id, name, color, folders, loose
         case defaultAgent = "default_agent", defaultModel = "default_model"
         case createdAt = "created_at", updatedAt = "updated_at"
     }
@@ -157,7 +160,7 @@ public struct ProjectSummary: Codable, Hashable, Sendable, Identifiable {
     public init(
         id: String, name: String, color: String? = nil, defaultAgent: String? = nil,
         defaultModel: String? = nil, folders: [ProjectFolder], createdAt: Int64 = 0,
-        updatedAt: Int64 = 0
+        updatedAt: Int64 = 0, loose: Bool? = nil
     ) {
         self.id = id
         self.name = name
@@ -167,6 +170,7 @@ public struct ProjectSummary: Codable, Hashable, Sendable, Identifiable {
         self.folders = folders
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+        self.loose = loose
     }
 }
 
@@ -216,21 +220,24 @@ public struct ChatStatusUpdate: Codable, Hashable, Sendable {
     public var needsAttention: Bool
     public var title: String?
     public var updatedAt: Int64
+    public var goesOnAt: Int64?
 
     enum CodingKeys: String, CodingKey {
         case status, title
         case chatId = "chat_id", needsAttention = "needs_attention", updatedAt = "updated_at"
+        case goesOnAt = "goes_on_at"
     }
 
     public init(
         chatId: String, status: SessionStatus, needsAttention: Bool, title: String?,
-        updatedAt: Int64
+        updatedAt: Int64, goesOnAt: Int64? = nil
     ) {
         self.chatId = chatId
         self.status = status
         self.needsAttention = needsAttention
         self.title = title
         self.updatedAt = updatedAt
+        self.goesOnAt = goesOnAt
     }
 }
 

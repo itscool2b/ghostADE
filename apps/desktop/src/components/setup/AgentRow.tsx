@@ -39,6 +39,7 @@ import {
 import { installsHere } from "../../lib/agentInstall";
 import { DEMO } from "../../lib/chat/agentLineup";
 import { Select } from "../Select";
+import { useAddedAgent } from "./AddedAgent";
 import { AgentAccounts, AgentUsage } from "./AgentAccounts";
 import { AgentInstallations } from "./AgentInstallations";
 import { InstallAgent } from "./InstallAgent";
@@ -614,10 +615,13 @@ export function AgentRow({
         ),
     });
   }
+  // One the person added has its own facts, settings and actions, and may be removed.
+  const own = useAddedAgent({ agent, api: transport.moreAgents });
   const items = [
     ...actions,
     ...(actions.length && links.length ? [{ label: "links", separator: true }] : []),
     ...links,
+    ...(own?.items ?? []),
   ];
   const version = ready
     ? agent.availability.state === "ready" && agent.availability.version !== null
@@ -786,22 +790,29 @@ export function AgentRow({
           onFinished={() => setMessage("Sign-in finished.")}
         />
       ) : null}
+      {own?.dialogs}
     </>
   );
-  const detail = (actions?: ReactNode) => (
-    <AgentDetail
-      agent={agent}
-      maintenance={maintenance}
-      updateLine={updateLine}
-      accounts={transport.accounts}
-      level={pane ? 4 : 2}
-      onRefresh={onRefresh}
-      onConnection={onConnection}
-      onError={setError}
-    >
-      {actions}
-    </AgentDetail>
-  );
+  const detail = (actions?: ReactNode) =>
+    own ? (
+      <>
+        {own.detail}
+        {actions}
+      </>
+    ) : (
+      <AgentDetail
+        agent={agent}
+        maintenance={maintenance}
+        updateLine={updateLine}
+        accounts={transport.accounts}
+        level={pane ? 4 : 2}
+        onRefresh={onRefresh}
+        onConnection={onConnection}
+        onError={setError}
+      >
+        {actions}
+      </AgentDetail>
+    );
   if (pane) {
     const signedIn = auth?.state === "credentials_present" ? "Signed in" : null;
     const account =

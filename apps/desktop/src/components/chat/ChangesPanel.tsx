@@ -25,12 +25,14 @@ import type { ComposerTransport } from "../../lib/composer";
 import { markEdges } from "../../lib/edges";
 import { errorMessage } from "../../lib/errors";
 import { useLasting } from "../../lib/hooks";
+import { inTauri } from "../../lib/ipc";
 import { keep } from "../../lib/same";
 import { steady } from "../../lib/steady";
 import { ChangesDrawing } from "../art/Drawings";
 import { Select } from "../Select";
 import { ContextContents, type ContextTab } from "./ContextContents";
 import { DiffBlock, type HunkChange } from "./DiffBlock";
+import { RepoChanges } from "./FolderLine";
 import { Modal } from "./Modal";
 
 /** Goes on to a sent message's Edit: a rewind's way to continue the conversation from there. */
@@ -46,6 +48,9 @@ function EditThisMessage({ onEdit }: { readonly onEdit: () => void }) {
 }
 
 const fileCount = (count: number) => `${count} ${count === 1 ? "file" : "files"}`;
+
+/** Why there is nothing to compare with when none was saved (crates/ghost-core/src/session/changes.rs). */
+const NO_CHECKPOINT = "This turn has no saved checkpoint.";
 
 /** A Rewind from a sent message. `nonce` changes with each request, so asking again re-applies it. */
 export interface RewindRequest {
@@ -537,6 +542,9 @@ export const ChangesPanel = steady(function ChangesPanel({
               className="changes-panel-scroll"
               onScroll={(event) => markEdges(event.currentTarget, null)}
             >
+              {inTauri() ? (
+                <RepoChanges chatId={chatId} revision={revision} status={status} />
+              ) : null}
               {busy && !snapshot ? (
                 <p className="changes-empty g-slow" role="status">
                   Reading changes…
@@ -550,8 +558,8 @@ export const ChangesPanel = steady(function ChangesPanel({
               {snapshot?.unavailable_reason && !native ? (
                 <p className="changes-empty">
                   {snapshot.unavailable_reason}
-                  {scope
-                    ? " Automatic checkpoints in Settings > General save one before each message."
+                  {scope && snapshot.unavailable_reason === NO_CHECKPOINT
+                    ? " Automatic checkpoints in Settings > Chats save one before each message."
                     : null}
                   {scope && onEditFrom ? (
                     <EditThisMessage onEdit={() => onEditFrom(scope)} />

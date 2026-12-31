@@ -64,6 +64,9 @@ private struct ChatContent: View {
     private func composer(_ chat: ChatStore) -> some View {
         @Bindable var draft = chat.draft
         return VStack(spacing: 8) {
+            if computer.offersPhoneWork {
+                ChatControls(chat: chat)
+            }
             let tasks = chat.stripTasks
             if !tasks.isEmpty {
                 TaskStrip(tasks: tasks, live: chat.live, liveTasks: chat.liveTasks)
@@ -94,6 +97,9 @@ private struct ChatContent: View {
                 .padding(.bottom, 6)
         }
         .photoSources($draft.photos, picking: $picking, shooting: $shooting)
+        .task(id: "\(chat.ready)-\(chat.running)-\(ended)-\(chat.segments.last?.turnId ?? "")") {
+            await chat.followChecks()
+        }
         .task(id: draft.sending) {
             takesLong = false
             guard draft.sending else { return }
@@ -373,6 +379,10 @@ private struct ChatContent: View {
         .onChange(of: chat.segments.last?.revision) { before, _ in
             // Pinned to the newest words while they arrive, unless the person reads elsewhere.
             list.grew(opens: before == nil)
+        }
+        .onChange(of: chat.checks) { before, _ in
+            // Results arrive separately from the turn and do not advance its revision.
+            if !list.holds { list.grew(opens: before.isEmpty) }
         }
         .onChange(of: chat.running, initial: true) { list.working = chat.running }
         .overlay(alignment: .bottomTrailing) {

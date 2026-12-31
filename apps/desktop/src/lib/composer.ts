@@ -12,7 +12,10 @@ import type { ChatImagesApi } from "./chatImages";
 import { type DictationApi, dictationApi } from "./dictation";
 import { settle } from "./ipc";
 
-export type ComposerContext = Pick<ComposerInput, "attachments" | "mentions" | "annotations">;
+export type ComposerContext = Pick<
+  ComposerInput,
+  "attachments" | "mentions" | "annotations" | "issues"
+>;
 
 /** UI orchestration only. Rust validates, stores, normalizes and resolves every context item. */
 export interface ComposerTransport {

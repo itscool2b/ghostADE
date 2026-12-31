@@ -89,6 +89,7 @@ export const generalApi = {
   models: (agentId: string): Promise<ConfigChoice[]> => settle(commands.agentModels(agentId)),
   thinking: (agentId: string, model: string | null): Promise<ConfigChoice[]> =>
     settle(commands.agentThinkingLevels(agentId, model)),
+  speeds: (agentId: string, model: string | null) => settle(commands.agentSpeeds(agentId, model)),
   /** The installed editors, for Settings > Chats > Open files in. */
   editors: (): Promise<DetectedEditors> => settle(commands.editorsDetected()),
 };
@@ -119,8 +120,13 @@ export const DEFAULT_GENERAL: GeneralPreferences = {
   default_agent: null,
   default_model: null,
   default_effort: null,
+  default_speed: null,
+  quick_shortcut: null,
   default_autonomy: "full_auto",
+  default_autonomy_chosen: false,
+  loose_chats_folder: null,
   automatic_checkpoints: false,
+  extensions: false,
   auto_archive_days: 10,
   auto_delete_days: 0,
   notifications: true,
@@ -140,6 +146,7 @@ export const DEFAULT_GENERAL: GeneralPreferences = {
   automatic_updates: true,
   coordinated_projects: false,
   continue_on_another_account: false,
+  wait_for_limit_reset: false,
   factory: DEFAULT_FACTORY,
   speech_voice: null,
 };

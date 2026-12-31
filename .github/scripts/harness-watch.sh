@@ -8,11 +8,13 @@
 #   AGENT=grok bash harness-watch.sh
 #
 # Mounts: /work (the repository), /evidence. It installs the newest release of the agent from
-# npm and compares what the agent does with the committed contract:
+# npm or the vendor feed and compares what the agent does with the committed contract:
 #   grok  its ACP server is asked what it advertises (initialize only: no account, no model).
+#   grok-unified  the same initialize request against the unified distribution, separately.
 #   pi    its RPC mode is asked the commands Ghost sends and given two turns against the
 #         scripted model on this machine (pi-contract.mjs): no key, nothing spent. Then Ghost's
-#         control extension is run in it, answering approvals and a plan (pi-control.mjs).
+#         control extension is run in it, answering approvals and a plan, and holding a side
+#         chat's Pi to reading (pi-control.mjs).
 #   omp   its ACP server is given turns against the same scripted model, and answers to a form of
 #         each kind it can ask and to a plan (omp-contract.mjs).
 # It writes what each step printed to /evidence and exits 0 whenever it got that far: the job
@@ -28,6 +30,10 @@ grok)
   PACKAGE="@xai-official/grok"
   BIN=grok
   INSTALL=()
+  ACP=(--no-auto-update agent --no-leader stdio)
+  ;;
+grok-unified)
+  BIN=grok
   ACP=(--no-auto-update agent --no-leader stdio)
   ;;
 pi)
@@ -66,13 +72,31 @@ finish() {
 }
 
 echo "::group::install"
-npm config set prefix "$HOME/.npm-global"
-if ! npm install --global --no-audit --no-fund "${INSTALL[@]}" "$PACKAGE@latest" >"$EVIDENCE/install.txt" 2>&1; then
-  tail -n 40 "$EVIDENCE/install.txt"
-  echo "::endgroup::"
-  finish install-failed
+if [ "$AGENT" = grok-unified ]; then
+  # Read the same public pointer as the installer. Never create aliases or run the installer.
+  feed=https://x.ai/cli/unified
+  fetch() {
+    curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+      --max-time 300 --retry 2 "$feed/$1"
+  }
+  version=$(fetch latest) || finish install-failed
+  [[ "$version" =~ ^[0-9]{1,8}\.[0-9]{1,8}\.[0-9]{1,8}$ ]] || finish install-failed
+  object="agent-host-$version-linux-x86_64"
+  sum=$(fetch "$object.sha256" | cut -d' ' -f1) || finish install-failed
+  [[ "$sum" =~ ^[0-9a-f]{64}$ ]] || finish install-failed
+  program="$HOME/$BIN"
+  fetch "$object.gz" | gzip -dc >"$program" || finish install-failed
+  printf '%s  %s\n' "$sum" "$program" | sha256sum --check - || finish install-failed
+  chmod 700 "$program" || finish install-failed
+else
+  npm config set prefix "$HOME/.npm-global"
+  if ! npm install --global --no-audit --no-fund "${INSTALL[@]}" "$PACKAGE@latest" >"$EVIDENCE/install.txt" 2>&1; then
+    tail -n 40 "$EVIDENCE/install.txt"
+    echo "::endgroup::"
+    finish install-failed
+  fi
+  program="$HOME/.npm-global/bin/$BIN"
 fi
-program="$HOME/.npm-global/bin/$BIN"
 "$program" --version 2>&1 | head -n 1 | tr -cd 'A-Za-z0-9 ._()\[\]-' | head -c 120 >"$EVIDENCE/version.txt"
 echo "Installed: $(cat "$EVIDENCE/version.txt")"
 echo "::endgroup::"

@@ -144,6 +144,7 @@ describe("the terminal panel", () => {
       ended_at: null,
       exit_code: null,
       running: true,
+      check: false,
       stopped: false,
     };
     (listener as unknown as (event: AgentTerminalEvent) => void)({

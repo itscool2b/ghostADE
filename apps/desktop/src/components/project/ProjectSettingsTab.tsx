@@ -23,6 +23,7 @@ import { RowMenu, type RowMenuItem } from "../RowMenu";
 import { Card, Empty, Notice, Row, Section } from "../settings/SettingsRow";
 import { FolderResolver } from "../setup/FolderResolver";
 import { useWhole } from "../whole";
+import { ProjectChecks } from "./ProjectChecks";
 import {
   ProjectDefaultsCard,
   type ProjectDraft,
@@ -335,6 +336,9 @@ export function ProjectSettingsTab({
             onChanged={kept.again}
           />
         </Section>
+      ) : null}
+      {!project.loose && folders.length ? (
+        <ProjectChecks key={project.id} project={project} />
       ) : null}
       <Section title="Removal">
         <Card testId="project-settings-removal">

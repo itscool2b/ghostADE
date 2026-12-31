@@ -106,6 +106,11 @@ async fn run(app: tauri::AppHandle, profile_id: String) -> Result<AppInfo, AppEr
         let result = result?;
         crate::memory_commands::forward_changes(&app);
         crate::coordinator_commands::forward_changes(&app);
+        crate::pulls_commands::forward_changes(&app);
+        crate::schedule_commands::forward_changes(&app);
+        crate::checks_commands::forward_changes(&app);
+        crate::chat_import::forward_changes(&app);
+        crate::rules::forward_changes(&app);
         crate::commands::forward_agent_changes(&app);
         if let Some(instructions) =
             app.try_state::<Arc<crate::instructions_commands::InstructionsService>>()
@@ -115,8 +120,11 @@ async fn run(app: tauri::AppHandle, profile_id: String) -> Result<AppInfo, AppEr
         if let Some(clones) = app.try_state::<Arc<ghost_core::cloning::Clones>>() {
             clones.cancel_all();
         }
+        crate::cli::clear(&app);
+        crate::quick::profile_changed(&app);
         crate::native_shell::profile_changed(&app);
         crate::remote::profile_changed(&app);
+        crate::computers::profile_changed(&app);
         crate::general_preferences::refresh(&app);
         crate::appearance::refresh(&app);
         let _ = app.emit(PROFILE_CHANGED, &result);
@@ -136,7 +144,7 @@ type OutsideFactory = fn(
 ) -> Outside;
 
 #[cfg(test)]
-async fn activate(
+pub(crate) async fn activate(
     state: &AppState,
     selected: Profile,
     outside: OutsideFactory,
@@ -365,7 +373,7 @@ async fn activate_one(
     info.profile_switching = false;
     Ok(info)
 }
-async fn discard(runtime: &ChatRuntime) {
+pub(crate) async fn discard(runtime: &ChatRuntime) {
     runtime.manager.shutdown_all(Duration::from_secs(2)).await;
     runtime.store.shutdown(Duration::from_secs(5)).await;
 }

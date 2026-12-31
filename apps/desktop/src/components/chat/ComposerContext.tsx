@@ -140,8 +140,21 @@ export function useComposerContext(
           return;
         }
         const target = dropTarget.current;
-        if (!target || !target.getClientRects().length || document.querySelector("dialog[open]"))
+        if (!target?.getClientRects().length || document.querySelector("dialog[open]")) return;
+        // Native drops reach the whole window. A file over a private question belongs to neither draft.
+        const scale = window.devicePixelRatio || 1;
+        const under = document.elementFromPoint(
+          payload.position.x / scale,
+          payload.position.y / scale,
+        );
+        if (
+          under?.closest(".side-chat-panel") ||
+          (target.closest(".chat-main[data-beside]") &&
+            under?.closest(".chat-view") !== target.closest(".chat-view"))
+        ) {
+          setDragging(false);
           return;
+        }
         if (payload.type === "enter") setDragging(true);
         if (payload.type === "drop") {
           setDragging(false);
@@ -198,6 +211,8 @@ export function useComposerContext(
     },
     dragging: dragging && available,
     fileText: api?.text ? (id: string) => api.text?.(destination, id) : undefined,
+    issues: saved.issues,
+    setIssues: (issues: readonly import("../../bindings").IssuePick[]) => draft.update({ issues }),
     annotations: saved.annotations,
     editAnnotation: (index: number, note: string) =>
       draft.update({

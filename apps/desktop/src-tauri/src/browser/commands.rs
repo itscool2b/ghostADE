@@ -6,6 +6,7 @@ use std::sync::Arc;
 use tauri::State;
 use tauri_plugin_opener::OpenerExt;
 
+pub use super::checks::CheckPage;
 use super::{
     Browser, BrowserError, BrowserRect, BrowserStatus, BrowserTab, ChatBrowser, ClearData,
     GoAction, HistoryEntry, PickedElement, address,
@@ -13,6 +14,18 @@ use super::{
 use crate::error::AppError;
 
 type Service<'a> = State<'a, Arc<Browser>>;
+
+#[tauri::command(async)]
+#[specta::specta]
+pub fn checks_camera(
+    browser: Service<'_>,
+    chat_id: String,
+    on: Option<bool>,
+    tab_id: Option<String>,
+    origin: Option<String>,
+) -> Result<Option<CheckPage>, AppError> {
+    super::checks::choose(&browser, &chat_id, on, tab_id.as_deref(), origin.as_deref())
+}
 
 #[tauri::command]
 #[specta::specta]

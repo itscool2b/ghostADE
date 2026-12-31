@@ -31,15 +31,20 @@ if ($VerifyBundle) {
     # without running the installer. A fresh folder and -aou expose duplicate executables.
     $extracted = Join-Path $env:RUNNER_TEMP "ghost-inspect-$([Guid]::NewGuid())"
     $null = New-Item -ItemType Directory -Path $extracted
-    & 7z.exe e -tNSIS -aou "-o$extracted" $installers[0].FullName 'ghost.exe'
-    if ($LASTEXITCODE -ne 0) { throw 'Failed to extract the Windows app from NSIS.' }
-    $apps = @(Get-ChildItem -LiteralPath $extracted -File -Force)
-    if ($apps.Count -ne 1 -or $apps[0].Name -ne 'ghost.exe') {
-        throw 'Expected exactly one packaged ghost.exe.'
+    & 7z.exe x -tNSIS -aou "-o$extracted" $installers[0].FullName 'ghost.exe' 'bin\ghost.exe'
+    if ($LASTEXITCODE -ne 0) { throw 'Failed to extract the Windows app and command from NSIS.' }
+    $apps = @(Get-ChildItem -LiteralPath $extracted -File -Recurse -Force)
+    $app = Join-Path $extracted 'ghost.exe'
+    $terminal = Join-Path $extracted 'bin\ghost.exe'
+    if ($apps.Count -ne 2 -or !(Test-Path -LiteralPath $app -PathType Leaf) -or
+        !(Test-Path -LiteralPath $terminal -PathType Leaf)) {
+        throw 'Expected exactly one packaged app and one terminal command.'
     }
-    $appPublisher = Confirm-GhostSignature $apps[0].FullName
-    if (!$appPublisher -or $appPublisher -cne $installerPublisher) {
-        throw 'App and installer must have the same publisher.'
+    foreach ($program in @($app, $terminal)) {
+        $publisher = Confirm-GhostSignature $program
+        if (!$publisher -or $publisher -cne $installerPublisher) {
+            throw 'App, terminal command and installer must have the same publisher.'
+        }
     }
     return
 }

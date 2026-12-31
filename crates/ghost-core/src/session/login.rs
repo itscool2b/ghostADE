@@ -132,7 +132,7 @@ impl SessionManager {
 }
 
 /// The person's home folder, where an agent's own program starts.
-fn home(env: &ghost_process::ResolvedEnv) -> Result<PathBuf, SessionError> {
+pub(super) fn home(env: &ghost_process::ResolvedEnv) -> Result<PathBuf, SessionError> {
     env.vars
         .get(&if cfg!(windows) { "USERPROFILE" } else { "HOME" }.into())
         .map(PathBuf::from)

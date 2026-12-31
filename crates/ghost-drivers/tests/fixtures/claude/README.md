@@ -3,6 +3,7 @@
 The `recorded-*` fixtures come from completed Claude Code 2.1.310 calls on Windows on
 2026-10-26. The six smoke recordings contain seven prompts. `recorded-thinking` contains
 one separate Sonnet call at medium effort. Curation and replay made no additional agent calls.
+`recorded-steer` is later: one Haiku call of Claude Code 2.1.358 on 2026-12-30.
 
 | Fixture | Recorded behavior |
 | --- | --- |
@@ -13,6 +14,7 @@ one separate Sonnet call at medium effort. Curation and replay made no additiona
 | `recorded-full-auto` | Native `bypassPermissions` completes Write without a permission callback. |
 | `recorded-resume` | The resumed session recalls both files created during the smoke run. |
 | `recorded-thinking` | Empty thinking block and three empty thinking deltas, followed by a completed thought and 302 reported reasoning tokens. No reasoning text is invented. |
+| `recorded-steer` | Three messages sent into a running turn. The first comes while a command runs: the command finishes, and the same turn reads the message with its result. The next two come while the last words are written: the turn ends without them, and Claude Code answers both together in a turn of their own. |
 
 These are curated recordings, not complete transcripts of the local environment. The first
 note in each fixture documents the reductions. The curation tool replaces home, working
@@ -33,6 +35,11 @@ each tool input, redacts its values, and distributes changed JSON across the ori
 of delta records. Those redacted chunk boundaries are synthetic; unchanged inputs preserve
 their original chunks. A regression test covers interleaved main and subagent inputs, UTF-8,
 incomplete input and a split unknown home path that must fail curation.
+
+`recorded-steer` was recorded with a small script and not with Ghost, so its messages and Claude
+Code's answers are the recorded ones, and the control envelopes the driver exchanges beside them
+(the start, context and usage) are synthetic. A message the script sent and had back at once is
+left out: the driver asks for one back only at a Stop, which the unit tests cover.
 
 Replay follows record order, not the recorded wall-clock intervals. Golden files normalize
 durations. ISO quota reset timestamps become `<TIME>` and cannot test date parsing here;

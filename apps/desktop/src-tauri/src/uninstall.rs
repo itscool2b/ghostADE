@@ -20,8 +20,10 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use ghost_core::uninstall::{
-    self, GitTool, Os, Plan, PlatformDirs, Report, Retry, Targets, WorktreeChoice,
+    self, Failure, GitTool, Os, Plan, PlatformDirs, Report, Retry, Scope, Targets, WorktreeChoice,
 };
+
+use crate::agent_tokens::{NativeTokens, TokenEntry};
 
 /// The first argument that selects this mode.
 pub const CLEANUP_FLAG: &str = "--uninstall-cleanup";
@@ -190,8 +192,22 @@ fn dispatch(
 fn preview(targets: &Targets) -> i32 {
     let git = GitTool::from_path();
     let plan = uninstall::plan(targets, &git);
-    print!("{}", describe_plan(&plan));
+    print!("{}", describe_plan(&plan, &registry_starts(targets.scope)));
     exit::DONE
+}
+
+/// What opens Ghost at sign-in and is no file (`login_start::recorded`), for a cleanup of `scope`.
+pub(crate) fn registry_starts(scope: Scope) -> Vec<String> {
+    installed_apps(scope, crate::login_start::recorded)
+}
+
+/// What `look` finds or removes where it is the installed app's alone: it goes with everything on
+/// this computer and never with one data folder.
+fn installed_apps<T>(scope: Scope, look: impl FnOnce() -> Vec<T>) -> Vec<T> {
+    match scope {
+        Scope::Machine => look(),
+        Scope::DataFolder => Vec::new(),
+    }
 }
 
 fn execute_cleanup(options: &Options, targets: &Targets) -> i32 {
@@ -211,15 +227,27 @@ fn execute_cleanup(options: &Options, targets: &Targets) -> i32 {
     let git = GitTool::from_path();
     let plan = uninstall::plan(targets, &git);
     let choice = choose(&plan, options);
-    // Added agent accounts' tokens go with the profiles that list them, read before those go.
-    let kept_tokens = remove_agent_tokens(&uninstall::agent_account_ids(&plan))
-        // A bot link's call-back key goes with the data folder that lists the link.
-        + crate::remote_callback::remove_keys(&remote_bot_ids(&targets.data_roots));
+    // Before the folders that name them.
+    let kept_secrets = remove_secrets(&secrets(&targets.data_roots));
+    // The terminal link's ownership record can live inside the data being cleaned.
+    let terminal = installed_apps(targets.scope, crate::command_path::forget);
     let mut report = uninstall::execute(&plan, &choice, &git, &Retry::PATIENT);
-    if kept_tokens > 0 {
-        report.notes.push(format!(
-            "{kept_tokens} agent account token(s) could not be removed from secure storage. Remove the entries named auracode.agents.v1 in Credential Manager or Keychain Access."
-        ));
+    for (place, removed) in installed_apps(targets.scope, crate::login_start::forget)
+        .into_iter()
+        .chain(terminal)
+    {
+        let path = PathBuf::from(place);
+        match removed {
+            Ok(()) => report.removed.push(path),
+            Err(error) => report.failed.push(Failure {
+                path,
+                error: error.to_string(),
+                attempts: 1,
+            }),
+        }
+    }
+    if kept_secrets > 0 {
+        report.notes.push(secrets_note(kept_secrets));
     }
     let mut trash_error = None;
     if let Some(bundle) = &options.trash_app {
@@ -247,23 +275,50 @@ fn execute_cleanup(options: &Options, targets: &Targets) -> i32 {
     }
 }
 
-/// A data folder from `GHOST_DATA_DIR`, by the rule ghost-core resolves it with.
-/// Removes each account's token from secure storage; answers how many stayed. With no secure
-/// storage there were never any tokens to remove.
-fn remove_agent_tokens(ids: &[String]) -> usize {
-    use crate::agent_tokens::{NativeTokens, TokenEntry};
-    if ids.is_empty() {
+/// What the report says about `count` secrets that secure storage did not let go of.
+fn secrets_note(count: usize) -> String {
+    let what = if count == 1 {
+        "1 sign-in or key".to_owned()
+    } else {
+        format!("{count} sign-ins and keys")
+    };
+    format!(
+        "{what} could not be removed from secure storage. Delete the entries named auracode.agents.v1 there: in Credential Manager, Keychain Access or your keyring."
+    )
+}
+
+/// Everything Ghost keeps in secure storage for the data folders `roots`. An entry's name is made
+/// from something only those folders know: the profiles' agent accounts and the key of their
+/// project variables, a bot link's id for its call-back key, and the computer's own for its
+/// sign-in to a Ghost account.
+fn secrets(roots: &[PathBuf]) -> Vec<TokenEntry> {
+    let mut profiles = uninstall::secret_ids(roots);
+    profiles.extend(uninstall::agents_key_ids(roots));
+    let links = remote_bot_ids(roots);
+    profiles
+        .iter()
+        .filter_map(|id| TokenEntry::new(id).ok())
+        .chain(
+            links
+                .iter()
+                .filter_map(|id| crate::remote_callback::entry(id).ok()),
+        )
+        .chain(crate::ghost_account::entries(roots))
+        .collect()
+}
+
+/// Removes `entries` from secure storage; answers how many stayed. With no secure storage there
+/// was never anything in it.
+fn remove_secrets(entries: &[TokenEntry]) -> usize {
+    if entries.is_empty() {
         return 0;
     }
     let Ok(store) = NativeTokens::new() else {
         return 0;
     };
-    ids.iter()
-        .filter(|id| {
-            TokenEntry::new(id)
-                .and_then(|entry| store.remove(&entry))
-                .is_err()
-        })
+    entries
+        .iter()
+        .filter(|entry| store.remove(entry).is_err())
         .count()
 }
 
@@ -287,6 +342,7 @@ fn remote_bot_ids(roots: &[PathBuf]) -> Vec<String> {
         .collect()
 }
 
+/// A data folder from `GHOST_DATA_DIR`, by the rule ghost-core resolves it with.
 fn environment_root() -> Option<PathBuf> {
     let named = |name| {
         std::env::var_os(name).filter(|value: &std::ffi::OsString| {
@@ -375,13 +431,17 @@ pub fn failure_text(report: &Report, trash: Option<&str>) -> String {
     text
 }
 
-fn describe_plan(plan: &Plan) -> String {
+/// `starts` is what [`registry_starts`] found.
+fn describe_plan(plan: &Plan, starts: &[String]) -> String {
     let mut text = String::new();
-    if plan.is_empty() {
+    if plan.is_empty() && starts.is_empty() {
         text.push_str("Nothing of Ghost's is on this device.\n");
     }
     for item in &plan.items {
         text.push_str(&format!("Would remove {}\n", item.path.display()));
+    }
+    for start in starts {
+        text.push_str(&format!("Would remove {start}\n"));
     }
     for worktree in &plan.worktrees {
         let verb = if worktree.unsaved() {
@@ -704,8 +764,14 @@ mod tests {
         let result = dispatch(
             &options,
             || {
-                let text = describe_plan(&plan(vec![worktree("kept", 2, 0)]));
+                let start = r"HKCU\Software\Run\Ghost".to_owned();
+                let text = describe_plan(&plan(vec![worktree("kept", 2, 0)]), &[start]);
                 assert!(text.contains("Would keep worktree kept"), "{text}");
+                assert!(
+                    text.contains("Would remove HKCU\\Software\\Run\\Ghost\n"),
+                    "{text}"
+                );
+                assert!(describe_plan(&plan(Vec::new()), &[]).starts_with("Nothing of Ghost's"));
                 exit::DONE
             },
             || {
@@ -866,6 +932,70 @@ mod tests {
         assert!(text.contains("and 2 more"));
         assert!(text.contains("Yes leaves these folders where they are"));
         assert!(!text.contains('\u{2014}'), "no em dashes");
+    }
+
+    #[test]
+    fn the_start_at_sign_in_is_never_one_data_folders() {
+        assert_eq!(installed_apps(Scope::Machine, || vec!["Ghost"]), ["Ghost"]);
+        let nothing: Vec<&str> =
+            installed_apps(Scope::DataFolder, || panic!("the registry was asked"));
+        assert!(nothing.is_empty());
+    }
+
+    /// For the installed app: its own folder, and one a copy had under an earlier name.
+    #[test]
+    fn everything_in_secure_storage_is_found_by_what_the_data_folders_hold() {
+        use ghost_remote::{bot::Rights, plan::room_tag, registry::Registry};
+        let home = tempfile::tempdir().expect("home");
+        let dirs = PlatformDirs {
+            local_data: Some(home.path().to_owned()),
+            ..PlatformDirs::default()
+        };
+        let roots = Targets::machine(Os::current(), &dirs, None).data_roots;
+        let [here, _, earlier] = &roots[..] else {
+            panic!("{roots:?}");
+        };
+        for (root, account) in [(here, "work"), (earlier, "home")] {
+            let profile = root.join("profiles").join("local");
+            std::fs::create_dir_all(&profile).expect("a profile");
+            std::fs::write(
+                profile.join("agent-accounts.json"),
+                format!(
+                    r#"{{"version":1,"agents":{{"claude":{{"accounts":[{{"id":"{account}","name":"One","added_at":1}}]}}}}}}"#
+                ),
+            )
+            .expect("an account");
+        }
+        std::fs::write(
+            here.join("profiles/local/project-env.json"),
+            r#"{"version":1,"key":"k"}"#,
+        )
+        .expect("the variables' key");
+        let mut registry = Registry::load(&here.join("remote.json")).expect("remote access");
+        registry.set_scope("local");
+        let bot = registry
+            .add_bot("Hermes", Rights::default(), 1)
+            .expect("a link");
+        let (origin, tag) = (crate::remote::origins().1, room_tag(registry.host_id()));
+        let expected = [
+            "home".to_owned(),
+            "project-env-key:k".to_owned(),
+            "work".to_owned(),
+            format!("remote-callback:{}", bot.id),
+            format!("ghost-account:session:{origin}:{tag}"),
+            format!("ghost-account:entitlement:{origin}:{tag}"),
+        ]
+        .map(|name| TokenEntry::new(&name).expect("a name"));
+        assert_eq!(secrets(&roots), expected);
+        assert!(secrets(&[]).is_empty() && remove_secrets(&[]) == 0);
+    }
+
+    #[test]
+    fn what_stayed_in_secure_storage_is_counted_and_found_by_its_name() {
+        assert!(secrets_note(1).starts_with("1 sign-in or key could not"));
+        let several = secrets_note(3);
+        assert!(several.starts_with("3 sign-ins and keys could not"));
+        assert!(several.contains("auracode.agents.v1"));
     }
 
     #[test]

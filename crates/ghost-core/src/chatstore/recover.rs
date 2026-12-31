@@ -361,6 +361,7 @@ fn recover_chat(
                 usage: None,
                 duration_ms: None,
                 recovered: true,
+                speed: None,
             },
             ended_at,
         );
@@ -432,6 +433,8 @@ fn recover_steering(
                 message_id,
                 state,
                 detail,
+                sender: None,
+                step: None,
             },
             now,
         );
@@ -562,6 +565,7 @@ mod tests {
                         turn_id: "t1".into(),
                         prompt_id: Some("p".into()),
                         origin: None,
+                        sender: None,
                     },
                 ),
                 event_row(1, Some("t1"), &delta("t1.m1", "Half an ")),
@@ -616,7 +620,8 @@ mod tests {
                 stop_reason: StopReason::Interrupted,
                 usage: None,
                 duration_ms: None,
-                recovered: true
+                recovered: true,
+                speed: None,
             }
         );
         let (status, stop_reason, ended_at, last): (String, String, i64, i64) = db
@@ -656,6 +661,7 @@ mod tests {
             turn_id: turn.into(),
             prompt_id: None,
             origin: None,
+            sender: None,
         };
         let mut garbled = event_row(5, Some("t2"), &started("t2"));
         garbled.kind = "turn_ended";
@@ -675,6 +681,7 @@ mod tests {
                         usage: None,
                         duration_ms: Some(9),
                         recovered: false,
+                        speed: None,
                     },
                 ),
                 event_row(3, Some("t2"), &started("t2")),
@@ -758,6 +765,7 @@ mod tests {
                         turn_id: "t1".into(),
                         prompt_id: None,
                         origin: None,
+                        sender: None,
                     },
                 ),
                 event_row(1, Some("t1"), &permission("t1.p1")),
@@ -770,6 +778,7 @@ mod tests {
                         usage: None,
                         duration_ms: None,
                         recovered: false,
+                        speed: None,
                     },
                 ),
                 event_row(3, None, &permission("s.p1")),
@@ -810,6 +819,8 @@ mod tests {
                 held: false,
                 created_at: 1,
                 origin: ghost_protocol::PromptOrigin::Person,
+                sender: None,
+                speed: None,
             },
         )
         .expect("queue");
@@ -1015,6 +1026,7 @@ mod tests {
                         turn_id: turn.into(),
                         prompt_id: None,
                         origin: None,
+                        sender: None,
                     },
                 )],
             );
@@ -1076,6 +1088,7 @@ mod tests {
                         turn_id: "t1".into(),
                         prompt_id: Some("p".into()),
                         origin: None,
+                        sender: None,
                     },
                 ),
                 event_row(1, Some("t1"), &delta("t1.m1", "Half an answer")),
@@ -1165,6 +1178,7 @@ mod tests {
                             turn_id: "t1".into(),
                             prompt_id: Some("p".into()),
                             origin: None,
+                            sender: None,
                         },
                     ),
                     event_row(1, Some("t1"), &delta("t1.m1", "Done")),
@@ -1177,6 +1191,7 @@ mod tests {
                             usage: None,
                             duration_ms: None,
                             recovered: false,
+                            speed: None,
                         },
                     ),
                 ],
@@ -1221,6 +1236,7 @@ mod tests {
                 turn_id: "t1".into(),
                 prompt_id: Some("p".into()),
                 origin: None,
+                sender: None,
             },
         )];
         rows.extend((1..40).map(|seq| event_row(seq, Some("t1"), &delta("t1.m1", "word "))));

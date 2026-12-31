@@ -258,20 +258,28 @@ try {
       await whole(start);
       for (const notice of await page.locator(".setup-install-review > ul li").all())
         await whole(notice);
+      // The well is wholly visible before WebKit finishes moving. A second key
+      // while the first scroll is in flight can be coalesced with it.
+      const atEdge = (bottom) =>
+        page.waitForFunction((bottom) => {
+          const sheet = document.querySelector(".terminal-sheet > .g-dialog-body");
+          if (!sheet) return false;
+          return bottom
+            ? Math.abs(sheet.scrollHeight - sheet.clientHeight - sheet.scrollTop) < 1
+            : sheet.scrollTop === 0;
+        }, bottom);
       await page.mouse.move(480, 300);
       await page.mouse.wheel(0, 2000);
+      await atEdge(true);
       await whole(well);
       await page.mouse.wheel(0, -2000);
-      await page.waitForFunction(
-        () => document.querySelector(".terminal-sheet > .g-dialog-body").scrollTop === 0,
-      );
+      await atEdge(false);
       await start.focus();
       await page.keyboard.press("End");
+      await atEdge(true);
       await whole(well);
       await page.keyboard.press("Home");
-      await page.waitForFunction(
-        () => document.querySelector(".terminal-sheet > .g-dialog-body").scrollTop === 0,
-      );
+      await atEdge(false);
       // Up to WebKit 18 a flex box counts its padding again after a part that reaches over it: the
       // sheet had a bar at its foot on macOS 15 and could be pushed aside. No engine here does, so
       // what is asked is that nothing in such a body reaches over its padding.

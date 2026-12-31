@@ -36,3 +36,18 @@ describe("New chat's first message", () => {
     expect(result?.error).toContain("other.txt");
   });
 });
+
+it("keeps the chosen issue separate from instructions and uses it once", async () => {
+  const issue = { source: "github", key: "fixture/ui#12", title: "Title with **formatting**" };
+  holdFirstMessage("issue-draft", "Look at the test", {
+    issue,
+    files: [],
+    api: { finish: async () => null },
+  });
+  expect(await takeFirstMessage("issue-draft")).toEqual({
+    text: "Look at the test",
+    attachments: [],
+    issues: [issue],
+  });
+  expect(takeFirstMessage("issue-draft")).toBeNull();
+});

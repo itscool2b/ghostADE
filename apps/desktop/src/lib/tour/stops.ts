@@ -58,8 +58,8 @@ export interface TourStop {
   readonly experiment?: "software-factory";
 }
 
-/** What the tour writes in New chat to show how a first prompt goes. */
-export const FIRST_PROMPT = "Where does this project start?";
+/** What the tour writes in New chat to show how a first prompt goes, with a project or without. */
+export const FIRST_PROMPT = "What can you do here?";
 
 export const TOUR_STOPS: readonly TourStop[] = [
   {
@@ -76,7 +76,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     place: "window",
     side: "right",
     title: "Start a chat",
-    body: "New chat opens a blank message. Choose a project there or pick a folder on this computer.",
+    body: "Write a message and send it right away. Choose a project below it or leave No folder selected. In Local mode, Add a folder shares other folders with supported agents.",
     try: { ask: "Press New chat." },
   },
   {
@@ -85,7 +85,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     place: "new-chat",
     side: "left",
     title: "Choose an agent",
-    body: "Pick the coding agent that should take the task. You can add more in Settings under Agents.",
+    body: "Pick one agent, or add up to two more to compare results in separate folders.",
     try: { ask: "Open the list of agents.", next: "Pick one, or press [Esc] to keep yours." },
   },
   {
@@ -128,8 +128,26 @@ export const TOUR_STOPS: readonly TourStop[] = [
     topic: "agents",
     place: "chat",
     side: "above",
-    title: "Guide the next turn",
-    body: "Choose a model or dictate a message here. While the agent works, send guidance now or queue it for the next turn.",
+    title: "Guide an agent at work",
+    body: "Choose a model or dictate a message here. While the agent works, Steer puts it into the running turn and nothing stops. Queue keeps it for the next turn.",
+  },
+  {
+    id: "saved-prompts",
+    target: "composer",
+    topic: "agents",
+    place: "chat",
+    side: "above",
+    title: "Use a saved prompt",
+    body: "Choose a prompt from the plus menu or type / to find it by name. Press Tab to fill each blank. Save your own message from the same menu.",
+  },
+  {
+    id: "speed",
+    target: "composer",
+    topic: "agents",
+    place: "chat",
+    side: "above",
+    title: "Choose how fast an agent answers",
+    body: "When a model offers faster answers, the bolt beside it changes speed. Check the cost under Speed in the model menu. New chat offers the same choices before you send.",
   },
   {
     id: "review-plans",
@@ -156,6 +174,15 @@ export const TOUR_STOPS: readonly TourStop[] = [
     body: "Manage plugins and MCP servers in the agent’s own interface. Edit instructions and project memory here too.",
   },
   {
+    id: "rules-from-chats",
+    topic: "agents",
+    target: "customize",
+    place: "window",
+    side: "right",
+    title: "Rules from your chats",
+    body: "In Settings under Instructions, press Look for rules. An agent finds what you keep repeating, and you choose which rules to add.",
+  },
+  {
     id: "software-factory",
     topic: "agents",
     place: "window",
@@ -170,7 +197,16 @@ export const TOUR_STOPS: readonly TourStop[] = [
     place: "window",
     side: "right",
     title: "Link an assistant",
-    body: "In Settings under Remote access, link Grok Bot, Hermes, OpenClaw or Muse to send tasks to this computer.",
+    body: "In Settings > Remote access, copy a link for Grok Bot, Hermes, OpenClaw, Instinct or Muse. Approve it, choose permissions, schedule a daily brief or let agents ask questions.",
+  },
+  {
+    id: "phone-page",
+    topic: "agents",
+    target: "settings",
+    place: "window",
+    side: "right",
+    title: "Hear from your agents",
+    body: "Pair a phone, a tablet or another computer in Settings under Remote access. There, turn on notifications to know when an agent needs you.",
   },
   {
     id: "device-accounts",
@@ -189,6 +225,24 @@ export const TOUR_STOPS: readonly TourStop[] = [
     title: "Chat or Terminal",
     body: "Switch between Ghost’s conversation and the agent’s own terminal interface. You can switch back at any time.",
     try: { ask: "Press Terminal.", next: "Press Chat to come back." },
+  },
+  {
+    id: "open-beside",
+    target: "chat-more",
+    topic: "tools",
+    place: "chat",
+    side: "below",
+    title: "Two chats side by side",
+    body: "Choose Open beside to see a second conversation. Click a chat to type there, or drag the divider to give it more room.",
+  },
+  {
+    id: "side-chat",
+    topic: "tools",
+    place: "chat",
+    side: "below",
+    title: "Ask in a side chat",
+    body: "Choose a model to read the chat and its files without changing them. Add an answer to your message when you want to share it.",
+    try: { ask: "Open Side chat." },
   },
   {
     id: "browser",
@@ -274,6 +328,14 @@ export const TOUR_STOPS: readonly TourStop[] = [
     body: "Choose, paste or drop up to eight files into a message. Zoom in on images or preview text from PDFs and Word documents before sending.",
   },
   {
+    id: "no-folder",
+    topic: "organize",
+    place: "new-chat",
+    side: "below",
+    title: "Chats without a folder",
+    body: "Choose No folder for an empty folder just for this chat. Under Chats, use its menu to see the files, make a project or move the conversation into a project.",
+  },
+  {
     id: "project-page",
     topic: "organize",
     place: "window",
@@ -282,12 +344,21 @@ export const TOUR_STOPS: readonly TourStop[] = [
     body: "Select a project name for activity and chats. The arrow beside it opens variables, secrets and project settings.",
   },
   {
+    id: "project-checks",
+    topic: "organize",
+    target: "project-page",
+    place: "window",
+    side: "right",
+    title: "Run project checks",
+    body: "Add trusted commands in Project settings. Run them after changes or on demand. Open Checks in a chat to review failures, ask for a fix or save pictures of a local page.",
+  },
+  {
     id: "archived-chats",
     topic: "organize",
     place: "window",
     side: "right",
-    title: "Find archived chats",
-    body: "Find old conversations here, including any marked for deletion. Use a chat’s menu to bring it back to your projects.",
+    title: "Archived and snoozed chats",
+    body: "Find old conversations here, including any marked for deletion. A chat you set aside from its menu waits beside them, under Snoozed, and comes back at its time or when it needs you.",
   },
   {
     id: "dashboard",
@@ -295,7 +366,16 @@ export const TOUR_STOPS: readonly TourStop[] = [
     place: "window",
     side: "right",
     title: "Dashboard",
-    body: "See which chats need your reply, which are working and which have finished. The number counts active agents.",
+    body: "See which chats need your reply, which are working and which have finished. Open Pull requests below to review GitHub checks and start a chat from a GitHub or Linear issue.",
+  },
+  {
+    id: "schedules",
+    topic: "organize",
+    target: "automations",
+    place: "window",
+    side: "right",
+    title: "Put work on a schedule",
+    body: "Have an agent start every morning, on chosen days or every few hours, while Ghost is open. Each run is a chat you can read later.",
   },
   {
     id: "automations",
@@ -322,6 +402,42 @@ export const TOUR_STOPS: readonly TourStop[] = [
     body: "Manage agents, updates and remote access. The light beside the bell shows who’s connected. Replay this tour under General.",
   },
   {
+    id: "quick",
+    topic: "organize",
+    target: "settings",
+    place: "window",
+    side: "right",
+    title: "Start a chat from anywhere",
+    body: "Turn on Quick window in Settings under General. Use its shortcut in any app to write, dictate or attach a picture of the screen. Enter sends the message.",
+  },
+  {
+    id: "command-line",
+    topic: "organize",
+    target: "settings",
+    place: "window",
+    side: "right",
+    title: "Use Ghost in a terminal",
+    body: "In Settings under Terminal, turn on the ghost command so local programs can control this profile’s chats. You can allow your agents to use it separately.",
+  },
+  {
+    id: "extensions",
+    topic: "organize",
+    target: "settings",
+    place: "window",
+    side: "right",
+    title: "Add local extensions",
+    body: "Turn on Extensions under Experiments to add commands or run a program when a chat finishes. Install only programs you trust. They run with your computer permissions.",
+  },
+  {
+    id: "computers",
+    topic: "organize",
+    target: "settings",
+    place: "window",
+    side: "right",
+    title: "Use your other computers",
+    body: "In Settings > Remote access > Computers, add a computer that runs Ghost. It gets a row in this sidebar, and its chats open here.",
+  },
+  {
     id: "themes",
     topic: "organize",
     place: "window",
@@ -336,7 +452,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     place: "window",
     side: "right",
     title: "Clean up chat history",
-    body: "Ghost archives chats after 10 inactive days by default. In Settings > Chats > Chat history, change the delay or opt into permanent deletion for automatically archived chats.",
+    body: "In Settings under Chats, import past conversations or choose when to archive quiet ones. Under Data & privacy, measure chat storage and clear old logs.",
   },
 ];
 
@@ -348,10 +464,14 @@ export const NOT_TOURED: Readonly<Record<string, string>> = {
   "project-fold": "The Projects stop names the folder that folds a project.",
   "project-new-chat": "The Projects stop names the plus that starts a chat in a project.",
   "project-menu": "The project page stop names the arrow beside the project name.",
+  "loose-fold":
+    "The stop on chats without a folder says what stands under it; it folds as Projects does.",
   "Collapse sidebar": "Its name and shortcut say all there is to it.",
   "Expand sidebar": "Its name and shortcut say all there is to it.",
   "app-update-start": "Shown only while a newer Ghost is on offer, and it says what it does.",
   "remote-light": "The Settings stop explains the light and who is connected.",
+  "computers-fold":
+    "The stop on other computers says where they stand; a heading folds as Projects does.",
 };
 
 /** What the tour offers before a flight. */

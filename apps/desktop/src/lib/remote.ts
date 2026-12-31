@@ -2,11 +2,16 @@ import { listen } from "@tauri-apps/api/event";
 import {
   commands,
   type LoginStart,
+  type RemoteBotHere,
+  type RemoteBotKey,
   type RemoteBotLink,
+  type RemoteBotLog,
+  type RemoteBotRights,
   type RemotePairing,
   type RemoteStatus,
 } from "../bindings";
 import { inTauri, settle } from "./ipc";
+import { listedProjects } from "./workspace";
 
 /**
  * Remote access (docs/remote-sessions.md): this computer's chats from a paired browser, Ghost for
@@ -45,10 +50,52 @@ export interface RemoteApi {
   readonly cancelPairing: () => Promise<RemoteStatus>;
   readonly removeDevice: (id: string) => Promise<RemoteStatus>;
   readonly accountSwitching: (id: string, enabled: boolean) => Promise<RemoteStatus>;
-  /** A new bot link. Its address carries the bot's token and is returned only here. */
-  readonly createBot: (name: string, rights: BotRights) => Promise<RemoteBotLink>;
+  /**
+   * Opens the card that links a bot (`kind`; empty for any that Ghost does not name): the relay
+   * names this computer under a short address for ten minutes. Opening another replaces it. Where it
+   * stands is `RemoteStatus.card`, and comes through `subscribe` as it changes.
+   */
+  readonly openBotCard: (kind: string) => Promise<RemoteStatus>;
+  /** Closes the card: its address names nothing any more. A link that was approved stays. */
+  readonly closeBotCard: () => Promise<RemoteStatus>;
+  /**
+   * The person's answer to the program that asks, by the question's id, with what its link may do.
+   * `replaces` is an older link the new one takes the place of.
+   */
+  readonly answerBotAsk: (
+    ask: string,
+    approve: boolean,
+    rights: RemoteBotRights,
+    replaces: string | null,
+  ) => Promise<RemoteStatus>;
+  /**
+   * A link for a bot on this computer, which reaches Ghost through its helper. What comes back is
+   * the helper's program and the path of the file that holds the link's key, never the key.
+   */
+  readonly linkBotHere: (
+    kind: string,
+    rights: RemoteBotRights,
+    replaces: string | null,
+  ) => Promise<RemoteBotHere>;
+  /** A link for a bot that cannot sign in. Its key comes back once and is kept nowhere. */
+  readonly makeBotKey: (
+    kind: string,
+    rights: RemoteBotRights,
+    replaces: string | null,
+  ) => Promise<RemoteBotKey>;
+  /**
+   * Opens a bot, with `message` already in its box where it takes one: whether it went along. Where
+   * a bot is opened is Ghost's own table; a page never names an address here.
+   */
+  readonly openBot: (kind: string, message: string) => Promise<boolean>;
+  /** The bots Ghost finds on this computer, by kind: the ones that are agents of its own list too. */
+  readonly botsHere: () => Promise<readonly string[]>;
   /** A new address for a link, shown once; the old one stops working. */
   readonly renewBot: (id: string) => Promise<RemoteBotLink>;
+  readonly setBotRights: (id: string, rights: RemoteBotRights) => Promise<RemoteStatus>;
+  readonly pauseBots: (id: string | null, paused: boolean) => Promise<RemoteStatus>;
+  readonly botsWorking: () => Promise<number>;
+  readonly botLog: (id: string, before: string | null) => Promise<RemoteBotLog>;
   readonly removeBot: (id: string) => Promise<RemoteStatus>;
   /**
    * Where a bot link is told that a chat it acted on finished or asks for an answer. The key is
@@ -59,24 +106,12 @@ export interface RemoteApi {
   /** Sends the address a test message now; the status says how it went. */
   readonly testBotCallback: (id: string) => Promise<RemoteStatus>;
   /**
-   * Sends Ghost for iPhone a test notification now, through the relay and Apple: at most one every
-   * ten seconds. The status says when Apple last took one for it.
+   * Sends a device (Ghost for iPhone, or a browser) a test notification now, through the relay and
+   * its push service: at most one every ten seconds. The status says when that last took one for it.
    */
   readonly testNotification: (id: string) => Promise<RemoteStatus>;
   /** Calls back whenever the status changed (a device paired, connected or left). */
   readonly subscribe: (changed: (status: RemoteStatus) => void) => () => void;
-}
-
-/**
- * What a bot link may do, chosen when it is made. `read` reads chats only; `chats` also sends,
- * answers questions and stops turns; `full` adds the rest of the window's chat and project
- * controls. Approving an agent's permission requests and turning on full access are separate
- * choices, off unless chosen.
- */
-export interface BotRights {
-  readonly level: "read" | "chats" | "full";
-  readonly approve: boolean;
-  readonly fullAccess: boolean;
 }
 
 /** A link's level, as its row names it. */
@@ -112,24 +147,31 @@ export const remoteApi: RemoteApi = {
   localProgram: () => settle(commands.remoteLocalProgram()),
   linkFile: (id, url) => settle(commands.remoteBotLinkFile(id, url)),
   projects: async () =>
-    (
-      await settle(commands.workspaceSnapshot({ include_archived: false, project_id: null }))
-    ).projects.map(({ id, name }) => ({ id, name })),
+    listedProjects(
+      await settle(commands.workspaceSnapshot({ include_archived: false, project_id: null })),
+    ).map(({ id, name }) => ({ id, name })),
   createAutomation: (name, project, instruction) =>
     settle(commands.remoteCreateAutomation(name, project, instruction)),
   cancelPairing: () => settle(commands.remoteCancelPairing()),
   removeDevice: (id) => settle(commands.remoteRemoveDevice(id)),
   accountSwitching: (id, enabled) => settle(commands.remoteAccountSwitching(id, enabled)),
-  createBot: (name, rights) =>
-    settle(
-      commands.remoteCreateBot(
-        name,
-        rights.level,
-        rights.level !== "read" && rights.approve,
-        rights.level === "full" && rights.fullAccess,
-      ),
-    ),
+  openBotCard: (kind) => settle(commands.remoteOpenBotCard(kind)),
+  closeBotCard: () => settle(commands.remoteCloseBotCard()),
+  answerBotAsk: (ask, approve, rights, replaces) =>
+    settle(commands.remoteAnswerBotAsk(ask, approve, rights, replaces)),
+  linkBotHere: (kind, rights, replaces) =>
+    settle(commands.remoteLinkBotHere(kind, rights, replaces)),
+  makeBotKey: (kind, rights, replaces) => settle(commands.remoteMakeBotKey(kind, rights, replaces)),
+  openBot: (kind, message) => settle(commands.remoteOpenBot(kind, message)),
+  botsHere: async () =>
+    (await commands.agentsList())
+      .filter((agent) => agent.availability.state === "ready")
+      .map((agent) => agent.id),
   renewBot: (id) => settle(commands.remoteRenewBot(id)),
+  setBotRights: (id, rights) => settle(commands.remoteSetBotRights(id, rights)),
+  pauseBots: (id, paused) => settle(commands.remotePauseBots(id, paused)),
+  botsWorking: () => settle(commands.remoteBotsWorking()),
+  botLog: (id, before) => settle(commands.remoteBotLog(id, before)),
   removeBot: (id) => settle(commands.remoteRemoveBot(id)),
   setBotCallback: (id, callback) =>
     settle(
@@ -163,9 +205,22 @@ export const remoteApi: RemoteApi = {
   },
 };
 
+/**
+ * Why nothing outside reaches this computer though it is connected to the relay, in a few words,
+ * or nothing while it is served. What can be done about it is `noRoom`'s to say (lib/account.ts).
+ */
+function turnedAway({ link, plan }: RemoteStatus): string | null {
+  if (link.state !== "online" || plan?.settled !== true || !plan.no_room) return null;
+  return plan.computers === null
+    ? "Ghost could not check your plan"
+    : "your plan has no room for this computer";
+}
+
 /** The connection in a few words, for the row under the switch. */
 export function linkLabel(status: RemoteStatus): string {
   if (!status.enabled) return "Off. Nothing on this computer can be reached from outside.";
+  const away = turnedAway(status);
+  if (away) return `Not reachable right now: ${away}.`;
   switch (status.link.state) {
     case "online":
       return "On. This computer can be reached by the devices and bots below.";
@@ -180,7 +235,7 @@ export function linkLabel(status: RemoteStatus): string {
 /** The connection as a dot's colour: green when reachable, amber while it tries, off when off. */
 export function linkTone(status: RemoteStatus): "green" | "amber" | "off" {
   if (!status.enabled) return "off";
-  return status.link.state === "online" ? "green" : "amber";
+  return status.link.state === "online" && !turnedAway(status) ? "green" : "amber";
 }
 
 /**
@@ -191,6 +246,8 @@ export function lightWords(status: RemoteStatus): string {
   if (!status.enabled) return "Remote access is off";
   if (status.link.state === "offline") return "Remote access: not reachable, trying again";
   if (status.link.state !== "online") return "Remote access: connecting";
+  const away = turnedAway(status);
+  if (away) return `Remote access: not reachable, ${away}`;
   const connected = status.devices.filter((device) => device.connected);
   const [only] = connected;
   if (only === undefined) return "Remote access is on";

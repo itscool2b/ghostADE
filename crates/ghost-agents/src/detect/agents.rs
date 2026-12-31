@@ -94,7 +94,7 @@ impl Detector {
     /// Every connection this detector knows, in order.
     pub(super) fn specs(&self) -> Vec<&AgentSpec> {
         match &self.mode {
-            Mode::Live(live) => live.specs.iter().collect(),
+            Mode::Live(live) => live.specs(),
             Mode::Fixed { agents } => agents.iter().map(|fixed| &fixed.agent.spec).collect(),
         }
     }

@@ -12,7 +12,7 @@ public actor MockComputer {
     public var look = Look.fallback
     public var features = [
         "pickers", "inbox", "search", "control", "review", "memory", "screens", "tasks", "attachments", "push",
-        "activity", "chat_accounts_v1",
+        "activity", "chat_accounts_v1", "speed_v1", "bot_asks_v1", "phone_work_v1",
     ]
     /// Seconds between the scripted agent's steps.
     public var pace: Duration
@@ -24,6 +24,7 @@ public actor MockComputer {
     private var accountDevices = Set<String>()
     private var accounts: [String: String] = [:]
     private var models: [String: String] = [:]
+    private var speeds: [String: String] = [:]
     private var levels: [String: String] = [:]
     var chats: [MockChat]
     var state = MockState()
@@ -89,6 +90,14 @@ public actor MockComputer {
 
     public func grantAccounts(_ device: String, enabled: Bool) {
         if enabled { accountDevices.insert(device) } else { accountDevices.remove(device) }
+    }
+
+    private var mockBotAsk: JSONValue?
+    public func askToLinkBot() {
+        mockBotAsk = .object(["kind": .string("grok"), "ask": .object([
+            "id": .string("ask-1"), "number": .string("48"),
+            "client": .object(["name": .string("Grok Bot"), "site": .string("grok.com"), "proven": .bool(true)]),
+        ])])
     }
 
     public func setFeatures(_ value: [String]) { features = value }
@@ -191,6 +200,89 @@ public actor MockComputer {
             ]), to: id)
     }
 
+    private var sentFailure = false
+    private var scheduleOn = true
+    private var scheduleRevision: Int64 = 1
+
+    /// Put a quiet chat at its limit for a phone test and publish the same chat update as a host.
+    public func planContinuation(_ chatId: String, at: Int64) {
+        guard let row = index(chatId) else { return }
+        chats[row].summary.chat.goesOnAt = at
+        status(chatId, .stopped, attention: false)
+    }
+
+    private func phone(_ choice: JSONValue, re: Double, id: Int) async {
+        guard features.contains("phone_work_v1") else {
+            return refuse(re, "not_offered", "Update Ghost on your computer.", to: id)
+        }
+        let chatId = choice["chat_id"]?.string ?? ""
+        switch choice["action"]?.string {
+        case "checks":
+            let checks: [JSONValue] = chatId == "c1" ? [
+                .object(["id": .string("check-1"), "turn_id": .string("c1-t0"),
+                         "state": .string("failed"), "sent": .bool(sentFailure)]),
+            ] : []
+            reply(re, .object(["checks": .array(checks), "steer": .bool(true)]), to: id)
+        case "check_output", "send_check":
+            guard chatId == "c1", choice["run_id"]?.string == "check-1" else {
+                return refuse(re, "changed", "The checks ran again.", to: id)
+            }
+            if choice["action"]?.string == "check_output" {
+                reply(re, .object(["output": .string("The login form accepted an empty email.")]), to: id)
+            } else if !sentFailure {
+                sentFailure = true
+                reply(re, .object([:]), to: id)
+                await play(chat: chatId, text: "Fix the failed login check")
+            } else {
+                refuse(re, "changed", "That failure was sent already.", to: id)
+            }
+        case "limit":
+            guard let row = index(chatId), let at = chats[row].summary.chat.goesOnAt,
+                  Double(at) == choice["at"]?.number else {
+                return refuse(re, "changed", "The chat has moved on.", to: id)
+            }
+            chats[row].summary.chat.goesOnAt = nil
+            status(chatId, .ready, attention: false)
+            reply(re, .object([:]), to: id)
+            if choice["now"]?.bool == true { await play(chat: chatId, text: "Carry on") }
+        case "steer":
+            guard let row = index(chatId), chats[row].summary.chat.status == .running,
+                  let turn = choice["turn_id"]?.string, turn == chats[row].events.last?.turnId,
+                  let words = choice["text"]?.string, !words.isEmpty else {
+                return refuse(re, "changed", "The turn has ended.", to: id)
+            }
+            let key = UUID().uuidString
+            append(chatId, [
+                .userMessageDelta(messageId: key, text: words),
+                .steeringStatus(messageId: key, state: .accepted, detail: nil),
+            ])
+            reply(re, .object(["message_id": .string(key), "state": .string("accepted")]), to: id)
+        case "schedules":
+            let item: JSONValue = .object([
+                "id": .string("s1"), "project_id": .string("p1"), "name": .string("Daily checks"),
+                "enabled": .bool(scheduleOn), "access": .string("ask"),
+                "next_at": scheduleOn ? .number(Double(Script.now + 3_600_000)) : .null,
+                "last": .string("done"), "updated_at": .number(Double(scheduleRevision)),
+            ])
+            reply(re, .object(["schedules": .array([item])]), to: id)
+        case "schedule":
+            guard choice["id"]?.string == "s1", choice["updated_at"]?.number == Double(scheduleRevision) else {
+                return refuse(re, "changed", "Refresh the schedule.", to: id)
+            }
+            scheduleRevision += 1
+            if choice["run"]?.bool == true {
+                let chat = newChat(folder: "f1", agent: "claude-code")
+                reply(re, .object(["chat_id": .string(chat.chat.id)]), to: id)
+                await play(chat: chat.chat.id, text: "Run the daily checks")
+            } else {
+                scheduleOn = false
+                reply(re, .object([:]), to: id)
+            }
+        default:
+            refuse(re, "invalid", "Unknown phone action.", to: id)
+        }
+    }
+
     private func request(_ text: String, session id: Int) async {
         guard let request = try? JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)),
             let re = request["id"]?.number, let op = request["op"]?.string
@@ -216,6 +308,8 @@ public actor MockComputer {
         }
         let chatId = request["chat_id"]?.string ?? ""
         switch op {
+        case "phone_work":
+            await phone(request["choice"] ?? .null, re: re, id: id)
         case "overview":
             reply(re, (try? JSONValue.of(overview())) ?? .null, to: id)
         case "open":
@@ -285,6 +379,15 @@ public actor MockComputer {
                         .object(["value": .string("high"), "name": .string("High")]),
                     ]),
                     "thinking_level": .string(levels[chatId] ?? "high"),
+                    "speed": features.contains("speed_v1") ? .object([
+                        "choices": .array([
+                            .object(["value": .string("off"), "name": .string("Standard")]),
+                            .object(["value": .string("on"), "name": .string("Fast")]),
+                        ]),
+                        "current": .string(speeds[chatId] ?? "off"),
+                        "note": .string("Fast uses more of your plan."),
+                        "faster": .array([.string("on")]),
+                    ]) : .null,
                     "access": .array([
                         .object(["value": .string("ask"), "name": .string("Ask first")]),
                         .object(["value": .string("auto_edit"), "name": .string("Edit without asking")]),
@@ -292,6 +395,21 @@ public actor MockComputer {
                     ]),
                     "access_mode": .string(state.access[chatId] ?? "ask"),
                 ]), to: id)
+        case "set_speed":
+            guard let speed = request["speed"]?.string, ["on", "off"].contains(speed) else {
+                return refuse(re, "invalid", "Choose a speed this agent offers.", to: id)
+            }
+            speeds[chatId] = speed
+            reply(re, .object([:]), to: id)
+        case "bot_ask":
+            reply(re, mockBotAsk ?? .object([:]), to: id)
+        case "answer_bot_ask":
+            guard case .object(let held)? = mockBotAsk, case .object(let ask)? = held["ask"],
+                  ask["id"] == request["ask"] else {
+                return refuse(re, "gone", "That question is over.", to: id)
+            }
+            mockBotAsk = nil
+            reply(re, .object([:]), to: id)
         case "set_model":
             guard let model = request["model"]?.string, ["opus", "sonnet"].contains(model) else {
                 return refuse(re, "invalid", "That model is unavailable.", to: id)
@@ -389,7 +507,11 @@ public actor MockComputer {
 
     func overview() -> Overview {
         Overview(
-            hostName: hostName, projects: Script.projects,
+            hostName: hostName, projects: Script.projects + [
+                ProjectSummary(id: "ghost:chats", name: "Chats", folders: [
+                    ProjectFolder(id: "ghost:chats", projectId: "ghost:chats", displayName: "No folder", path: nil, kind: .local),
+                ], loose: true),
+            ],
             chats: chats.map(\.summary).sorted { $0.chat.updatedAt > $1.chat.updatedAt },
             agents: Script.agents, defaultAgent: "claude-code")
     }
@@ -466,7 +588,7 @@ public actor MockComputer {
             chat: ChatSummary(
                 id: id, title: "New chat", agentId: agentId, agentName: name, folder: "/Users/you/code/ghost",
                 status: .ready, needsAttention: false, createdAt: Script.now, updatedAt: Script.now),
-            projectId: folder == "f2" ? "p2" : "p1", folderId: folder)
+            projectId: folder == "ghost:chats" ? folder : (folder == "f2" ? "p2" : "p1"), folderId: folder)
         chats.insert(MockChat(summary: chat, events: []), at: 0)
         return chat
     }
@@ -487,6 +609,7 @@ public actor MockComputer {
                 "chat_id": .string(chatId), "status": .string(update.status.rawValue),
                 "needs_attention": .bool(attention), "title": update.title.map(JSONValue.string) ?? .null,
                 "updated_at": .number(Double(update.updatedAt)),
+                "goes_on_at": update.goesOnAt.map { .number(Double($0)) } ?? .null,
             ]),
         ])
         for (id, session) in sessions where session.ready && session.device != nil { send(event, to: id) }

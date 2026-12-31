@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { RenderedItem, RenderedSegment } from "../../lib/chat/transcript";
 import { changedFiles, workedLabel, workFold } from "../../lib/chat/workFold";
 import { formatDuration } from "../../lib/format";
@@ -32,6 +33,7 @@ export interface Toggles {
 /** What the rows of one turn are made of, all of it: the same gives the same rows. */
 export interface TurnInput {
   readonly segment: RenderedSegment;
+  readonly check?: ReactNode;
   /** The agent that ran it, after the chat changed to another too. */
   readonly agentId: string;
   readonly agentName: string;
@@ -142,6 +144,7 @@ function mergeThoughts(work: readonly WorkItem[]): RenderedThought | undefined {
  */
 export function turnRows({
   segment,
+  check,
   agentId,
   agentName,
   active,
@@ -334,6 +337,13 @@ export function turnRows({
       estimate: 36,
       prompt,
       content: <ChangedFiles files={changed} onReview={actions.onOpenChanges} />,
+    });
+  if (segment.end !== null && check)
+    rows.push({
+      key: rowKey(segment, "checks"),
+      estimate: 28,
+      prompt,
+      content: check,
     });
   if (segment.end !== null || (segment.plan?.length ?? 0) > 0 || tail !== undefined)
     rows.push({

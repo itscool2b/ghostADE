@@ -875,7 +875,8 @@ async function inspect(engine, launcher) {
       await page.screenshot({ path: resolve(out, `${engine}-fault-${theme}.png`) });
       await fault.getByRole("button", { name: "Retry", exact: true }).click();
       await row("Tidy the sidebar").waitFor();
-      assert.equal(await fault.count(), 0);
+      // The refreshed rows and the end of the failed read arrive separately.
+      await fault.waitFor({ state: "detached" });
 
       if (theme === "light") await firstChatIsWhole(page, (text) => `${engine}: ${text}`);
       assert.deepEqual(errors, [], `${engine} ${theme} page errors`);

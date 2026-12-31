@@ -100,6 +100,7 @@ impl MockScript {
                 turn_id: turn_id.to_owned(),
                 prompt_id: None,
                 origin: None,
+                sender: None,
             }),
             // Time to first token.
             MockStep::Sleep(Duration::from_millis(250)),
@@ -216,6 +217,7 @@ impl MockScript {
                 }),
                 duration_ms: None,
                 recovered: false,
+                speed: None,
             }),
         ];
         MockScript { steps }
@@ -235,6 +237,7 @@ impl MockScript {
             turn_id: turn_id.to_owned(),
             prompt_id: None,
             origin: None,
+            sender: None,
         })];
         if thought_tokens > 0 {
             let thought_id = format!("{turn_id}-thought");
@@ -275,6 +278,7 @@ impl MockScript {
             }),
             duration_ms: None,
             recovered: false,
+            speed: None,
         }));
         MockScript { steps }
     }
@@ -475,6 +479,7 @@ impl TurnTracker {
             usage: None,
             duration_ms: None,
             recovered: false,
+            speed: None,
         };
         match (&self.open, script_turn) {
             (Some(open), _) => vec![cancelled(open.clone())],
@@ -484,6 +489,7 @@ impl TurnTracker {
                         turn_id: turn.to_owned(),
                         prompt_id: None,
                         origin: None,
+                        sender: None,
                     },
                     cancelled(turn.to_owned()),
                 ]
@@ -1063,6 +1069,7 @@ mod tests {
             usage: None,
             duration_ms: None,
             recovered: false,
+            speed: None,
         }
     }
 
@@ -1071,6 +1078,7 @@ mod tests {
             turn_id: turn_id.into(),
             prompt_id: None,
             origin: None,
+            sender: None,
         }
     }
 

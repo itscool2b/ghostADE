@@ -12,6 +12,7 @@ import {
 } from "../../lib/chat/working";
 import { useClock, usePageVisible } from "../../lib/hooks";
 import { send } from "../../lib/send";
+import { SpeedMark } from "./SpeedButton";
 
 /** What the tail of a running turn shows in place of its footer. */
 export type LiveTail =
@@ -28,6 +29,8 @@ export type LiveTail =
       readonly model?: string | null;
       /** The newest words of the reasoning being thought, shown under the line. */
       readonly reasoning?: string | null;
+      /** The speed above the ordinary one this turn runs at, by what the agent reported. */
+      readonly speed?: string | null;
     }
   | { readonly kind: "waiting" }
   | { readonly kind: "stopping" };
@@ -51,7 +54,8 @@ function tokenMs(element: Element, name: string): number {
  * The mark of the company whose model is working breathes at its head (owner, 3 November 2026;
  * never a glow, never dimmed), and a playful verb stands in for the agent's reasoning, swapping every 2.5 to 3.5 seconds with a soft
  * crossfade while a sheen passes over it. The elapsed time follows the verb in metadata type and
- * glides, by transform alone, when a new verb is wider or narrower. Screen readers hear "<agent>
+ * glides, by transform alone, when a new verb is wider or narrower. A turn that runs fast carries a
+ * small bolt after it (docs/speed.md). Screen readers hear "<agent>
  * is working" once; the verbs and the time are not announced. Under reduced motion (the OS's or
  * the app's setting) the first verb stays and nothing moves.
  */
@@ -65,6 +69,7 @@ export function WorkingLine({
   reduced,
   model = null,
   reasoning = null,
+  speed = null,
 }: {
   readonly seed: string;
   readonly context: WorkingContext;
@@ -78,6 +83,8 @@ export function WorkingLine({
   readonly model?: string | null;
   /** The newest words of the reasoning being thought: one quiet line under the verb. */
   readonly reasoning?: string | null;
+  /** The speed above the ordinary one this turn runs at. */
+  readonly speed?: string | null;
 }) {
   const preference = usePrefersReducedMotion();
   const still = reduced ?? preference;
@@ -104,8 +111,8 @@ export function WorkingLine({
     return () => clearTimeout(timer);
   }, [visible]);
 
-  // The rotation rests while the line is hidden or the window is.
-  useEffect(() => {
+  // Cancel before paint when motion is reduced or this line goes out of view.
+  useLayoutEffect(() => {
     if (still || !shown || !seen) return;
     const timer = setTimeout(
       () => {
@@ -185,9 +192,14 @@ export function WorkingLine({
           )}
         </span>
       </span>
-      {elapsed >= 1000 ? (
-        <span ref={time} className="chat-working-time" aria-hidden="true">
-          {formatElapsed(elapsed)}
+      {elapsed >= 1000 || speed ? (
+        <span ref={time} className="chat-working-facts">
+          {elapsed >= 1000 ? (
+            <span className="chat-working-time" aria-hidden="true">
+              {formatElapsed(elapsed)}
+            </span>
+          ) : null}
+          {speed ? <SpeedMark speed={speed} /> : null}
         </span>
       ) : null}
       {reasoning ? (
@@ -266,6 +278,7 @@ export function LiveTailLine({
           agentName={agentName}
           model={tail.model ?? null}
           reasoning={tail.reasoning ?? null}
+          speed={tail.speed ?? null}
         />
       );
     case "waiting":

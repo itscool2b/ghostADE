@@ -30,9 +30,12 @@ tauri-build.workspace = true
 # ghost-core, at this version and with these codecs.
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
 ghost-agents.workspace = true
+ghost-command.workspace = true
 ghost-config.workspace = true
 ghost-core.workspace = true
+ghost-host.workspace = true
 ghost-devices.workspace = true
+ghost-door.workspace = true
 ghost-drivers.workspace = true
 ghost-game.workspace = true
 ghost-process.workspace = true
@@ -49,6 +52,7 @@ specta.workspace = true
 specta-typescript.workspace = true
 tauri = { workspace = true, features = ["tray-icon"] }
 tauri-plugin-dialog.workspace = true
+tauri-plugin-global-shortcut = "=2.4.1"
 tauri-plugin-opener.workspace = true
 tauri-plugin-single-instance.workspace = true
 tauri-plugin-window-state.workspace = true
@@ -102,9 +106,9 @@ windows-registry = "=0.6.1"
 # The data cleanup mode (uninstall.rs): its dialogs, attaching to a terminal, waiting for the app
 # to exit; the window caption's colours, and high contrast, which replaces them (window.rs); how much
 # room a disk has, before the larger dictation model is fetched unasked (dictation/larger.rs); and the
-# hour on the computer's clock, for work bots leave for tonight (remote.rs); and which program started
-# this one, to tell a start at sign-in from an update's restart (login_start.rs). Raw bindings,
-# already in the tree.
+# day and hour on the computer's clock, for what bots start in a day and leave for tonight
+# (remote.rs); and which program started this one, to tell a start at sign-in from an update's
+# restart (login_start.rs). Raw bindings, already in the tree.
 windows-sys = { version = "0.61.2", features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
@@ -136,6 +140,8 @@ dlopen2 = { version = "0.8.2", default-features = false }
 # The browser's pages on Wayland are GTK widgets in the window (src/browser/gtk_layer.rs).
 # Already in the tree through tao and wry, at this version.
 gtk = "0.19.0"
+# Screen selection in the quick window on X11. Already used by global shortcuts.
+x11rb = "=0.13.2"
 # The browser's WebKitGTK abilities wry does not wrap: media switched off where GStreamer cannot
 # play it, a page process that ended, and page pictures (src/browser/media.rs, snapshot.rs). The
 # release and API level wry itself uses.
@@ -175,6 +181,11 @@ ghost-drivers = { workspace = true, features = ["testing"] }
 ghost-process = { workspace = true, features = ["testing"] }
 # Paused time makes the window fallback and the demo stream tests instant and deterministic.
 tokio = { workspace = true, features = ["test-util"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+# A registry of its own in a file, for the tests of the start at sign-in (login_start.rs): they never
+# touch this computer's. Already in the tree through ghost-process, at this version.
+winreg = "0.56.0"
 
 [lints]
 workspace = true

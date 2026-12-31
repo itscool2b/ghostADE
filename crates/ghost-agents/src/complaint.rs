@@ -4,7 +4,7 @@
 /// print where an error came from before its own words (`file:///…/codex.js:107`, `Traceback (most
 /// recent call last):`, `thread 'main' panicked at src/main.rs:4:5:`), so the error's own line is
 /// looked for first. Other programs say it at once.
-pub(crate) fn complaint(stderr: &str) -> Option<&str> {
+pub fn complaint(stderr: &str) -> Option<&str> {
     let told = counting(stderr);
     let lines = || told.iter().copied();
     traced(&told)

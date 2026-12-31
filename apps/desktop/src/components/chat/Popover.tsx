@@ -2,6 +2,13 @@ import { type ReactNode, startTransition, useCallback, useEffect, useRef, useSta
 import { flushSync } from "react-dom";
 import { focusPickerChoice } from "./PickerChoices";
 
+/** Keys that open a popover, where one sign with Ctrl or Cmd does not say them. */
+export interface PopoverKeys {
+  readonly are: (event: KeyboardEvent) => boolean;
+  /** As `aria-keyshortcuts` writes them. */
+  readonly names: string;
+}
+
 /**
  * A native disclosure with outside-click and Escape dismissal, retaining keyboard focus. `tip`
  * swaps the platform tooltip for Graphite's (4.6): a small surface-3 label that fades in after
@@ -15,6 +22,9 @@ import { focusPickerChoice } from "./PickerChoices";
  * and a chat that opened drew them all, every model and every agent, for nobody to see. Nothing in
  * one may wait for being drawn to begin its work.
  *
+ * Its button is a pill of words, or with `round` a circle with one glyph in the middle of it, like
+ * the icon buttons beside it.
+ *
  * It opens itself, in the click, and is whole and in its place in its first frame: the browser says
  * that it opened one only a frame later, and what was put right then was seen to jump. Whoever opens
  * one without its button uses `openPopover`.
@@ -24,6 +34,7 @@ export function Popover({
   trigger,
   children,
   className = "",
+  round = false,
   shortcut,
   triggerLabel,
   tip,
@@ -34,7 +45,10 @@ export function Popover({
   readonly trigger: ReactNode;
   readonly children: ReactNode;
   readonly className?: string;
-  readonly shortcut?: string;
+  /** `trigger` is one glyph, and its button is round. A count may lie over it. */
+  readonly round?: boolean;
+  /** One sign, pressed with Ctrl or Cmd, or keys of its own. */
+  readonly shortcut?: string | PopoverKeys;
   /** The pill's name; `null` lets its own words name it, so what it shows is what it is called. */
   readonly triggerLabel?: string | null;
   readonly tip?: string;
@@ -103,11 +117,15 @@ export function Popover({
   useEffect(() => {
     if (!shortcut) return;
     const toggle = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || !(event.metaKey || event.ctrlKey) || event.key !== shortcut)
-        return;
+      if (event.defaultPrevented) return;
+      const meant =
+        typeof shortcut === "string"
+          ? (event.metaKey || event.ctrlKey) && event.key === shortcut
+          : shortcut.are(event);
+      if (!meant) return;
       if (document.querySelector("dialog[open]")) return;
       const element = root.current;
-      if (!element || element.closest("[hidden]")) return;
+      if (!element || element.closest('[hidden], [data-focused="false"]')) return;
       event.preventDefault();
       if (element.open && !closing(element)) {
         closeDetails(element);
@@ -153,6 +171,7 @@ export function Popover({
     <details
       ref={root}
       className={`chat-popover ${className}`}
+      data-round={round ? "" : undefined}
       // Closed, or opened by someone else.
       onToggle={(event) => isNow(event.currentTarget)}
     >
@@ -160,7 +179,9 @@ export function Popover({
         aria-label={triggerLabel === null ? undefined : (triggerLabel ?? label)}
         title={tip ? undefined : label}
         data-tip={tip}
-        aria-keyshortcuts={shortcut ? `Control+${shortcut} Meta+${shortcut}` : undefined}
+        aria-keyshortcuts={
+          typeof shortcut === "string" ? `Control+${shortcut} Meta+${shortcut}` : shortcut?.names
+        }
         data-tour={tour}
       >
         {trigger}

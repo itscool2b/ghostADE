@@ -16,11 +16,13 @@ import type {
   GhostEvent,
   HistoryItem,
   HistoryPage,
+  NewChatLists,
   PromptAck,
   QueuedPrompt,
   SessionControlChange,
   SessionInfo,
   SessionLists,
+  StartChoices,
   StorageStatus,
   TaskStep,
   ToolCall,
@@ -28,6 +30,7 @@ import type {
   UiAnswer,
 } from "../../bindings";
 import type { AgentAccountsApi } from "../agentAccounts";
+import type { MoreAgentsApi } from "../moreAgents";
 import type { TerminalTransport } from "../terminal";
 import { type EventEntry, UNANNOUNCED_TOOL_TITLE } from "./transcript";
 import type { Transport } from "./transport";
@@ -211,7 +214,7 @@ export const ev = {
   turnEnded: (
     turnId: string,
     stopReason: Extract<GhostEvent, { type: "turn_ended" }>["stop_reason"] = "end_turn",
-    extra: { recovered?: boolean; durationMs?: number | null } = {},
+    extra: { recovered?: boolean; durationMs?: number | null; speed?: string } = {},
   ): GhostEvent => ({
     type: "turn_ended",
     turn_id: turnId,
@@ -219,6 +222,7 @@ export const ev = {
     usage: null,
     duration_ms: extra.durationMs ?? null,
     recovered: extra.recovered ?? false,
+    ...(extra.speed === undefined ? {} : { speed: extra.speed }),
   }),
   user: (messageId: string, text: string): GhostEvent => ({
     type: "user_message_delta",
@@ -638,13 +642,18 @@ export class FakeTransport implements Transport {
   }[] = [];
   handlers: Partial<Transport>;
   /** Added agent accounts; absent unless a test gives some. */
+  readonly side?: Transport["side"];
   accounts?: AgentAccountsApi;
+  /** Agents the person adds; absent unless a test gives some. */
+  moreAgents?: MoreAgentsApi;
   /** An agent's update in the terminal sheet; absent unless a test gives one. */
   updateTerminal?: TerminalTransport;
 
   constructor(handlers: Partial<Transport> = {}) {
     this.handlers = handlers;
+    this.side = handlers.side;
     this.accounts = handlers.accounts;
+    this.moreAgents = handlers.moreAgents;
     this.updateTerminal = handlers.updateTerminal;
   }
 
@@ -746,11 +755,29 @@ export class FakeTransport implements Transport {
     return this.handlers.chatsList?.() ?? Promise.resolve([]);
   }
 
-  chatCreate(agentId: string, folder: string): Promise<ChatSummary> {
-    this.#record("chatCreate", [agentId, folder]);
+  chatCreate(
+    agentId: string,
+    folder: string,
+    start: StartChoices | null = null,
+  ): Promise<ChatSummary> {
+    this.#record("chatCreate", [agentId, folder, start]);
     return (
-      this.handlers.chatCreate?.(agentId, folder) ??
+      this.handlers.chatCreate?.(agentId, folder, start) ??
       Promise.resolve(chatSummary("new-chat", { agent_id: agentId, folder, status: "starting" }))
+    );
+  }
+
+  newChatLists(
+    agentId: string,
+    folderId: string | null,
+    choices: StartChoices,
+    wait: boolean,
+    loose = false,
+  ): Promise<NewChatLists> {
+    this.#record("newChatLists", [agentId, folderId, choices, wait, loose]);
+    return (
+      this.handlers.newChatLists?.(agentId, folderId, choices, wait, loose) ??
+      Promise.resolve({ lists: lists(1), known: false, can_ask: false })
     );
   }
 
@@ -832,6 +859,11 @@ export class FakeTransport implements Transport {
   resumeQueue(chatId: string): Promise<void> {
     this.#record("resumeQueue", [chatId]);
     return this.handlers.resumeQueue?.(chatId) ?? Promise.resolve();
+  }
+
+  goOnAfterLimit(chatId: string, on: boolean): Promise<void> {
+    this.#record("goOnAfterLimit", [chatId, on]);
+    return this.handlers.goOnAfterLimit?.(chatId, on) ?? Promise.resolve();
   }
 
   sendNow(chatId: string, promptId: string): Promise<QueuedPrompt[]> {

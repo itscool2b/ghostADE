@@ -154,6 +154,9 @@ async fn run(ctx: DriverContext) -> DriverExit {
         spawner,
         setup,
     } = ctx;
+    if let Err(refused) = crate::asker::admit(ghost_protocol::DriverKind::Headless, &setup) {
+        return refused;
+    }
     let family = match setup.dialect.as_str() {
         "agy-stream" => Family::Agy,
         "grok-stream" => Family::Grok,
@@ -491,6 +494,7 @@ async fn run_process(
     if let Some(DriverCommand::Prompt {
         turn: requested,
         parts,
+        ..
     }) = &first
     {
         let text = match text_prompt(parts) {
@@ -627,7 +631,7 @@ async fn run_process(
                     None | Some(DriverCommand::Shutdown { .. } | DriverCommand::Interrupt) => {
                         stopped = true; sink.close(); shutdown = Some(control.shutdown(ShutdownPlan::FORCE));
                     }
-                    Some(DriverCommand::Prompt { turn: requested, parts }) => {
+                    Some(DriverCommand::Prompt { turn: requested, parts, .. }) => {
                         if !ready_sent || turn.is_some() { out.push_back(ended(requested.turn_id, failure("The fallback is not idle."))); }
                         else {
                             match text_prompt(&parts) {

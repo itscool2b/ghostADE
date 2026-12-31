@@ -4,11 +4,12 @@
 # entry in the list of apps; when the product's name changed since that release, the earlier
 # program, shortcut and records are gone; and the data folders were not touched.
 #
-# Run by the Build workflow on Windows x64. Nothing here is a person's machine: the runner is
+# Run by Build and Publish on Windows x64. Nothing here is a person's machine: the runner is
 # thrown away afterwards, so the test installs for real.
 param(
   [Parameter(Mandatory)] [string] $Installer,
-  [Parameter(Mandatory)] [string] $Repository
+  [Parameter(Mandatory)] [string] $Repository,
+  [switch] $RequireSigned
 )
 $ErrorActionPreference = 'Stop'
 
@@ -26,6 +27,14 @@ gh release download --repo $Repository --pattern '*_x64-setup.exe' --dir $work
 if ($LASTEXITCODE -ne 0) { throw 'The last release has no Windows x64 installer to update from.' }
 $old = Get-ChildItem $work -Filter '*_x64-setup.exe' | Select-Object -First 1
 $new = Get-Item $Installer
+if ($RequireSigned) {
+  foreach ($setup in @($old, $new)) {
+    $signature = Get-AuthenticodeSignature -LiteralPath $setup.FullName
+    if ($signature.Status -ne 'Valid' -or !$signature.SignerCertificate -or !$signature.TimeStamperCertificate) {
+      throw "Cannot test an upgrade with an unsigned or invalid installer: $($setup.Name)."
+    }
+  }
+}
 $oldName = Get-ProductName $old.Name
 $newName = Get-ProductName $new.Name
 $menu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
@@ -34,7 +43,7 @@ $oldFolder = Join-Path $env:LOCALAPPDATA $oldName
 $newFolder = Join-Path $env:LOCALAPPDATA $newName
 
 Write-Host "Installing the last release, $($old.Name)"
-$run = Start-Process -FilePath $old.FullName -ArgumentList '/S' -Wait -PassThru
+$run = Start-Process -WindowStyle Hidden -FilePath $old.FullName -ArgumentList '/S' -Wait -PassThru
 if ($run.ExitCode -ne 0) { throw "The last release's installer exited with $($run.ExitCode)." }
 if (-not (Get-ChildItem $oldFolder -Filter '*.exe' -ErrorAction SilentlyContinue)) {
   throw "The last release did not install into $oldFolder."
@@ -51,7 +60,7 @@ $data = @('codes.o7.desktop', 'si.auracode.desktop') | ForEach-Object {
 }
 
 Write-Host "Updating with this build's installer, $($new.Name)"
-$run = Start-Process -FilePath $new.FullName -ArgumentList '/S', '/UPDATE' -Wait -PassThru
+$run = Start-Process -WindowStyle Hidden -FilePath $new.FullName -ArgumentList '/S', '/UPDATE' -Wait -PassThru
 if ($run.ExitCode -ne 0) { throw "This build's installer exited with $($run.ExitCode)." }
 
 $problems = @()
@@ -71,7 +80,7 @@ foreach ($file in $data) { Expect (Test-Path $file) "the data is untouched: $fil
 
 # The installer's last step runs the new program once, to have Windows read its icon anew, and waits
 # for it. A program that stayed open then would keep the installer open with it.
-$run = Start-Process -FilePath (Join-Path $newFolder $binary) -ArgumentList '--icons-changed' -PassThru
+$run = Start-Process -WindowStyle Hidden -FilePath (Join-Path $newFolder $binary) -ArgumentList '--icons-changed' -PassThru
 $ended = $run.WaitForExit(30000)
 if (-not $ended) { $run.Kill() }
 Expect $ended 'the program run for its icon ends by itself'
@@ -79,7 +88,7 @@ Expect $ended 'the program run for its icon ends by itself'
 # The installed program itself lists what belongs to it, the data kept under both earlier names
 # included. `--dry-run` deletes nothing.
 $listing = Join-Path $work 'cleanup.txt'
-$run = Start-Process -FilePath (Join-Path $newFolder $binary) -ArgumentList '--uninstall-cleanup', '--dry-run' `
+$run = Start-Process -WindowStyle Hidden -FilePath (Join-Path $newFolder $binary) -ArgumentList '--uninstall-cleanup', '--dry-run' `
   -Wait -PassThru -RedirectStandardOutput $listing -RedirectStandardError (Join-Path $work 'cleanup-errors.txt')
 $said = if (Test-Path $listing) { Get-Content $listing -Raw } else { '' }
 Write-Host "The program's dry run of its cleanup exited with $($run.ExitCode) and said:`n$said"

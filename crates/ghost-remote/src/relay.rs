@@ -11,7 +11,7 @@ use tokio_tungstenite::{
 pub type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 /// The largest message taken from the relay.
-const MAX_FROM_RELAY: usize = 1024 * 1024;
+const MAX_FROM_RELAY: usize = ghost_door::client::UPLOAD_BYTES;
 const CONNECT_WITHIN: Duration = Duration::from_secs(20);
 
 /// What [`connect`] says when the relay takes no computer without a Ghost account (426).
@@ -19,8 +19,8 @@ pub const ACCOUNT_REQUIRED: &str = "Remote access needs a Ghost account now. Sig
 
 /// Opens this desktop's host socket. `relay` is a `wss://` origin; `ws://` is accepted only for
 /// a relay on this machine, in tests and development. `entitlement` is what the website signed
-/// for this computer's account, when someone is signed in: a relay that counts connections
-/// reads it, and any other ignores a header it does not know.
+/// for this computer's account, when someone is signed in: a relay that counts computers reads
+/// it, and any other ignores a header it does not know.
 pub async fn connect(
     relay: &str,
     host_id: &str,
@@ -63,16 +63,31 @@ pub async fn connect(
 
 /// A connection failure as one sentence for Settings.
 fn reason(error: &tokio_tungstenite::tungstenite::Error) -> String {
-    use tokio_tungstenite::tungstenite::Error;
+    use tokio_tungstenite::tungstenite::{Error, error::ProtocolError};
     match error {
         Error::Http(response) if response.status() == 401 => {
             "The relay did not recognize this computer.".into()
         }
         Error::Http(response) if response.status() == 426 => ACCOUNT_REQUIRED.into(),
         Error::Http(response) => format!("The relay answered {}.", response.status().as_u16()),
-        Error::Io(_) | Error::Tls(_) => {
+        // A peer closing before the upgrade can surface as a reset or an incomplete handshake.
+        Error::Io(_) | Error::Tls(_) | Error::Protocol(ProtocolError::HandshakeIncomplete) => {
             "The relay could not be reached. Check the connection.".into()
         }
         other => other.to_string(),
+    }
+}
+
+#[test]
+fn a_relay_closing_before_the_upgrade_has_one_explanation() {
+    use tokio_tungstenite::tungstenite::{Error, error::ProtocolError};
+    for error in [
+        Error::Io(std::io::ErrorKind::ConnectionReset.into()),
+        Error::Protocol(ProtocolError::HandshakeIncomplete),
+    ] {
+        assert_eq!(
+            reason(&error),
+            "The relay could not be reached. Check the connection."
+        );
     }
 }

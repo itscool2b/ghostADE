@@ -74,6 +74,11 @@ impl Snapshot {
         }
     }
 
+    /// Whether `pid` runs in `control`'s tree now.
+    pub(crate) fn holds(&self, control: &ProcessControl, pid: u32) -> bool {
+        self.members(control).contains(&pid)
+    }
+
     /// The pids in `control`'s tree that still run, the agent first.
     fn members(&self, control: &ProcessControl) -> Vec<u32> {
         let root = control.pid();
@@ -112,14 +117,14 @@ impl Snapshot {
                 }
             }
         }
-        pids.truncate(MAX_TREE);
         pids
     }
 
     /// `control`'s tree as it runs now: the agent first, then what it started, nearest first.
     /// Empty once the agent has exited.
     pub fn tree(&self, control: &ProcessControl) -> Vec<TreeProcess> {
-        let pids = self.members(control);
+        let mut pids = self.members(control);
+        pids.truncate(MAX_TREE);
         let members: HashSet<u32> = pids.iter().copied().collect();
         let mut tree: Vec<TreeProcess> = pids
             .iter()

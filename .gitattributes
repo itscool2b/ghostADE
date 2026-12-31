@@ -8,5 +8,7 @@
 # The iPhone app's fonts and images are binary.
 /apps/ios/**/*.ttf binary
 /apps/ios/**/*.png binary
+# Files the reference bzip2 wrote, for the tests of Ghost's own reader.
+/crates/ghost-fetch/fixtures/*.bz2 binary
 # The bundled font, held to its checksum.
 /packages/ui/src/fonts/**/*.woff2 binary

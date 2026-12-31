@@ -1,16 +1,22 @@
-//! Telling Ghost for iPhone what needs it, through the relay and Apple. [`crate::push`] seals what
-//! a notification says; this decides who hears what, and sends it.
+//! Telling the person what needs them: Ghost for iPhone through the relay and Apple, and a paired
+//! browser through the relay and its maker's push service. [`crate::push`] and
+//! [`crate::webpush`] seal what a notification says; this decides who hears what, and sends it.
 //!
 //! A device with notifications on hears, as it chose: a chat that starts waiting on the person,
-//! a chat whose turn finished or failed, and of its own tasks, a review that is in, work queued
-//! for tonight that could not start, and news on a pull request. A request answered elsewhere is
+//! a chat whose turn finished or failed, and of tasks, a review that is in, work queued for
+//! tonight that could not start, and news on a pull request. A phone hears of the tasks it handed
+//! over; a browser hands none over, and hears of everybody's. A request answered elsewhere is
 //! taken back quietly (`resolved`). A device with a Live Activity is sent its counts as they
-//! change. The service always sends; the phone hides what is about the chat on its screen.
+//! change.
 //!
-//! Frames go out only on a socket whose relay said it sends notifications (`f`): an older relay
-//! ends the socket on a frame it does not know, every browser with it. Until then, and while
-//! there is no socket, up to 32 wait for two minutes. The relay answers each one (`P`), on
-//! whichever socket is open by then, so what was sent is kept here, not with the socket.
+//! The phone is always sent what it chose, and hides what is about the chat on its screen. A
+//! browser must show whatever arrives, so it is asked first: the pages that follow a chat with
+//! news say whether the person is looking at it (`looking`), and one that is gets nothing.
+//!
+//! Frames go out only on a socket whose relay said it sends them (`f`): an older relay ends the
+//! socket on a frame it does not know, every browser with it. Until then, and while there is no
+//! socket, up to 32 wait for two minutes. The relay answers each one (`P`), on whichever socket
+//! is open by then, so what was sent is kept here, not with the socket.
 
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -22,10 +28,11 @@ use tokio::sync::mpsc::error::SendError;
 use super::*;
 use crate::{
     command::{self, Command},
-    push::{self, Kind, Payload, Scope},
-    registry::{ActivityToken, PushTarget},
+    push::{self, Kind, Payload},
+    registry::{ActivityToken, By, Push, PushTarget, Queued, Task, WebPush},
     render::{self, Waiting},
-    wire::{Overview, PushAnswer, PushFrame},
+    webpush,
+    wire::{Overview, PushAnswer, PushFrame, WebPushFrame},
 };
 
 /// How many frames wait for a socket that sends notifications, and for how long.
@@ -34,8 +41,8 @@ const WAIT: Duration = Duration::from_secs(120);
 /// How long the relay's answer to a frame is waited for, and the most frames waiting for one.
 const ANSWER_WITHIN: Duration = Duration::from_secs(5 * 60);
 const MAX_PENDING: usize = 256;
-/// How long Apple keeps trying an alert, and one that asks: what a chat asks is answered soon or
-/// not at all.
+/// How long the push service keeps trying an alert, and one that asks: what a chat asks is
+/// answered soon or not at all.
 const TTL: u32 = 3_600;
 const TTL_ASKING: u32 = 900;
 /// How long Apple keeps trying a Live Activity's update.
@@ -48,6 +55,9 @@ const ACTIVITY_EVERY: Duration = Duration::from_secs(10);
 const ACTIVITY_IDLE: Duration = Duration::from_secs(5 * 60);
 /// How long a phone's own answer to what a chat asked is remembered.
 const ANSWERED_FOR_MS: i64 = 10 * 60_000;
+/// What a bot's question stands under among the chats that ask: there is one at a time, and no
+/// chat's id has a space.
+const BOT_ASK: &str = "bot ask";
 /// The longest line, title, project and agent name a notification carries, in characters.
 const LINE: usize = 400;
 const NAME: usize = 80;
@@ -56,10 +66,13 @@ const NAME: usize = 80;
 /// and what was sent, and what each device was sent.
 #[derive(Default)]
 pub(super) struct State {
+    brief_dates: HashMap<String, u32>,
     /// The current socket's way out, while there is one.
     out: Option<UnboundedSender<Out>>,
-    /// Its relay said it sends notifications.
+    /// Its relay said it sends notifications to Ghost for iPhone.
     relay: bool,
+    /// The public key its relay signs browsers' notifications with, when it sends those.
+    web: Option<String>,
     /// Frames waiting for a socket that sends them, oldest first.
     waiting: VecDeque<(Instant, Sending)>,
     /// Frames written and not yet answered, by their id.
@@ -76,16 +89,31 @@ pub(super) struct State {
     activities: HashMap<String, Live>,
     /// The Live Activity's state is being read.
     reading: bool,
+    /// The devices whose page said yes to each question that is open ([`ask_looking`]).
+    looks: HashMap<u32, HashSet<String>>,
+    /// The number of the last question.
+    last_look: u32,
+}
+
+/// The push service a frame is for. A relay says which it sends to (`f`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Way {
+    /// Apple's, for Ghost for iPhone (`p`).
+    Phone,
+    /// A browser maker's, for the remote page (`w`).
+    Browser,
 }
 
 /// A frame for the relay, and what its answer is about.
 pub(super) struct Sending {
     id: String,
+    way: Way,
     device: String,
+    /// The device's address at its push service.
     token: String,
     /// An alert, where a Live Activity's update is not.
     alert: bool,
-    /// `p` and the frame.
+    /// The frame's letter and the frame.
     text: String,
 }
 
@@ -108,6 +136,14 @@ struct Live {
 }
 
 impl State {
+    /// Whether the current socket's relay sends notifications this way.
+    fn carries(&self, way: Way) -> bool {
+        match way {
+            Way::Phone => self.relay,
+            Way::Browser => self.web.is_some(),
+        }
+    }
+
     /// Keeps `sending` for a socket that sends notifications.
     fn wait(&mut self, sending: Sending) {
         self.wait_at(sending, Instant::now());
@@ -153,14 +189,14 @@ impl State {
 pub(super) fn opened(shared: &Shared, out: UnboundedSender<Out>) {
     let mut state = lock(&shared.push);
     state.out = Some(out);
-    state.relay = false;
+    (state.relay, state.web) = (false, None);
 }
 
 /// The socket closed. The frames it was given and never wrote wait for the next one.
 pub(super) fn closed(shared: &Shared, finished: &mut UnboundedReceiver<Out>) {
     let mut state = lock(&shared.push);
     state.out = None;
-    state.relay = false;
+    (state.relay, state.web) = (false, None);
     let mut unwritten = Vec::new();
     while let Ok(done) = finished.try_recv() {
         if let Out::Push(sending) = done {
@@ -172,24 +208,21 @@ pub(super) fn closed(shared: &Shared, finished: &mut UnboundedReceiver<Out>) {
     }
 }
 
-/// The relay said what it does (`f`). When it sends notifications, what waited goes now: the
-/// frames to write, oldest first.
+/// The relay said what it does (`f`). What waited for one that sends it goes now: the frames to
+/// write, oldest first. What it does not send goes on waiting.
 pub(super) fn features(shared: &Shared, body: &str) -> Vec<String> {
     let mut state = lock(&shared.push);
     state.relay = crate::wire::relay_pushes(body);
-    if !state.relay {
-        return Vec::new();
-    }
+    state.web = crate::wire::relay_web_key(body);
     let now = Instant::now();
-    let fresh: Vec<Sending> = state
-        .waiting
-        .drain(..)
-        .filter(|(at, _)| now.saturating_duration_since(*at) <= WAIT)
-        .map(|(_, sending)| sending)
-        .collect();
-    fresh
+    let (going, waiting): (VecDeque<_>, VecDeque<_>) = std::mem::take(&mut state.waiting)
         .into_iter()
-        .map(|sending| {
+        .filter(|(at, _)| now.saturating_duration_since(*at) <= WAIT)
+        .partition(|(_, sending)| state.carries(sending.way));
+    state.waiting = waiting;
+    going
+        .into_iter()
+        .map(|(_, sending)| {
             let text = sending.text.clone();
             state.written(sending);
             text
@@ -204,14 +237,20 @@ pub(super) fn written(shared: &Shared, sending: Sending) -> String {
     text
 }
 
-/// Whether the relay in front of this computer sends notifications now.
+/// Whether the relay in front of this computer sends notifications to Ghost for iPhone now.
 pub(super) fn relays(shared: &Shared) -> bool {
     lock(&shared.push).relay
 }
 
+/// The public key the relay in front of this computer signs browsers' notifications with, while
+/// it sends them: what a page needs to turn them on.
+pub(super) fn web_key(shared: &Shared) -> Option<String> {
+    lock(&shared.push).web.clone()
+}
+
 /// How a frame went, as the relay answered it (`P`). An answer to a frame this run did not send
-/// is no answer. Apple took an alert: the device's last notification is now. Apple said the
-/// address is gone: the device forgets it, unless it gave another since.
+/// is no answer. The push service took an alert: the device's last notification is now. It said
+/// the address is gone: the device forgets it, unless it gave another since.
 pub(super) fn answered(shared: &Shared, body: &str) {
     let Ok(answer) = serde_json::from_str::<PushAnswer>(body) else {
         return;
@@ -241,8 +280,8 @@ pub(super) fn answered(shared: &Shared, body: &str) {
         }
     }
     if !answer.ok {
-        // Why, in Apple's or the relay's word; never what it said or where it went. Not tried
-        // again: a refusal is the same next time.
+        // Why, in the push service's or the relay's word; never what it said or where it went. Not
+        // tried again: a refusal is the same next time.
         tracing::debug!(
             status = ?answer.status,
             reason = answer.reason.as_deref().unwrap_or(""),
@@ -288,7 +327,7 @@ pub(super) fn sweep(shared: &Shared, now: Instant) {
 /// Sends a frame on a socket that sends notifications, or keeps it for one.
 fn send(shared: &Shared, sending: Sending) {
     let mut state = lock(&shared.push);
-    let out = state.out.clone().filter(|_| state.relay);
+    let out = state.out.clone().filter(|_| state.carries(sending.way));
     match out {
         Some(out) => {
             if let Err(SendError(Out::Push(sending))) = out.send(Out::Push(sending)) {
@@ -299,11 +338,12 @@ fn send(shared: &Shared, sending: Sending) {
     }
 }
 
-/// The frame id, the frame and what its answer is about, for `blob` sealed for `target`.
+/// A frame for Apple and what its answer is about, for `blob` sealed for `target`.
 fn frame(target: &PushTarget, frame: PushFrame, alert: bool) -> Option<Sending> {
     let json = serde_json::to_string(&frame).ok()?;
     Some(Sending {
         id: frame.id,
+        way: Way::Phone,
         device: target.device.clone(),
         token: frame.to,
         alert,
@@ -319,39 +359,50 @@ fn frame_id() -> Option<String> {
 /// Seals `payload` for `target` and sends it as an alert, within the device's limits. Whether
 /// it went.
 fn alert(shared: &Shared, host_id: &str, target: &PushTarget, payload: Payload, ttl: u32) -> bool {
-    let Some(push) = &target.push else {
-        return false;
-    };
-    let (chat, kind) = (payload.chat.clone(), payload.kind);
-    if !lock(&shared.push)
-        .limits
-        .entry(target.device.clone())
-        .or_default()
-        .allow(chat.as_deref(), kind, now())
+    // A bot's question replaces the one before it on the phone, as what a chat asks does.
+    let bot = payload.ask.is_some().then(|| BOT_ASK.to_owned());
+    let (chat, kind) = (payload.chat.clone().or(bot), payload.kind);
+    if target.prefs().is_none()
+        || !lock(&shared.push)
+            .limits
+            .entry(target.device.clone())
+            .or_default()
+            .allow(chat.as_deref(), kind, now())
     {
         return false;
     }
-    let Some(plain) = payload.encoded() else {
+    let sending = match (&target.push, &target.web) {
+        (Some(push), _) => for_phone(host_id, target, push, payload, ttl),
+        (None, Some(web)) => for_browser(host_id, target, web, payload, ttl),
+        (None, None) => None,
+    };
+    let Some(sending) = sending else {
         return false;
     };
-    let (Ok(key), Some(id)) = (push::key(&target.key), frame_id()) else {
-        return false;
-    };
-    let Ok(blob) = push::seal(&key, host_id, &target.device, &plain) else {
-        return false;
-    };
-    let Some(sending) = frame(
+    send(shared, sending);
+    true
+}
+
+/// `payload` sealed for Ghost for iPhone, for Apple to deliver.
+fn for_phone(
+    host_id: &str,
+    target: &PushTarget,
+    push: &Push,
+    payload: Payload,
+    ttl: u32,
+) -> Option<Sending> {
+    let (chat, kind) = (payload.chat.clone(), payload.kind);
+    let key = push::key(&target.key).ok()?;
+    frame(
         target,
         PushFrame {
-            id,
+            id: frame_id()?,
             to: push.token.clone(),
             env: push.env.word(),
             kind: "alert",
-            collapse: chat
-                .as_deref()
-                .map(|chat| push::collapse(&target.key, chat)),
+            collapse: chat.map(|chat| push::collapse(&target.key, &chat)),
             d: target.device.clone(),
-            b: blob,
+            b: push::seal(&key, host_id, &target.device, &payload.encoded()?).ok()?,
             ttl,
             // A resolved notification replaces the one that asked, without a sound.
             sound: Some(kind != Kind::Resolved),
@@ -359,11 +410,95 @@ fn alert(shared: &Shared, host_id: &str, target: &PushTarget, payload: Payload, 
             event: None,
         },
         true,
-    ) else {
-        return false;
+    )
+}
+
+/// `payload` sealed for a browser, for its push service to deliver. It names this computer, by
+/// which the page finds the chat, and no request: a page answers one in its chat only.
+fn for_browser(
+    host_id: &str,
+    target: &PushTarget,
+    web: &WebPush,
+    mut payload: Payload,
+    ttl: u32,
+) -> Option<Sending> {
+    let (chat, kind) = (payload.chat.clone(), payload.kind);
+    payload.computer = Some(host_id.to_owned());
+    payload.request = None;
+    let frame = WebPushFrame {
+        id: frame_id()?,
+        to: web.to.endpoint.clone(),
+        b: crypto::encode(&webpush::seal(&web.to, &payload.encoded()?).ok()?),
+        ttl,
+        // A phone that sleeps is woken for what the person is to see, not to take it back.
+        urgency: if kind == Kind::Resolved {
+            "normal"
+        } else {
+            "high"
+        },
+        topic: chat.map(|chat| push::collapse(&target.key, &chat)),
     };
-    send(shared, sending);
-    true
+    let json = serde_json::to_string(&frame).ok()?;
+    Some(Sending {
+        id: frame.id,
+        way: Way::Browser,
+        device: target.device.clone(),
+        token: frame.to,
+        alert: true,
+        text: format!("w{json}"),
+    })
+}
+
+/// Asks the pages that follow one of `chats` whether the person is looking at it now. A page that
+/// shows it answers within a moment ([`looking`]); one that is hidden, asleep or without a
+/// network says nothing, and its browser is told. The question's number, when one was asked.
+pub(super) fn ask_looking(shared: &Shared, chats: &[&str]) -> Option<u32> {
+    let scope = {
+        let registry = lock(&shared.registry);
+        registry
+            .push_targets()
+            .iter()
+            .any(|target| target.web.is_some())
+            .then(|| registry.scope().to_owned())?
+    };
+    let backend = shared.config.backend.clone().bound(&scope);
+    let pages: Vec<(String, String)> = chats
+        .iter()
+        .flat_map(|chat| {
+            let followers = backend.followers(chat);
+            followers
+                .iter()
+                .filter_map(|owner| Some((cid_of(owner)?.to_owned(), (*chat).to_owned())))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    if pages.is_empty() {
+        return None;
+    }
+    let mut state = lock(&shared.push);
+    state.last_look = state.last_look.wrapping_add(1);
+    let ask = state.last_look;
+    state.out.as_ref()?.send(Out::Looking { pages, ask }).ok()?;
+    state.looks.insert(ask, HashSet::new());
+    Some(ask)
+}
+
+/// The devices whose page said the person is looking at what `ask` asked about.
+pub(super) fn looked(shared: &Shared, ask: Option<u32>) -> HashSet<String> {
+    ask.and_then(|ask| lock(&shared.push).looks.remove(&ask))
+        .unwrap_or_default()
+}
+
+/// The person is looking at `chat` on `device`'s page: the page took its notification away, and
+/// this is a yes to the question `ask`, when it answers one that is still open.
+pub(super) fn looking(shared: &Shared, device: &str, chat: &str, ask: Option<u32>) {
+    let mut state = lock(&shared.push);
+    if let Some(chats) = state.asked.get_mut(device) {
+        chats.remove(chat);
+    }
+    if let Some(devices) = ask.and_then(|ask| state.looks.get_mut(&ask)) {
+        devices.insert(device.to_owned());
+    }
 }
 
 /// What a notification says of the chat it is about.
@@ -412,12 +547,14 @@ impl About {
     }
 }
 
-/// How many chats of `overview` wait on the person.
+/// How many chats of `overview` wait on the person. One that is set aside waits until it is back.
 pub(super) fn asking(overview: &Overview) -> usize {
     overview
         .chats
         .iter()
-        .filter(|entry| !entry.archived && entry.chat.needs_attention)
+        .filter(|entry| {
+            !entry.archived && entry.chat.needs_attention && entry.chat.snoozed.is_none()
+        })
         .count()
 }
 
@@ -438,26 +575,37 @@ fn audience(shared: &Shared, kind: Kind, chat: &str) -> (String, Vec<PushTarget>
         .push_targets()
         .into_iter()
         .filter(|target| {
-            target.push.as_ref().is_some_and(|push| {
-                kind.wanted(&push.prefs)
-                    && (push.prefs.scope == Scope::All
-                        || target.following.iter().any(|followed| followed == chat))
-            })
+            target
+                .prefs()
+                .is_some_and(|prefs| prefs.hears(kind, chat, &target.following))
         })
         .collect();
     (registry.host_id().to_owned(), targets)
 }
 
-/// The open workspace's device `owner`, when it hears `kind` of its own tasks.
-fn owner(shared: &Shared, owner: &str, kind: Kind) -> Option<(String, PushTarget)> {
+/// This computer's id at the relay, and who hears `kind` of a task `owner` started or queued
+/// (`by`): the phone that did, and every browser that hears of tasks. `chat` is the task's own,
+/// once it has one: a browser that chose "mine" hears of those it acted on.
+fn audience_of_task(
+    shared: &Shared,
+    kind: Kind,
+    by: By,
+    owner: &str,
+    chat: &str,
+) -> (String, Vec<PushTarget>) {
     let registry = lock(&shared.registry);
-    let target = registry.push_target(owner).filter(|target| {
-        target
-            .push
-            .as_ref()
-            .is_some_and(|push| kind.wanted(&push.prefs))
-    })?;
-    Some((registry.host_id().to_owned(), target))
+    let targets = registry
+        .push_targets()
+        .into_iter()
+        .filter(|target| match (&target.push, &target.web) {
+            (Some(push), _) => {
+                by == By::Device && target.device == owner && kind.wanted(&push.prefs)
+            }
+            (None, Some(web)) => web.prefs.hears(kind, chat, &target.following),
+            (None, None) => false,
+        })
+        .collect();
+    (registry.host_id().to_owned(), targets)
 }
 
 /// What a chat waits on, in its agent's words: a permission's title, or a question. A character
@@ -559,16 +707,17 @@ pub(super) fn failed_line(
 }
 
 /// A chat started waiting on the person, its turn finished, or its agent failed: each device
-/// that chose to hear it is told, but `except`. A device told that its chat asks keeps that
-/// notification until the chat moves on; one that does not hear how it moved on (it chose not
-/// to, or its limits) is quietly told that the chat no longer waits on it.
+/// that chose to hear it is told, but `except`: those the person is looking at the chat on, and
+/// those that heard of a review instead. A device told that its chat asks keeps that notification
+/// until the chat moves on; one that does not hear how it moved on (it chose not to, or its
+/// limits) is quietly told that the chat no longer waits on it.
 pub(super) fn chat_event(
     shared: &Shared,
     about: &About,
     kind: Kind,
     line: Option<&str>,
     request: Option<push::Request>,
-    except: Option<&str>,
+    except: &HashSet<String>,
 ) {
     let (host_id, targets) = audience(shared, kind, &about.chat);
     if kind == Kind::Asking {
@@ -583,7 +732,7 @@ pub(super) fn chat_event(
     let mut told = HashSet::new();
     for target in targets
         .iter()
-        .filter(|target| Some(target.device.as_str()) != except)
+        .filter(|target| !except.contains(&target.device))
     {
         let Some(mut payload) = about.payload(shared, kind, line) else {
             continue;
@@ -659,6 +808,18 @@ pub(super) fn resolved(shared: &Shared, about: &About) {
     take_back(shared, about, &others, line);
 }
 
+/// `chat` asks nothing any more, and how its turn ended is told to nobody: each device told it
+/// asks is told, quietly, that it no longer does.
+pub(super) fn no_longer(shared: &Shared, about: &About) {
+    let devices: Vec<String> = lock(&shared.push)
+        .asked
+        .iter()
+        .filter(|(_, chats)| chats.contains(&about.chat))
+        .map(|(device, _)| device.clone())
+        .collect();
+    take_back(shared, about, &devices, "No longer waiting on you.");
+}
+
 /// Replaces what `devices` were told `about` asks with a quiet notification that says `line`.
 fn take_back(shared: &Shared, about: &About, devices: &[String], line: &str) {
     let (host_id, targets) = {
@@ -666,7 +827,7 @@ fn take_back(shared: &Shared, about: &About, devices: &[String], line: &str) {
         let targets: Vec<PushTarget> = devices
             .iter()
             .filter_map(|device| registry.push_target(device))
-            .filter(|target| target.push.is_some())
+            .filter(|target| target.prefs().is_some())
             .collect();
         (registry.host_id().to_owned(), targets)
     };
@@ -683,35 +844,57 @@ fn take_back(shared: &Shared, about: &About, devices: &[String], line: &str) {
     }
 }
 
-/// The review of a task from the phone is in: its device is told, about the task's own chat,
-/// with the reviewer's chat beside it.
+/// The review of `task` is in: who hears of it is told, about the task's own chat, with the
+/// reviewer's chat beside it, but `except`. The devices that need not hear that the reviewer's
+/// chat finished: those told, and the phone whose task it is.
 pub(super) fn reviewed(
     shared: &Shared,
-    device: &str,
+    task: &Task,
     about: &About,
     reviewer: &str,
     line: Option<&str>,
-) {
-    let Some((host_id, target)) = owner(shared, device, Kind::Reviewed) else {
-        return;
-    };
-    if let Some(mut payload) = about.payload(shared, Kind::Reviewed, line) {
-        payload.review = Some(reviewer.to_owned());
-        alert(shared, &host_id, &target, payload, TTL);
+    except: &HashSet<String>,
+) -> HashSet<String> {
+    let (host_id, targets) =
+        audience_of_task(shared, Kind::Reviewed, task.by, &task.bot, &task.builder);
+    let mut heard: HashSet<String> = (task.by == By::Device)
+        .then(|| task.bot.clone())
+        .into_iter()
+        .collect();
+    for target in targets
+        .iter()
+        .filter(|target| !except.contains(&target.device))
+    {
+        if let Some(mut payload) = about.payload(shared, Kind::Reviewed, line) {
+            payload.review = Some(reviewer.to_owned());
+            alert(shared, &host_id, target, payload, TTL);
+            heard.insert(target.device.clone());
+        }
+    }
+    heard
+}
+
+/// `task` has news on its pull request: who hears of it is told, but a page the person is looking
+/// at the task's chat on.
+pub(super) async fn pull_request(shared: &Shared, task: &Task, about: &About, line: &str) {
+    let ask = ask_looking(shared, &[&task.builder]);
+    if ask.is_some() {
+        tokio::time::sleep(TELL_AFTER).await;
+    }
+    let looking = looked(shared, ask);
+    let (host_id, targets) =
+        audience_of_task(shared, Kind::PullRequest, task.by, &task.bot, &task.builder);
+    for target in targets
+        .iter()
+        .filter(|target| !looking.contains(&target.device))
+    {
+        if let Some(payload) = about.payload(shared, Kind::PullRequest, Some(line)) {
+            alert(shared, &host_id, target, payload, TTL);
+        }
     }
 }
 
-/// A task from the phone has news on its pull request: its device is told.
-pub(super) fn pull_request(shared: &Shared, device: &str, about: &About, line: &str) {
-    let Some((host_id, target)) = owner(shared, device, Kind::PullRequest) else {
-        return;
-    };
-    if let Some(payload) = about.payload(shared, Kind::PullRequest, Some(line)) {
-        alert(shared, &host_id, &target, payload, TTL);
-    }
-}
-
-/// The pull request's news in a line for the person's own phone. Reviewers' and commenters'
+/// The pull request's news in a line for the person's own devices. Reviewers' and commenters'
 /// words go only when they are the repository's own people, as `facts` shows them.
 pub(super) fn pull_request_line(number: u64, news: &[crate::callback::PrNews<'_>]) -> String {
     use crate::callback::PrNews;
@@ -749,26 +932,160 @@ pub(super) fn pull_request_line(number: u64, news: &[crate::callback::PrNews<'_>
     format!("Pull request #{number}. {}", said.join(" "))
 }
 
-/// A task the phone queued for tonight could not start: its device is told why.
-pub(super) fn queued_failed(
-    shared: &Shared,
-    device: &str,
-    queued: &str,
-    goal: &str,
-    why: &str,
-    asking: Option<usize>,
-) {
-    let Some((host_id, target)) = owner(shared, device, Kind::QueuedFailed) else {
-        return;
+/// Work queued for tonight could not start: who hears of it is told why. It has no chat, so a
+/// browser that chose "mine" is not among them.
+pub(super) fn queued_failed(shared: &Shared, queued: &Queued, why: &str, asking: Option<usize>) {
+    // What a bot is told to do next says nothing to a person.
+    let why = why.trim_end_matches(" projects lists the ready ones.");
+    let (host_id, targets) =
+        audience_of_task(shared, Kind::QueuedFailed, queued.by, &queued.bot, "");
+    for target in &targets {
+        let Ok(mut payload) = Payload::new(Kind::QueuedFailed, &shared.config.host_name, now())
+        else {
+            return;
+        };
+        payload.title = Some(one_line(queued.goal.lines().next().unwrap_or("Task"), 120));
+        payload.line = Some(one_line(why, LINE));
+        payload.queued = Some(queued.id.clone());
+        payload.asking_count = asking;
+        alert(shared, &host_id, target, payload, TTL);
+    }
+}
+
+/// Only a phone whose owner opted into briefs about all chats on this computer.
+/// One message per profile and calendar day, even with several scheduled links.
+pub(super) fn brief(shared: &Shared, scope: &str, date: u32, text: &str) {
+    let (host, targets) = {
+        let registry = lock(&shared.registry);
+        if registry.scope() != scope || !registry.enabled() {
+            return;
+        }
+        let targets: Vec<_> = registry
+            .push_targets()
+            .into_iter()
+            .filter(|target| {
+                target
+                    .push
+                    .as_ref()
+                    .is_some_and(|push| Kind::Brief.wanted(&push.prefs))
+            })
+            .collect();
+        (registry.host_id().to_owned(), targets)
     };
-    let Ok(mut payload) = Payload::new(Kind::QueuedFailed, &shared.config.host_name, now()) else {
+    if targets.is_empty() || lock(&shared.push).brief_dates.insert(scope.into(), date) == Some(date)
+    {
         return;
+    }
+    for target in targets {
+        let Ok(mut payload) = Payload::new(Kind::Brief, &shared.config.host_name, now()) else {
+            continue;
+        };
+        payload.title = Some("Daily brief".into());
+        // Keep conversation titles and account usage off the lock screen.
+        payload.line = Some(one_line(text, LINE));
+        alert(shared, &host, &target, payload, TTL);
+    }
+}
+
+/// A bot waits to be linked: each device of the open workspace that can show it, and chose to hear
+/// what needs its person, is told who asks and the number its sign-in page shows.
+pub(super) fn bot_asks(shared: &Shared, up: &crate::card::Up, now: i64) {
+    let (host_id, targets) = {
+        let registry = lock(&shared.registry);
+        let targets: Vec<PushTarget> = registry
+            .push_targets()
+            .into_iter()
+            .filter(|target| {
+                target.bot_asks
+                    && target
+                        .push
+                        .as_ref()
+                        .is_some_and(|push| Kind::BotAsk.wanted(&push.prefs))
+            })
+            .collect();
+        (registry.host_id().to_owned(), targets)
     };
-    payload.title = Some(one_line(goal.lines().next().unwrap_or("Task"), 120));
-    payload.line = Some(one_line(why, LINE));
-    payload.queued = Some(queued.to_owned());
-    payload.asking_count = asking;
-    alert(shared, &host_id, &target, payload, TTL);
+    let shows = if up.ask.by_code {
+        "It has to show you"
+    } else {
+        "Its sign-in page has to show"
+    };
+    let line = format!("{} {shows} {}.", who_asks(up), up.ask.number);
+    let ttl = u32::try_from((up.until - now) / 1000).unwrap_or(0).max(1);
+    for target in &targets {
+        let Ok(mut payload) = Payload::new(Kind::BotAsk, &shared.config.host_name, super::now())
+        else {
+            continue;
+        };
+        payload.title = Some("A bot asks to be linked".into());
+        payload.line = Some(one_line(&line, LINE));
+        payload.ask = Some(up.ask.id.clone());
+        if alert(shared, &host_id, target, payload, ttl) {
+            lock(&shared.push)
+                .asked
+                .entry(target.device.clone())
+                .or_default()
+                .insert(BOT_ASK.to_owned());
+        }
+    }
+}
+
+/// Who asks, in a sentence. A name is only what the program says of itself, unless its address
+/// proves it.
+fn who_asks(up: &crate::card::Up) -> String {
+    let client = &up.ask.client;
+    if let Some(link) = &up.renews {
+        return format!("The bot of your link \"{link}\" signs in again.");
+    }
+    if client.proven && !client.site.is_empty() {
+        return format!("It is {}.", client.site);
+    }
+    match (client.name.is_empty(), client.site.is_empty()) {
+        (true, true) => "It does not say what it is called.".to_owned(),
+        (true, false) => format!("It answers at {}.", client.site),
+        (false, true) => format!("It calls itself \"{}\".", client.name),
+        (false, false) => format!(
+            "It calls itself \"{}\" and answers at {}.",
+            client.name, client.site
+        ),
+    }
+}
+
+/// The bot's question `ask` is over: each device that was told of it takes that back, quietly, but
+/// the one it was answered on (`by`).
+pub(super) fn bot_answered(shared: &Shared, ask: &str, by: Option<&str>, answered: bool) {
+    let told: Vec<String> = {
+        let mut state = lock(&shared.push);
+        state
+            .asked
+            .iter_mut()
+            .filter_map(|(device, asked)| asked.remove(BOT_ASK).then(|| device.clone()))
+            .collect()
+    };
+    let (host_id, targets) = {
+        let registry = lock(&shared.registry);
+        let targets: Vec<PushTarget> = told
+            .iter()
+            .filter(|device| Some(device.as_str()) != by)
+            .filter_map(|device| registry.push_target(device))
+            .collect();
+        (registry.host_id().to_owned(), targets)
+    };
+    let line = match (answered, by) {
+        (false, _) => "No longer waiting on you.",
+        (true, None) => "Answered on the computer.",
+        (true, Some(_)) => "Answered on another device.",
+    };
+    for target in &targets {
+        if let Ok(mut payload) =
+            Payload::new(Kind::Resolved, &shared.config.host_name, super::now())
+        {
+            payload.title = Some("A bot asks to be linked".into());
+            payload.line = Some(line.into());
+            payload.ask = Some(ask.to_owned());
+            alert(shared, &host_id, target, payload, TTL);
+        }
+    }
 }
 
 /// Why a test notification was not sent.
@@ -787,9 +1104,7 @@ pub(super) enum Untested {
 impl Untested {
     pub(super) fn message(self) -> &'static str {
         match self {
-            Self::Off => {
-                "Notifications are not on for this device here. Turn them on in Ghost for iPhone."
-            }
+            Self::Off => "Notifications are not on for this device. Turn them on there first.",
             Self::NoRelay => "The relay this computer uses does not send notifications yet.",
             Self::TooSoon => "A test went a moment ago. Wait a few seconds before sending another.",
             Self::Limited => {
@@ -808,18 +1123,23 @@ impl Untested {
 }
 
 /// Sends the open workspace's device `device` a test notification now: at most one every ten
-/// seconds, and only through a relay that sends notifications.
+/// seconds, and only through a relay that sends them to such a device.
 pub(super) fn test(shared: &Shared, device: &str) -> Result<(), Untested> {
     let (host_id, target) = {
         let registry = lock(&shared.registry);
         (registry.host_id().to_owned(), registry.push_target(device))
     };
-    let Some(target) = target.filter(|target| target.push.is_some()) else {
+    let Some(target) = target.filter(|target| target.prefs().is_some()) else {
         return Err(Untested::Off);
+    };
+    let way = if target.push.is_some() {
+        Way::Phone
+    } else {
+        Way::Browser
     };
     {
         let mut state = lock(&shared.push);
-        if !state.relay {
+        if !state.carries(way) {
             return Err(Untested::NoRelay);
         }
         let now = Instant::now();
@@ -845,9 +1165,9 @@ pub(super) fn test(shared: &Shared, device: &str) -> Result<(), Untested> {
     }
 }
 
-/// The app on `device` started, sent to or answered `chat` while `scope` was the open
-/// workspace (`answered`: it answered what the chat asked). A device that chose "mine" hears of
-/// that chat from now on, and nothing is taken back from the phone that answered.
+/// The person on `device` started, sent to or answered `chat` while `scope` was the open
+/// workspace (`answered`: they answered what the chat asked). A device that chose "mine" hears of
+/// that chat from now on, and nothing is taken back from the device that answered.
 pub(super) fn acted(shared: &Shared, device: &str, scope: &str, chat: &str, answered: bool) {
     {
         let mut registry = lock(&shared.registry);
@@ -1085,6 +1405,7 @@ mod tests {
     fn sending(id: &str) -> Sending {
         Sending {
             id: id.into(),
+            way: Way::Phone,
             device: "d1".into(),
             token: "ab".repeat(32),
             alert: true,

@@ -1,7 +1,8 @@
 /*
  * New chat, type first (owner, 17 November 2026): a centred stage around the message box, as the
- * Grok Bot app opens a new chat. The words lead; the agent, the folder and Chat or Terminal are
- * chips under them, and Send is the solid disc once there is something to send.
+ * Grok Bot app opens a new chat. The words lead; the agent and Chat or Terminal are chips under
+ * them, and Send is the solid disc once there is something to send. Where the chat works stands in
+ * the quiet line under the card.
  */
 
 /*
@@ -107,57 +108,26 @@
 
 /* ---------------------------------------------------------------------------- card */
 
-/* The chat's own message box: the raised layer at its radius, one edge, focus a firmer edge. */
-.new-chat-card {
-  display: flex;
-  flex-direction: column;
-  border-radius: var(--ui-composer-radius);
-  background-color: var(--ui-composer-fill);
-  box-shadow: var(--ui-composer-shadow);
-  transition: box-shadow var(--g-dur-fast) var(--g-ease);
+/* The chat's own message box and controls, tall enough for a first thought. */
+/* The short window keeps Speed and its cost visible above the draft.
+   The model list scrolls by itself, as it does in an open chat. */
+.new-chat-card .chat-picker-models {
+  flex: 0 1 auto;
+  min-height: var(--g-control);
 }
 
-.new-chat-card:focus-within {
-  box-shadow: var(--ui-composer-shadow-focus);
+.new-chat-card .chat-picker-models > h3 {
+  position: absolute;
+  clip-path: inset(50%);
 }
 
-/* The words: the chat's text size, growing with them up to a scroll, never resized by hand. */
-.new-chat-message {
-  box-sizing: border-box;
-  width: 100%;
+.new-chat-card .chat-model-scroll {
+  min-height: var(--g-control);
+}
+
+.new-chat-card .new-chat-message {
   min-height: 64px;
-  max-height: 240px;
   margin: 0;
-  padding: var(--g-space-12) var(--g-space-16) var(--g-space-6);
-  border: 0;
-  border-radius: var(--ui-composer-radius) var(--ui-composer-radius) 0 0;
-  background: transparent;
-  color: var(--g-fg-1);
-  font-family: var(--g-sans);
-  font-size: var(--g-text-chat);
-  line-height: var(--g-leading-chat);
-  letter-spacing: var(--g-tracking-chat);
-  field-sizing: content;
-  resize: none;
-  scrollbar-width: thin;
-  scrollbar-color: var(--g-line-strong) transparent;
-}
-
-.new-chat-message::placeholder {
-  color: var(--g-fg-3);
-  opacity: 1;
-}
-
-.new-chat-message:focus-visible {
-  outline: none;
-}
-
-/* High contrast draws no shadow: there the field wears a line of its own. */
-@media (forced-colors: active) {
-  .new-chat-message:focus-visible {
-    outline: 2px solid Highlight;
-    outline-offset: -2px;
-  }
 }
 
 /* A terminal chat takes its words in the agent's own terminal. */
@@ -167,23 +137,6 @@
   color: var(--g-fg-2);
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
-}
-
-/* Under the words: the chips at the left, Send at the right, as the chat's controls row. */
-.new-chat-controls {
-  display: flex;
-  align-items: flex-end;
-  gap: var(--g-space-8);
-  padding: 0 var(--g-space-8) var(--g-space-8);
-}
-
-.new-chat-chips {
-  display: flex;
-  flex: 1;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--g-space-2);
-  min-width: 0;
 }
 
 .new-chat-send {
@@ -196,14 +149,14 @@
 .new-chat-agents {
   flex: none;
   min-width: 0;
+  max-width: 160px;
 }
 
 /*
  * Chips: 28px pills, bare at rest like the chat's own pickers (Main), a fill under the hand and a
- * deeper one while open. The folder list is one.
+ * deeper one while open.
  */
-.new-chat-agent-picker > summary,
-.new-chat-chips > .new-chat-projects {
+.new-chat-agent-picker > summary {
   height: var(--g-control);
   min-height: var(--g-control);
   padding: 0 var(--g-space-8) 0 var(--g-space-8);
@@ -214,25 +167,6 @@
   color: var(--g-fg-1);
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
-}
-
-@media (hover: hover) {
-  .new-chat-chips > .new-chat-projects:hover:not(:disabled) {
-    background-color: var(--g-glass-control);
-  }
-}
-
-.new-chat-chips > .new-chat-projects:is(:active, [aria-expanded="true"]):not(:disabled) {
-  background-color: var(--g-glass-control-hover);
-}
-
-.new-chat-chips > .new-chat-projects {
-  width: auto;
-  max-width: 240px;
-}
-
-.new-chat-pick {
-  color: var(--g-fg-3);
 }
 
 /* Start: a pill with its words, or the chat's solid 28px disc once there are words to send. */
@@ -249,10 +183,10 @@
 /* ------------------------------------------------------------ under the card: one line */
 
 /*
- * One quiet 12px line under the card: the folder by its name and where the chat works in it at
- * the left, on the card's text axis; the agent's facts and the agents that cannot run here at the
- * right. Each part is a bare 24px pill that takes the quiet fill under the hand, as the chips in
- * the box do. A narrow pane lets the right half wrap under the left.
+ * One quiet 12px line under the card: where the chat works and what happens there at the left, on
+ * the card's text axis; the agent's facts and the agents that cannot run here at the right. Each part
+ * is a bare pill that takes the quiet fill under the hand, as the chips in the box do. A narrow pane
+ * lets the right half wrap under the left.
  */
 .new-chat-context {
   display: flex;
@@ -270,15 +204,71 @@
 .new-chat-where {
   display: flex;
   align-items: center;
-  gap: var(--g-space-6);
+  gap: var(--g-space-4);
   min-width: 0;
   height: var(--g-control);
-  margin: 0;
+}
+
+/*
+ * The place itself: the app's dropdown (Select.tsx) as a pill of the line. It is as wide as what it
+ * shows, not as its widest choice: words follow it.
+ */
+.new-chat-place {
+  flex: 0 1 auto;
+  grid-template-columns: minmax(0, auto) auto;
+  column-gap: var(--g-space-4);
+  min-width: 0;
+  max-width: 260px;
+  height: var(--g-control);
   padding: 0 var(--g-space-8);
+  border: 0;
+  border-radius: var(--g-radius-pill);
+  background-color: transparent;
+  color: var(--g-fg-3);
+  font: inherit;
+  transition: background-color var(--g-dur-micro) var(--g-ease);
+}
+
+@media (hover: hover) {
+  .new-chat-place:hover {
+    background-color: var(--g-glass-control);
+  }
+}
+
+.new-chat-place:is(:active, [aria-expanded="true"]) {
+  background-color: var(--g-glass-control-hover);
+}
+
+.new-chat-place:focus-visible {
+  outline: 2px solid var(--g-focus);
+  outline-offset: -2px;
+}
+
+.new-chat-place > .ui-select-sizer {
+  width: 0;
+}
+
+.new-chat-place > .ui-select-value {
+  display: flex;
+  align-items: center;
+  gap: var(--g-space-6);
+}
+
+.new-chat-place > .ui-select-chevron {
+  width: 12px;
+  height: 12px;
+  transition: transform var(--g-dur-base) var(--g-ease-quint);
+}
+
+.new-chat-place[aria-expanded="true"] > .ui-select-chevron {
+  transform: rotate(180deg);
 }
 
 .new-chat-where-mode {
-  flex: none;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /*
@@ -469,9 +459,11 @@
  * Opens down like a select: above the trigger only the hero sits, so an upward list ran under
  * the title bar. The page scroller grows to hold it in a short window.
  */
-.new-chat-agent-picker > .chat-popover-panel {
+.new-chat-card .chat-pickers-end .new-chat-agent-picker > .chat-popover-panel {
   top: calc(100% + 8px);
   bottom: auto;
+  right: 0;
+  left: auto;
   transform-origin: 0 0;
   /*
    * Its own width, as the composer's other menus have: inside the picker, 100% is the trigger
@@ -514,7 +506,7 @@
   font-weight: var(--g-weight-regular);
 }
 
-/* The folder by its name in ink (its whole path is the tooltip), or that none is chosen yet. */
+/* The place by its name, a tone stronger than the line, or in the line's own that one is asked for. */
 .new-chat-path {
   min-width: 0;
   overflow: hidden;
@@ -1116,6 +1108,7 @@
 
   .new-chat-more > summary::after,
   .new-chat-facts > .new-chat-more > summary > svg,
+  .new-chat-place > .ui-select-chevron,
   .new-chat-card {
     transition: none;
   }

@@ -92,9 +92,9 @@ A Hermes chat in Ghost runs on whichever profile Hermes is set to. That choice i
 
 Ghost has no setting of its own for this, on purpose. A profile picker in Ghost would be a second place to make a choice Hermes already keeps, and would bring Hermes' profile rules into Ghost (each profile has its own sessions, so a chat moved to another profile cannot continue its Hermes session). Rule 2 says to follow Hermes instead.
 
-What Ghost reads beside the chat follows the same choice (`crates/ghost-agents/src/hermes.rs`): the names of Hermes' MCP servers before a chat starts, the Plugin library's Hermes inventory, and the home a reviewed plugin command is pinned to. Until 29 November 2026 those three read `~/.hermes` whatever Hermes was set to, so on another profile they read one Hermes while the chat ran on another. On Windows they read the wrong folder altogether: Hermes' installer keeps its home in `%LOCALAPPDATA%hermes`, not `.hermes` in the account's folder, so the Plugin library showed a folder Hermes never used and a plugin command acted on it.
+What Ghost reads beside the chat follows the same choice (`crates/ghost-agents/src/hermes.rs`): the names of Hermes' MCP servers before a chat starts, the Plugin library's Hermes inventory, and the home a reviewed plugin command is pinned to. Until 29 November 2026 those three read `~/.hermes` whatever Hermes was set to, so on another profile they read one Hermes while the chat ran on another. On Windows they read the wrong folder altogether: Hermes' installer keeps its home in `%LOCALAPPDATA%\hermes`, not `.hermes` in the account's folder, so the Plugin library showed a folder Hermes never used and a plugin command acted on it.
 
-The home is `HERMES_HOME` when set; otherwise Hermes' root home (`~/.hermes`, or `%LOCALAPPDATA%hermes` on Windows when it is there), and under it `profiles/<name>` for the profile named by the one line of `active_profile`. The watch sets a profile and checks that Hermes' own answer to "where are your settings" is the folder Ghost would read.
+The home is `HERMES_HOME` when set; otherwise Hermes' root home (`~/.hermes`, or `%LOCALAPPDATA%\hermes` on Windows when it is there), and under it `profiles/<name>` for the profile named by the one line of `active_profile`. The watch sets a profile and checks that Hermes' own answer to "where are your settings" is the folder Ghost would read.
 
 ## Hermes drives Ghost
 
@@ -106,8 +106,8 @@ hermes mcp add ghost --command "<Ghost's program>" --args --ghost-bot-helper --l
 
 It registers Ghost's own helper as an MCP server in Hermes. From then on Hermes has Ghost's tools (`inbox`, `chats`, `task`, `send`, `wait` and the rest, `docs/remote-sessions.md`), from wherever its owner talks to it: tell it on Telegram to fix a bug and it starts a Ghost task on its own branch, with a second agent's review; its scheduled jobs can queue work for tonight; and the agent that does the coding can be Claude Code or Codex as well as Hermes itself.
 
-- **Local.** The helper reaches the running Ghost through its door on loopback. Nothing passes through the relay.
-- **The address is not in Hermes' settings.** The helper reads it from a file Ghost keeps for that link (`apps/desktop/src-tauri/src/bot_link_file.rs`). Removing the link removes the file; renewing the link rewrites it, and Hermes notices nothing.
+- **Local.** The helper reaches the running Ghost through its door on loopback. Nothing passes through the relay, so it needs no Ghost account and works with remote access off.
+- **The address is not in Hermes' settings.** The helper reads it from a file Ghost keeps for that link (`crates/ghost-host/src/bot_link_file.rs`). Removing the link removes the file; renewing the link rewrites it, and Hermes notices nothing.
 - **The same rules.** The link's level and its two switches decide what Hermes may do, checked on every call, exactly as for a link used over the relay.
 - **Being told.** The call-back dialog makes the route's secret and puts it in the `hermes webhook subscribe` command, so Hermes can tell its owner when a chat is done without a secret being copied out of Hermes' files.
 

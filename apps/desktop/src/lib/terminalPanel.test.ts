@@ -6,6 +6,7 @@ import type {
   ProjectTerminalReview,
 } from "../bindings";
 import type { AgentTerminalApi } from "./agentTerminal";
+import { botRun } from "./botRun";
 import type { ProjectToolsApi } from "./projectTools";
 import type { TerminalState, TerminalTransport } from "./terminal";
 import type { OfferedShell, RememberedPanel, TerminalMemory } from "./terminalMemory";
@@ -95,6 +96,7 @@ function rig(
       transport,
       disposed: false,
       status: onStatus,
+      startDetached: async () => onStatus({ state: "running" }),
       attach: vi.fn(),
       detach: vi.fn(),
       focus: vi.fn(),
@@ -111,6 +113,54 @@ function rig(
 }
 
 describe("the docked terminal panels", () => {
+  it("uses the saved Run tab for a link and leaves other chats and terminals alone", async () => {
+    const { panels, runtimes } = rig();
+    const transport = {} as TerminalTransport;
+    const terminal = vi.fn(() => transport);
+    const info = vi.fn(async () => ({
+      command: { program: "pnpm", args: ["dev"] },
+      folder: "/work",
+      port: 25020,
+    }));
+    const run = (action: "status" | "start" | "stop") =>
+      botRun(panels, { info, terminal }, { chat: "one", action }, () => true);
+    await panels.newTab("one");
+    panels.runTab("other", transport, "/somewhere", "http://localhost:25021");
+    expect(await run("status")).toBe("stopped");
+    expect(await Promise.all([run("start"), run("start")])).toEqual(["running", "already_running"]);
+    expect(terminal).toHaveBeenCalledTimes(1);
+    expect(terminal).toHaveBeenCalledWith("one");
+    expect(await run("status")).toBe("running");
+    expect(await run("stop")).toBe("stopped");
+    expect(await run("stop")).toBe("stopped");
+    expect(runtimes.map((r) => r.disposed)).toEqual([false, false, true]);
+    expect(panels.runningTab("other")).not.toBeNull();
+    expect(
+      await botRun(panels, { info, terminal }, { chat: "one", action: "start" }, () => false),
+    ).toBe("unavailable");
+    expect(terminal).toHaveBeenCalledTimes(1);
+  });
+  it("refuses a delayed Run after the request expires", async () => {
+    const { panels, runtimes } = rig();
+    const start = vi.fn(async () => "terminal");
+    const api = {
+      info: async () => ({
+        command: { program: "pnpm", args: ["dev"] },
+        folder: "/work",
+        port: 25020,
+      }),
+      terminal: () => ({ start }) as unknown as TerminalTransport,
+    };
+    let current = true;
+    await botRun(panels, api, { chat: "one", action: "start" }, () => current);
+    current = false;
+    const tab = runtimes[0];
+    expect(tab).toBeDefined();
+    await expect(
+      tab?.transport.start("terminal", "project", { rows: 24, cols: 80 }),
+    ).rejects.toThrow("expired");
+    expect(start).not.toHaveBeenCalled();
+  });
   it("shows setup output in a docked tab and leaves completion to the Rust owner", async () => {
     const { panels, runtimes, api, tab } = rig();
     const transport = {} as TerminalTransport;
@@ -503,6 +553,7 @@ function command(id: string, change: Partial<AgentTerminalInfo> = {}): AgentTerm
     ended_at: null,
     exit_code: null,
     running: true,
+    check: false,
     stopped: false,
     ...change,
   };
@@ -558,6 +609,24 @@ function agentTerminal(listed: AgentTerminalInfo[] = []) {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("the agent's commands in the panels", () => {
+  it("shows an existing check only in its own chat without starting a shell", async () => {
+    const { panels, tab } = rig();
+    const agents = agentTerminal();
+    panels.connectAgents(agents.api, agents.factory);
+    agents.started(command("check", { check: true }), false);
+    agents.started(command("other"), false);
+    expect(panels.showCommand("wrong-chat", "check")).toBe(false);
+    expect(panels.panel("chat").open).toBe(false);
+    expect(panels.showCommand("chat", "check")).toBe(true);
+    expect(panels.panel("chat").open).toBe(true);
+    const active = panels.panel("chat").active;
+    expect(tab(active)?.agent?.terminal).toBe("check");
+    if (active) await panels.closeTab(active);
+    panels.hide("chat");
+    expect(panels.showCommand("chat", "check")).toBe(false);
+    expect(panels.panel("chat").open).toBe(false);
+  });
+
   it("opens the chat's panel on a command as it starts, without taking the person's focus", () => {
     const { panels, tab } = rig();
     const agents = agentTerminal();

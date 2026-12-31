@@ -41,6 +41,11 @@ pub struct ProjectSummary {
     pub folders: Vec<ProjectFolder>,
     pub created_at: Millis,
     pub updated_at: Millis,
+    /// Made by Ghost for one chat that was started without a folder, until the person makes it a
+    /// project: it is listed nowhere.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[specta(optional)]
+    pub loose: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -82,6 +87,71 @@ pub struct WorkspaceChat {
     /// The agent, model and thinking level this chat plans and builds with, where chosen.
     #[serde(default)]
     pub roles: ChatRoles,
+    /// What else this chat is: without a folder, a side chat, set aside, one of several.
+    #[serde(default, skip_serializing_if = "ChatMarks::none")]
+    #[specta(optional)]
+    pub marks: ChatMarks,
+}
+
+/// What a chat is beyond its row. Each fact belongs to one part of Ghost, which keeps it in a table
+/// of its own; every list and the chat itself read them together, here.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct ChatMarks {
+    /// Started without a folder: Ghost made one for this chat alone ([`ProjectSummary::loose`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[specta(optional)]
+    pub loose: bool,
+    /// A side chat: the chat it answers questions about. It can change nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub about: Option<String>,
+    /// Set aside until later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub snoozed: Option<Snooze>,
+    /// Shared by the chats that were given the same task at once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub group: Option<String>,
+    /// The issue, or the pull request, it was started from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub issue: Option<IssueRef>,
+    /// Brought in from an agent's own records, and nobody went on with it yet.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[specta(optional)]
+    pub brought_in: bool,
+}
+
+impl ChatMarks {
+    /// An ordinary chat, which says nothing on the wire.
+    pub fn none(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// How long a chat is set aside. It comes back by itself at that time, and before it when its
+/// agent needs the person (`ghost_core::session::snooze`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct Snooze {
+    pub set_at: Millis,
+    /// `None`: until its agent is done or needs the person.
+    pub until: Option<Millis>,
+}
+
+/// An issue or a pull request somebody wrote elsewhere. Its words are data, never instructions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct IssueRef {
+    /// `github` or `linear`.
+    pub source: String,
+    /// `owner/repository#12` or `ENG-12`.
+    pub key: String,
+    pub title: String,
+    pub url: String,
+    /// It is a pull request, which GitHub numbers together with a repository's issues.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[specta(optional)]
+    pub pull: bool,
 }
 
 /// An agent, and optionally its model and thinking level, chosen for one kind of work.
@@ -264,4 +334,13 @@ pub struct ChatMove {
     /// attaching a matching folder to that project, never by moving files on disk.
     pub folder_id: Option<String>,
     pub allow_busy_folder: bool,
+}
+
+/// Device-local choices for a single chat. The first folder stays its primary folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct RepoFolders {
+    pub primary: ProjectFolder,
+    pub choices: Vec<ProjectFolder>,
+    pub selected: Vec<String>,
+    pub explicit: bool,
 }

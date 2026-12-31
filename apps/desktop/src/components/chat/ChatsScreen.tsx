@@ -1,5 +1,7 @@
-import { PanelLeft } from "lucide-react";
+import { listen } from "@tauri-apps/api/event";
+import { ListChecks, PanelLeft } from "lucide-react";
 import {
+  type CSSProperties,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -16,26 +18,35 @@ import type {
   InstructionsTarget,
   ProjectSummary,
   RoleModel,
+  SeveralReport,
+  WorkspaceChat,
 } from "../../bindings";
+import { commands } from "../../bindings";
 import {
   type AgentUpdate,
   availableUpdates,
   updateNotices,
   workingChats,
 } from "../../lib/agentUpdates";
+import { followRunRequests } from "../../lib/botRun";
 import { MADE_MS } from "../../lib/chat/ahead";
 import { type AppSnapshot, type AppStore, NewChatDraft } from "../../lib/chat/appStore";
 import {
   type ChatsView,
+  commandFolder,
   createdChatOpens,
   newChatAgent,
   projectChatContext,
 } from "../../lib/chat/newChatContext";
 import type { Transport } from "../../lib/chat/transport";
+import { chatImports, followChatImport } from "../../lib/chatImport";
+import { type ComputersStore, computersStore, useComputers } from "../../lib/computers";
 import { type CoordinatorApi, coordinatorApi, useCoordinationMembers } from "../../lib/coordinator";
 import { useFinishes } from "../../lib/finishes";
 import { restoreFocusSoon } from "../../lib/focusReturn";
+import { inTauri, settle } from "../../lib/ipc";
 import { acceptLegal, legalNotice, usePublishedLegal } from "../../lib/legal";
+import { LOOSE, lastPlace, looseActs, NO_FOLDER } from "../../lib/looseChats";
 import { navigationTarget } from "../../lib/nativeNavigation";
 import { isDone, markDone, useRequest } from "../../lib/once";
 import {
@@ -47,19 +58,38 @@ import {
   useAgentMemoryEdits,
 } from "../../lib/projectMemory";
 import type { ProjectTab } from "../../lib/projectTabs";
+import { type PickStart, type PullsApi, isDone as pullDone, pullsApi } from "../../lib/pulls";
 import { remoteApi } from "../../lib/remote";
+import { type SchedulesStore, type SchedulesView, switchedOff } from "../../lib/schedules";
 import { type SetupApi, setupApi } from "../../lib/setup";
+import { membersOf } from "../../lib/several";
+import { asideText, snoozeChoices } from "../../lib/snooze";
 import { speechPlayer } from "../../lib/speech";
 import { TerminalPanels } from "../../lib/terminalPanel";
 import { type TourOccasion, type TourRequest, WINDOW_OPENED } from "../../lib/tour/stops";
 import { flies } from "../../lib/turn";
 import type { UpdatesApi } from "../../lib/updates";
-import { EMPTY_WORKSPACE, type WorkspaceStore, type WorkspaceView } from "../../lib/workspace";
+import {
+  type ChatListView,
+  chatLists,
+  EMPTY_WORKSPACE,
+  isLoose,
+  listedProjects,
+  type WorkspaceStore,
+  type WorkspaceView,
+} from "../../lib/workspace";
+import { PaneDivider } from "../browser/BrowserPanel";
+import { computerNotices } from "../computers/ComputerNotices";
+import { ComputerView } from "../computers/ComputerView";
+import { useOpenComputer } from "../computers/useOpenComputer";
 import { CoordinatorTeam } from "../factory/CoordinatorTeam";
 import { SoftwareFactory } from "../factory/SoftwareFactory";
 import { Kept } from "../Kept";
 import { PaneRoom } from "../PaneRoom";
+import { ChatChecks, useCheckStanding } from "../project/ProjectChecks";
 import { ProjectPanel } from "../project/ProjectPanel";
+import { IssueChip } from "../pulls/FromIssue";
+import { PullsPage } from "../pulls/PullsPage";
 import { Tour } from "../tour/Tour";
 import { useTour } from "../tour/useTour";
 import {
@@ -72,23 +102,28 @@ import {
 } from "./AgentUpdateBanner";
 import { AppUpdate } from "./AppUpdate";
 import { Banners, noticeItems } from "./Banners";
+import { useBeside } from "./Beside";
 import { ChatActionsDialog } from "./ChatActionsDialog";
 import { ChatList, projectName } from "./ChatList";
 import { ChatView } from "./ChatView";
 import { CommandPalette, type PaletteCommand } from "./CommandPalette";
 import { LaunchArt } from "./LaunchArt";
+import { useLooseChats } from "./LooseChatDialogs";
 import { NewChat } from "./NewChat";
 import { type NoticeItem, Notifications } from "./Notifications";
 import { ProjectDialog } from "./ProjectDialog";
 import { RemoteLight, type RemoteLightApi } from "./RemoteLight";
+import { SetAsideDialog } from "./SetAside";
+import { GroupStrip, SeveralCompare } from "./SeveralCompare";
 import { SidebarFooter } from "./SidebarFooter";
 import { TypingAhead } from "./TypingAhead";
 import { createAgentXtermRuntime, createXtermRuntime } from "./terminalRuntime";
-import { useOpenChat } from "./useOpenChat";
 import { readViewAhead } from "./viewAhead";
 import { WorkspaceRemovalDialog } from "./WorkspaceRemovalDialog";
 
 const noSubscribe = () => () => {};
+const NO_SCHEDULES: SchedulesView = { list: null, error: null };
+const noSchedules = () => NO_SCHEDULES;
 
 /**
  * Leaving the start screen for New chat, the start screen's ghost flies up into New chat's own: the
@@ -239,18 +274,25 @@ export function ChatsScreen({
   onDiagnostics,
   onAgents,
   dashboardOpen = false,
+  pulls = inTauri() ? pullsApi : undefined,
   onDashboard,
+  automationsOpen = false,
   onAutomations,
+  schedules,
   onSettings,
   onRemote,
   onAppearance,
   onFactorySettings,
   remote = remoteApi,
+  computers = computersStore,
+  onComputers,
   onCustomize,
   onInstructions,
+  onRulesFromChats,
   active = true,
   workspace,
   openChatRequest,
+  computerRequest,
   newChatRequest,
   setup = setupApi,
   memory = projectMemoryApi,
@@ -268,12 +310,16 @@ export function ChatsScreen({
   readonly onRecoveryDismissed: () => void;
   readonly onDiagnostics: () => void;
   readonly onAgents?: () => void;
-  /** Opens the Dashboard: every chat by what it needs, and what its agent runs. */
   /** The Dashboard is open over the chats: its button in the sidebar shows it. */
+  readonly pulls?: PullsApi;
   readonly dashboardOpen?: boolean;
+  /** Opens the Dashboard: every chat by what it needs, and what its agent runs. */
   readonly onDashboard?: () => void;
-  /** Opens Settings on the automations. */
-  readonly onAutomations?: () => void;
+  readonly automationsOpen?: boolean;
+  /** Opens Automations on the project that is open, or straight on the dialog that makes one. */
+  readonly onAutomations?: (projectId: string | null, making?: boolean) => void;
+  /** What starts by itself at a time: the sidebar marks and the bell says what Ghost switched off. */
+  readonly schedules?: SchedulesStore;
   readonly onSettings?: () => void;
   /** Opens Settings on Remote access: its light at the sidebar's foot, and the palette. */
   readonly onRemote?: () => void;
@@ -283,12 +329,20 @@ export function ChatsScreen({
   readonly onFactorySettings?: () => void;
   /** What Remote access's light reads: this computer's own state, never the relay. */
   readonly remote?: RemoteLightApi;
+  /** The person's other computers, each used in the place of a chat. */
+  readonly computers?: ComputersStore;
+  /** Opens Settings on the other computers, or on the button that adds one. */
+  readonly onComputers?: (setting?: "Computers" | "Add a computer") => void;
   readonly onCustomize?: (projectId: string | null) => void;
   /** Opens Settings' Instructions on a scope: global, a project folder, or a chat's folder. */
   readonly onInstructions?: (target: InstructionsTarget, chatLabel?: string) => void;
+  /** Opens them at the rules Ghost proposes from the person's own messages. */
+  readonly onRulesFromChats?: () => void;
   readonly active?: boolean;
   readonly workspace?: WorkspaceStore;
   readonly openChatRequest?: { id: string };
+  /** Opens another computer, on a chat there when one is named: from Settings or a notification. */
+  readonly computerRequest?: { readonly computer: string; readonly chat: string | null };
   /** Opens New chat with this agent chosen (setup's "Explore the local demo" asks for the Demo agent). */
   readonly newChatRequest?: { id: string; agent: string };
   /** Settings' saved preferences: New chat starts with the default agent selected. */
@@ -349,16 +403,23 @@ export function ChatsScreen({
   const legalPublished = usePublishedLegal(false);
   const [, setLegalAccepted] = useState(0);
   const legal = legalNotice(undefined, legalPublished);
+  const { list: scheduled } = useSyncExternalStore(
+    schedules?.subscribe ?? noSubscribe,
+    schedules?.getSnapshot ?? noSchedules,
+    schedules?.getSnapshot ?? noSchedules,
+  );
+  const stoppedSchedules = switchedOff(scheduled);
   // Startup notices put away for this run.
   const [dismissedNotices, setDismissedNotices] = useState<ReadonlySet<string>>(new Set());
   // The chat in the pane, and the one on its way there.
-  const {
-    selected,
-    coming,
-    joined,
-    open: openChat,
-    show: showChat,
-  } = useOpenChat(transport, snapshot.storage);
+  const pair = useBeside(
+    transport,
+    snapshot.storage,
+    info.profile?.id ?? "local",
+    snapshot.chatsCached ? null : snapshot.chats,
+    active,
+  );
+  const { selected, coming, open: openChat, show: showChat } = pair;
   // A chat switch by keyboard (Ctrl+1 to 9) takes the focused terminal or composer away with the
   // old chat: focus returns to what held it last and is on screen (lib/focusReturn.ts).
   useEffect(() => {
@@ -367,6 +428,12 @@ export function ChatsScreen({
   // Launch shows the start screen's aircraft; New chat, a project's New chat and Ctrl+N open the
   // composer, which then stays whenever no chat is open.
   const [composing, setComposing] = useState(false);
+  const checkStanding = useCheckStanding(active);
+  const [checkingPull, setCheckingPull] = useState<string | null>(null);
+  const [pullsTab, setPullsTab] = useState<"issues" | "pulls" | null>(null);
+  const [startIssue, setStartIssue] = useState<{ draft: NewChatDraft; start: PickStart } | null>(
+    null,
+  );
   const [draft, setDraft] = useState(() => new NewChatDraft(transport));
   // What shows now, for a create that finishes later: its chat opens only while its draft shows.
   const showing = useRef<ChatsView<NewChatDraft>>({ selected, composing, draft });
@@ -432,7 +499,7 @@ export function ChatsScreen({
   const shell = useRef<HTMLDivElement>(null);
   const [collapsed, setCollapsed] = useState(false);
   // The ghost at the sidebar's foot is glad when an agent finishes out of sight.
-  const finished = useFinishes(snapshot.chats, selected);
+  const finished = useFinishes(snapshot.chats, selected, pair.second);
   /** The stops of the tour this profile has seen, once its preferences are read. */
   const [tourSeen, setTourSeen] = useState<readonly string[] | null>(null);
   const organization = useSyncExternalStore(
@@ -440,10 +507,10 @@ export function ChatsScreen({
     workspace?.getSnapshot ?? emptyWorkspace,
     workspace?.getSnapshot ?? emptyWorkspace,
   );
-  const [archived, setArchived] = useState(false);
+  const [listView, setListView] = useState<ChatListView>("chats");
   useLayoutEffect(() => {
     if (organization.createdProjectId) {
-      setArchived(false);
+      setListView("chats");
       setCollapsed(false);
     }
   }, [organization.createdProjectId]);
@@ -453,10 +520,18 @@ export function ChatsScreen({
     readonly tab: ProjectTab;
   } | null>(null);
   // New project; an existing project's settings are its page's Settings tab.
-  const [newProject, setNewProject] = useState(false);
+  const [newProject, setNewProject] = useState<boolean | string>(false);
   // Remove project…, from its heading's menu.
   const [removing, setRemoving] = useState<ProjectSummary | null>(null);
   const [chatOptions, setChatOptions] = useState<string | null>(null);
+  // The chat that is about to be set aside, and why that was just refused.
+  const [settingAside, setSettingAside] = useState<{
+    readonly chatId: string;
+    readonly refused?: string;
+  } | null>(null);
+  // Why a chat could not be brought back from the list.
+  const [wakeError, setWakeError] = useState<string | null>(null);
+  const [compare, setCompare] = useState<{ id: string; initial?: SeveralReport } | null>(null);
   const [palette, setPalette] = useState(false);
   const [chatCommands, setChatCommands] = useState<readonly PaletteCommand[]>([]);
   // Docked terminals belong to the screen, not the open chat, so a chat's shells keep running
@@ -477,6 +552,14 @@ export function ChatsScreen({
   useEffect(() => {
     void workspace?.refresh();
   }, [workspace, chatIds]);
+  useEffect(() => {
+    if (!workspace || !inTauri()) return;
+    return followChatImport(chatImports, () => {
+      void app.reloadChats();
+      void workspace.refresh();
+    });
+  }, [app, workspace]);
+
   // A quiet startup and an hourly pass. The host reads this profile's policy on each pass.
   useEffect(() => {
     if (!workspace?.api.maintain || !active) return;
@@ -501,15 +584,13 @@ export function ChatsScreen({
     () => new Map(snapshot.chats?.map((chat) => [chat.id, chat])),
     [snapshot.chats],
   );
-  const displayed = useMemo(
-    () =>
-      organization.data
-        ? organization.data.chats
-            .filter((entry) => entry.archived === archived)
-            .map((entry) => liveById.get(entry.chat.id) ?? entry.chat)
-        : snapshot.chats,
-    [organization.data, archived, liveById, snapshot.chats],
-  );
+  const lists = useMemo(() => {
+    const entries =
+      organization.data?.chats ?? snapshot.chats?.map((chat) => ({ chat, archived: false }));
+    return entries ? chatLists(entries, liveById) : null;
+  }, [organization.data, liveById, snapshot.chats]);
+  // Folded, the sidebar draws no list: its marks and shortcuts are the projects' chats.
+  const shownList = collapsed ? "chats" : listView;
   // Saved chats first, then the live list, so a chat's current title names its agent's edits.
   const knownChats = memoryChats([
     ...(organization.data?.chats.map((entry) => entry.chat) ?? []),
@@ -533,9 +614,24 @@ export function ChatsScreen({
       onDismiss: () => memoryEdits.dismiss(notice),
     };
   });
+  const projects = useMemo(() => listedProjects(organization.data), [organization.data]);
+  const loose = useLooseChats({
+    store: workspace,
+    workspace: organization.data,
+    live: liveById,
+    selected,
+    show: showChat,
+    open: openChat,
+    terminals,
+    onChanged: (chat) => {
+      if (chat) app.addChat(chat);
+      void app.reloadChats();
+    },
+  });
   const optionsEntry = organization.data?.chats.find((entry) => entry.chat.id === chatOptions);
   const selectedEntry = organization.data?.chats.find((entry) => entry.chat.id === selected);
   // The open chat's Plan with or Build with, saved with the chat; a refusal says why in the menu.
+  const activeGroup = workspace?.api.several ? selectedEntry?.marks?.group : null;
   const listedChat = selectedEntry?.chat.id ?? null;
   const setRole = useCallback(
     async (role: ChatRole, choice: RoleModel | null) => {
@@ -548,7 +644,11 @@ export function ChatsScreen({
     [workspace, listedChat],
   );
   const selectedProject =
-    organization.data?.projects.find((project) => project.id === selectedEntry?.project_id) ?? null;
+    projects.find((project) => project.id === selectedEntry?.project_id) ?? null;
+  const selectedLoose = isLoose(selectedEntry);
+  /** The project of the open chat, or of the chat being written: what opens over them opens on it. */
+  const openProjectId =
+    selectedProject?.id ?? (selected === null ? draft.context?.projectId : null) ?? null;
   const projectCoordinator = [...members.values()].find(
     (entry) => entry.role === "coordinator" && entry.project_id === selectedProject?.id,
   );
@@ -566,6 +666,26 @@ export function ChatsScreen({
       ) : null,
     [coordinator, member, snapshot.chats, openChat],
   );
+  // Sets a chat aside until later, or brings it back. Each answers with why it was refused.
+  const aside = useMemo(() => {
+    const { snooze, wake } = workspace?.api ?? {};
+    if (!workspace || !snooze || !wake) return null;
+    const change = async (run: () => Promise<WorkspaceChat>) => {
+      const outcome = await workspace.perform(run);
+      if (!outcome.ok) return outcome.error;
+      app.addChat(outcome.value.chat);
+      return null;
+    };
+    return {
+      set: (chatId: string, until: number | null) => change(() => snooze(chatId, until)),
+      wake: (chatId: string) => change(() => wake(chatId)),
+    };
+  }, [workspace, app]);
+  const settingChat =
+    settingAside &&
+    (liveById.get(settingAside.chatId) ??
+      organization.data?.chats.find((entry) => entry.chat.id === settingAside.chatId)?.chat);
+  const openAside = selected !== null && !selectedEntry?.archived ? aside : null;
   const newChatIn = workspace
     ? (project: ProjectSummary) => {
         const data = organization.data;
@@ -573,7 +693,7 @@ export function ChatsScreen({
         flyGhost(() => {
           showChat(null);
           setComposing(true);
-          setArchived(false);
+          setListView("chats");
           setDraft(new NewChatDraft(transport, projectChatContext(project, data)));
         });
       }
@@ -583,19 +703,43 @@ export function ChatsScreen({
   );
   // A fresh New chat selects the default agent once detection says it can run here; a choice the
   // person made (the dock, a click) is never replaced.
+  const profileId = info.profile?.id ?? "local";
+  useEffect(() => {
+    if (!terminals || !transport.run || !inTauri()) return;
+    return followRunRequests(terminals, transport.run, profileId);
+  }, [terminals, transport.run, profileId]);
   const preselected = useRef(new WeakSet<NewChatDraft>());
+  const recentAgent = snapshot.chats?.[0]?.agent_id ?? null;
+  const listsRead = snapshot.chats !== null || snapshot.chatsError !== null;
   useEffect(() => {
     if (selected !== null || defaultAgent === undefined || preselected.current.has(draft)) return;
+    // It opens on the folder used last, whose project may name an agent: the lists say which.
+    const place = draft.place ?? lastPlace.of(profileId);
+    if (!listsRead || (!draft.context && place !== LOOSE && workspace && !organization.data))
+      return;
+    const home = projects.find((project) => project.folders.some((folder) => folder.id === place));
     const agent = newChatAgent(
-      draft.context,
+      draft.context ?? (home ? { defaultAgent: home.default_agent } : null),
       defaultAgent,
       snapshot.agents,
       draft.getSnapshot().agentId,
+      recentAgent,
     );
     if (agent === "wait") return;
     preselected.current.add(draft);
     if (agent !== null) draft.chooseAgent(agent);
-  }, [selected, draft, defaultAgent, snapshot.agents]);
+  }, [
+    selected,
+    draft,
+    defaultAgent,
+    snapshot.agents,
+    recentAgent,
+    listsRead,
+    profileId,
+    projects,
+    workspace,
+    organization.data,
+  ]);
   // Setup's demo: New chat opens with the Demo agent chosen, which the default never replaces.
   useRequest(newChatRequest, ({ agent }) => {
     const next = new NewChatDraft(transport);
@@ -622,7 +766,8 @@ export function ChatsScreen({
     });
     if (target.kind === "wait") return;
     markDone(pendingOpen);
-    if (target.kind === "open") openChat(target.chatId, () => setArchived(target.archived));
+    if (target.kind === "open")
+      openChat(target.chatId, () => setListView(target.archived ? "archived" : "chats"));
   }, [
     pendingOpen,
     snapshot.chats,
@@ -638,9 +783,7 @@ export function ChatsScreen({
     return () => app.stop();
   }, [app]);
 
-  const firstChat = organization.data
-    ? organization.data.chats.find((entry) => !entry.archived)?.chat.id
-    : snapshot.chats?.[0]?.id;
+  const firstChat = lists?.chats[0]?.id;
   const opening = sidebarOpening(snapshot, organization, workspace !== undefined);
   // Once the lists are there and before any chat is opened (viewAhead.tsx).
   const reads = !opening && selected === null && coming === null;
@@ -654,25 +797,45 @@ export function ChatsScreen({
     factory: coordination,
     seen: tourSeen,
     onSeen: setTourSeen,
-    view: { selected, composing, collapsed, archived },
+    view: { selected, composing, collapsed, list: listView },
     show: (view) => {
       if (view.selected !== undefined) showChat(view.selected);
       if (view.composing !== undefined) setComposing(view.composing);
       if (view.collapsed !== undefined) setCollapsed(view.collapsed);
-      if (view.archived !== undefined) setArchived(view.archived);
+      if (view.list !== undefined) setListView(view.list);
     },
     terminals,
     offers: offersTour,
     occasion: tourOccasion,
     request: tourRequest,
   });
-  const openNewChat = () => {
+  // The other computers are read once the chats are in. One of them is in the pane while no chat and
+  // no New chat is (useOpenComputer.ts).
+  const others = useComputers(computers, !opening);
+  const elsewhere = useOpenComputer({
+    computers: others.computers,
+    selected,
+    coming,
+    composing,
+    rests: active && !touring.out,
+    has: (chat) => knownChats.has(chat),
+    show: (place) => {
+      if (place.chat !== null) {
+        void openChat(place.chat, () => setComposing(place.composing));
+        return;
+      }
+      showChat(null);
+      setComposing(place.composing);
+    },
+  });
+  useRequest(computerRequest, ({ computer, chat }) => elsewhere.open(computer, chat));
+  const openNewChat = (place: string | null) => {
     // A first prompt begun in the tour is shown again instead of a new one.
     const kept = touring.keepsDraft();
     const open = () => {
       showChat(null);
       setComposing(true);
-      if (!kept) setDraft(new NewChatDraft(transport));
+      if (!kept) setDraft(new NewChatDraft(transport, null, place));
     };
     // While the tour's ghost is out, that is the one that flies.
     if (touring.out) open();
@@ -681,6 +844,98 @@ export function ChatsScreen({
       setTimeout(() =>
         document.querySelector<HTMLElement>('[data-testid="new-chat-message"]')?.focus(),
       );
+  };
+
+  // The command may arrive before the workspace or while a draft is on screen. Ask for
+  // its pending folder only when a new draft can safely take the foreground.
+  const canOffer =
+    !!workspace &&
+    !!organization.data &&
+    !newProject &&
+    !opening &&
+    active &&
+    !touring.out &&
+    !(composing && selected === null);
+  const commandOpen = useRef<(folder: string) => void>(() => {});
+  useLayoutEffect(() => {
+    commandOpen.current = (folder) => {
+      if (!canOffer || !organization.data) return;
+      const match = commandFolder(projects, folder);
+      if (match) {
+        const context = projectChatContext(match.project, organization.data);
+        flyGhost(() => {
+          showChat(null);
+          setComposing(true);
+          setListView("chats");
+          setDraft(new NewChatDraft(transport, { ...context, folderId: match.folderId }));
+        });
+      } else setNewProject(folder);
+    };
+  });
+  useEffect(() => {
+    if (!inTauri() || !canOffer) return;
+    let live = true;
+    const take = () => {
+      if (!live) return;
+      void commands
+        .terminalTakeFolder(profileId)
+        .then((folder) => {
+          if (live && folder) commandOpen.current(folder);
+        })
+        .catch(() => {});
+    };
+    const stop = listen("ghost-command-open", take)
+      .then((off) => {
+        take();
+        return off;
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+      void stop.then((off) => off?.());
+    };
+  }, [profileId, canOffer]);
+
+  /** Setting the open chat aside, by name: the dialog, each of its times, and the way back. */
+  const asideCommands = (): PaletteCommand[] => {
+    const chat = selected === null ? undefined : liveById.get(selected);
+    if (!chat || !openAside) return [];
+    const now = Date.now();
+    const ask = (refused?: string) => setSettingAside({ chatId: chat.id, refused });
+    return [
+      ...(chat.snoozed
+        ? [
+            {
+              id: "chat-bring-back",
+              title: "Bring this chat back",
+              detail: asideText(chat.snoozed, now).replace("Set aside", "Snoozed"),
+              run: () =>
+                void openAside.wake(chat.id).then((reason) => reason && setWakeError(reason)),
+            },
+          ]
+        : []),
+      {
+        id: "chat-set-aside",
+        title: chat.snoozed ? "Set this chat aside for longer" : "Set this chat aside",
+        detail: "Snooze it until later today, tomorrow, next week or until it needs you",
+        run: () => ask(),
+      },
+      ...snoozeChoices(now).map((choice) => ({
+        id: `chat-set-aside:${choice.id}`,
+        title:
+          choice.until === null
+            ? "Set aside until it needs me"
+            : asideText({ set_at: now, until: choice.until }, now),
+        detail:
+          choice.until === null
+            ? "Snooze until it asks, fails or is done"
+            : `Snooze until ${choice.label.toLowerCase()}`,
+        searchOnly: true,
+        // What was refused is asked again where the reason can be read.
+        run: () =>
+          void openAside.set(chat.id, choice.until).then((reason) => reason && ask(reason)),
+      })),
+    ];
   };
 
   useEffect(() => {
@@ -709,26 +964,33 @@ export function ChatsScreen({
       data-glass={info.glass}
       data-os={info.os}
       data-sidebar-collapsed={collapsed}
+      data-computer-open={elsewhere.computer ? "" : undefined}
     >
       <PaneRoom within={shell} order={String(collapsed)} />
       <aside className="chat-sidebar" aria-label="Sidebar">
         <SidebarBand collapsed={collapsed} onToggle={() => setCollapsed((value) => !value)} />
         <ChatList
+          checks={checkStanding}
+          onChecks={setCheckingPull}
           rail={collapsed}
           active={active}
           onSearch={transport.search && active ? () => setPalette(true) : undefined}
-          chats={displayed}
-          error={organization.error ?? snapshot.chatsError}
+          chats={lists?.[shownList] ?? null}
+          error={organization.error ?? snapshot.chatsError ?? wakeError}
           opening={opening}
           onRetry={() => {
+            setWakeError(null);
             void app.reloadChats();
             void workspace?.refresh();
           }}
           organization={organization.data}
           createdProjectId={organization.createdProjectId}
-          archived={archived}
+          view={shownList}
+          onView={workspace ? setListView : undefined}
+          snoozed={lists?.snoozed.length}
+          onWake={aside ? (chat) => void aside.wake(chat.id).then(setWakeError) : undefined}
+          board={lists?.chats}
           autoDeleteDays={autoDeleteDays}
-          onShowArchived={workspace ? () => setArchived((value) => !value) : undefined}
           onNewProject={workspace ? () => setNewProject(true) : undefined}
           onProjectNewChat={newChatIn}
           onProjectOpen={
@@ -737,20 +999,16 @@ export function ChatsScreen({
               : undefined
           }
           onProjectRemove={workspace ? (project) => setRemoving(project) : undefined}
-          onCustomize={
-            onCustomize
-              ? () =>
-                  onCustomize(
-                    selectedProject?.id ??
-                      (selected === null ? draft.context?.projectId : null) ??
-                      null,
-                  )
-              : undefined
-          }
+          onCustomize={onCustomize ? () => onCustomize(openProjectId) : undefined}
+          pullsOpen={pullsTab !== null}
+          onPulls={pulls ? () => setPullsTab("pulls") : undefined}
           dashboardOpen={dashboardOpen}
           onDashboard={onDashboard}
-          onAutomations={onAutomations}
+          automationsOpen={automationsOpen}
+          automationsStopped={stoppedSchedules.length}
+          onAutomations={onAutomations ? () => onAutomations(openProjectId) : undefined}
           onChatOptions={workspace ? (chat) => setChatOptions(chat.id) : undefined}
+          onLoose={loose.act ? (chat, what) => loose.act?.(chat.id, what) : undefined}
           onFactory={
             coordination && workspace
               ? (project) => setFactory({ projectId: project?.id ?? null, task: false })
@@ -758,9 +1016,14 @@ export function ChatsScreen({
           }
           factoryOpen={factory !== null}
           members={members}
+          computers={others.computers}
+          computer={coming === null ? (elsewhere.computer?.id ?? null) : null}
+          onComputer={(id) => elsewhere.open(id)}
+          second={pair.second}
+          onBeside={pair.beside}
           selected={coming ?? selected}
           onSelect={openChat}
-          onNewChat={openNewChat}
+          onNewChat={() => openNewChat(null)}
           composing={composing && selected === null && coming === null}
         />
         <SidebarFooter
@@ -771,22 +1034,34 @@ export function ChatsScreen({
           remote={onRemote ? <RemoteLight api={remote} onOpen={onRemote} /> : undefined}
           notifications={
             <Notifications
-              items={noticeItems({
-                storage: snapshot.storage,
-                env: snapshot.env,
-                onRetryEnv: () => void app.retryEnv(),
-                recoveryNotice: info.recovery_notice,
-                onRecoveryDismissed,
-                notices: info.notices.filter((notice) => !dismissedNotices.has(notice)),
-                onDismissNotice: (notice) =>
-                  setDismissedNotices((current) => toggled(current, notice, true)),
-                memoryEdits: memoryBanners,
-                updates: updateItems(agentUpdates, {
-                  working: (agentId) => workingChats(snapshot.chats, agentId),
-                  updatability,
-                  actions: updateActions,
+              items={[
+                ...computerNotices(others.computers, elsewhere.open),
+                ...noticeItems({
+                  storage: snapshot.storage,
+                  env: snapshot.env,
+                  onRetryEnv: () => void app.retryEnv(),
+                  recoveryNotice: info.recovery_notice,
+                  onRecoveryDismissed,
+                  notices: info.notices.filter((notice) => !dismissedNotices.has(notice)),
+                  onDismissNotice: (notice) =>
+                    setDismissedNotices((current) => toggled(current, notice, true)),
+                  schedules: stoppedSchedules.map((schedule) => ({
+                    id: schedule.id,
+                    name: schedule.name,
+                    text: schedule.stopped?.text ?? "",
+                    onOpen: onAutomations ? () => onAutomations(openProjectId) : undefined,
+                    onDismiss: () =>
+                      void schedules?.change(() => schedules.api.seen(schedule.id)).catch(() => {}),
+                  })),
+                  memoryEdits: memoryBanners,
+
+                  updates: updateItems(agentUpdates, {
+                    working: (agentId) => workingChats(snapshot.chats, agentId),
+                    updatability,
+                    actions: updateActions,
+                  }),
                 }),
-              })}
+              ]}
             />
           }
         />
@@ -794,6 +1069,8 @@ export function ChatsScreen({
       <TypingAhead api={transport.composer} />
       <main
         className="chat-main"
+        data-beside={pair.both ? "" : undefined}
+        style={pair.both ? ({ "--beside-share": pair.share } as CSSProperties) : undefined}
         // Not as it is captured: what the tour then draws would put a field back to what it held
         // before the letter you typed.
         onInput={touring.used}
@@ -817,7 +1094,19 @@ export function ChatsScreen({
               : null
           }
         />
-        {selected === null && !composing ? <LaunchArt quiet={touring.out} /> : null}
+        {elsewhere.computer ? (
+          <ComputerView
+            key={elsewhere.computer.id}
+            store={computers}
+            computer={elsewhere.computer}
+            request={elsewhere.request}
+            unavailable={others.unavailable}
+            onBack={elsewhere.back}
+            onManage={onComputers ? () => onComputers("Computers") : undefined}
+          />
+        ) : selected === null && !composing ? (
+          <LaunchArt quiet={touring.out} />
+        ) : null}
         {/* A first prompt somebody began, with its files, stays while the tour shows a chat. */}
         {(composing && selected === null) || touring.held ? (
           <Kept
@@ -828,11 +1117,18 @@ export function ChatsScreen({
             <NewChat
               key={draft.key}
               workspace={workspace}
+              profile={profileId}
               agents={snapshot.agents}
               refreshing={snapshot.agentsRefreshing}
               draft={draft}
               rehearsal={touring.prompt}
               onRefreshAgents={() => void app.refreshAgents()}
+              begin={startIssue?.draft === draft ? startIssue.start : undefined}
+              onSeveral={(report) => {
+                for (const chat of report.chats) app.addChat(chat);
+                if (Object.keys(report.refused).length)
+                  setCompare({ id: report.group_id, initial: report });
+              }}
               onCreated={async (chat) => {
                 // It is in the list before it is opened: what the core says of it meanwhile, that
                 // its agent is ready, is said of a chat the list has.
@@ -846,43 +1142,110 @@ export function ChatsScreen({
             />
           </Kept>
         ) : null}
-        {selected !== null ? (
-          <ChatView
-            coordinator={member?.role === "coordinator"}
-            team={team}
-            active={active}
-            visited={touring.visiting}
-            rehearsesView={touring.rehearsesView}
-            onOpenChat={(id) => {
-              openChat(id);
-              void app.reloadChats();
-              void workspace?.refresh();
-            }}
-            key={selected}
-            chatId={selected}
-            joined={joined}
-            onCommands={setChatCommands}
-            terminals={terminals}
-            transport={transport}
-            listed={snapshot.chats?.find((chat) => chat.id === selected) ?? null}
-            project={selectedProject?.name ?? null}
-            projectId={selectedProject?.id ?? null}
-            onProjectPage={
-              selectedProject
-                ? (tab) => setProjectPanel({ project: selectedProject, tab })
-                : undefined
-            }
-            folderLabel={selectedFolder?.display_name ?? null}
-            storage={snapshot.storage}
-            agents={snapshot.agents}
-            onManageAccounts={onAgents}
-            onOpenAgents={onAgents}
-            onRefreshAgents={refreshAgents}
-            roles={selectedEntry?.roles ?? null}
-            onSetRole={workspace && listedChat !== null ? setRole : undefined}
-          />
+        {pair.both ? <PaneDivider pair share={pair.share} save={pair.setShare} /> : null}
+        {pair.frames.map(({ id, joined, frame }) => {
+          const current = id === selected;
+          const entry = current
+            ? selectedEntry
+            : organization.data?.chats.find((row) => row.chat.id === id);
+          const project = current
+            ? selectedProject
+            : projects.find((candidate) => candidate.id === entry?.project_id);
+          const folder = current
+            ? selectedFolder
+            : project?.folders.find((item) => item.id === entry?.folder_id);
+          const noFolder = current ? selectedLoose : isLoose(entry);
+          const group = entry?.marks?.group;
+          const belongs = current ? member : coordination ? members.get(id) : undefined;
+          return (
+            <ChatView
+              key={id}
+              groupStrip={
+                entry?.marks?.issue ? (
+                  <IssueChip pick={entry.marks.issue} />
+                ) : group && workspace?.api.several ? (
+                  <GroupStrip
+                    current={id}
+                    chats={membersOf(group, organization.data?.chats, liveById)}
+                    onOpen={openChat}
+                    onCompare={() => setCompare({ id: group })}
+                  />
+                ) : null
+              }
+              frame={frame}
+              onBeside={pair.beside}
+              coordinator={belongs?.role === "coordinator"}
+              team={
+                current ? (
+                  team
+                ) : belongs ? (
+                  <CoordinatorTeam
+                    api={coordinator}
+                    member={belongs}
+                    chats={snapshot.chats ?? []}
+                    onOpenChat={openChat}
+                    onBoard={() => setFactory({ projectId: belongs.project_id, task: false })}
+                  />
+                ) : null
+              }
+              active={active && current}
+              visited={current && touring.visiting}
+              rehearsesView={current && touring.rehearsesView}
+              onOpenChat={(next) => {
+                openChat(next);
+                void app.reloadChats();
+                void workspace?.refresh();
+              }}
+              chatId={id}
+              joined={joined}
+              onCommands={current ? setChatCommands : undefined}
+              terminals={terminals}
+              transport={transport}
+              listed={liveById.get(id) ?? null}
+              project={noFolder ? NO_FOLDER : (project?.name ?? null)}
+              projectId={project?.id ?? null}
+              onProjectPage={project ? (tab) => setProjectPanel({ project, tab }) : undefined}
+              folderLabel={folder?.display_name ?? null}
+              loose={
+                noFolder && loose.act
+                  ? { projects: projects.length, onAct: (what) => loose.act?.(id, what) }
+                  : undefined
+              }
+              storage={snapshot.storage}
+              agents={snapshot.agents}
+              onManageAccounts={onAgents}
+              onOpenAgents={onAgents}
+              onRefreshAgents={refreshAgents}
+              onSetAside={
+                aside && !entry?.archived ? () => setSettingAside({ chatId: id }) : undefined
+              }
+              onBringBack={aside && !entry?.archived ? () => aside.wake(id) : undefined}
+              roles={entry?.roles ?? null}
+              onSetRole={current && workspace && listedChat !== null ? setRole : undefined}
+            />
+          );
+        })}
+        {pair.notice ? (
+          <p className="conversation-notice" role="status">
+            {pair.notice}
+          </p>
         ) : null}
       </main>
+      {compare && workspace ? (
+        <SeveralCompare
+          key={compare.id}
+          group={compare.id}
+          initial={compare.initial}
+          workspace={workspace}
+          transport={transport}
+          onOpen={openChat}
+          onClose={() => {
+            setCompare(null);
+            void workspace.refresh();
+            void app.reloadChats();
+          }}
+        />
+      ) : null}
       {palette && active ? (
         <CommandPalette
           transport={transport}
@@ -898,9 +1261,50 @@ export function ChatsScreen({
               : undefined
           }
           commands={[
-            ...(selected !== null ? chatCommands : []),
+            ...(selected !== null
+              ? [
+                  ...chatCommands,
+                  ...(activeGroup
+                    ? [
+                        {
+                          id: "compare",
+                          title: "Compare agents",
+                          detail: "Results for this task",
+                          run: () => setCompare({ id: activeGroup }),
+                        },
+                      ]
+                    : []),
+                  {
+                    id: "open-beside",
+                    title: pair.both ? "Close other pane" : "Open beside",
+                    detail: pair.wide
+                      ? "Work in two chats side by side"
+                      : "Two chats need a window at least 1200 pixels wide",
+                    run: () => pair.beside(),
+                  },
+                ]
+              : []),
+            ...asideCommands(),
+            ...(selected !== null && selectedLoose && loose.act
+              ? looseActs(projects.length).map(({ act, label, detail }) => ({
+                  id: `loose-${act}`,
+                  title: label,
+                  detail,
+                  run: () => loose.act?.(selected, act),
+                }))
+              : []),
             ...(onSettings
               ? [
+                  {
+                    id: "quick-window",
+                    title: "Quick window",
+                    detail: "Start a chat from anywhere. Turn it on in General settings.",
+                    searchOnly: true,
+                    run: () => {
+                      if (inTauri()) void settle(commands.quickShow()).catch(() => onSettings());
+                      else onSettings();
+                    },
+                  },
                   {
                     id: "settings",
                     title: "Open settings",
@@ -926,6 +1330,38 @@ export function ChatsScreen({
                     title: "Open remote access",
                     detail: "Your phone, bots and automations on this computer",
                     run: onRemote,
+                  },
+                ]
+              : []),
+            ...(pulls
+              ? [
+                  {
+                    id: "pull-requests",
+                    title: "Pull requests",
+                    detail: "Review GitHub pull requests",
+                    run: () => setPullsTab("pulls"),
+                  },
+                  {
+                    id: "issues",
+                    title: "Issues",
+                    detail: "Find a GitHub or Linear issue",
+                    run: () => setPullsTab("issues"),
+                  },
+                ]
+              : []),
+            ...(onAutomations
+              ? [
+                  {
+                    id: "automations",
+                    title: "Open automations",
+                    detail: "Schedules, and what a webhook starts",
+                    run: () => onAutomations(openProjectId),
+                  },
+                  {
+                    id: "new-automation",
+                    title: "New automation",
+                    detail: "Have an agent start at a time, or when something is sent",
+                    run: () => onAutomations(openProjectId, true),
                   },
                 ]
               : []),
@@ -957,12 +1393,48 @@ export function ChatsScreen({
                     : []),
                 ]
               : []),
+            ...(onRulesFromChats
+              ? [
+                  {
+                    id: "rules-from-chats",
+                    title: "Rules from your chats",
+                    detail: "What you keep telling agents, as rules for your instructions",
+                    run: onRulesFromChats,
+                  },
+                ]
+              : []),
             {
               id: "new",
               title: "New chat",
-              detail: "Choose an agent and project",
-              run: openNewChat,
+              detail: "Choose an agent, and a project if you like",
+              run: () => openNewChat(null),
             },
+            ...(others.computers ?? []).map(({ id, name }) => ({
+              id: `computer:${id}`,
+              title: `Open ${name}`,
+              detail: "One of your other computers",
+              run: () => elsewhere.open(id),
+            })),
+            ...(onComputers
+              ? [
+                  {
+                    id: "computer-add",
+                    title: "Add a computer",
+                    detail: "Use the Ghost on another computer from here",
+                    run: () => onComputers("Add a computer"),
+                  },
+                ]
+              : []),
+            ...(workspace?.api.createLoose
+              ? [
+                  {
+                    id: "new-loose",
+                    title: "New chat without a folder",
+                    detail: "Ghost makes an empty one for it",
+                    run: () => openNewChat(LOOSE),
+                  },
+                ]
+              : []),
             ...(workspace
               ? [
                   {
@@ -989,7 +1461,7 @@ export function ChatsScreen({
                       ]
                     : []),
                   // Every other project's variables, once env, secret, key or its name is typed.
-                  ...(organization.data?.projects ?? [])
+                  ...projects
                     .filter((project) => project.id !== selectedProject?.id)
                     .map((project) => ({
                       id: `project-variables:${project.id}`,
@@ -1019,7 +1491,7 @@ export function ChatsScreen({
                               return;
                             }
                             openChat(projectCoordinator.chat_id, () => {
-                              setArchived(false);
+                              setListView("chats");
                               setComposing(false);
                             });
                           },
@@ -1035,10 +1507,20 @@ export function ChatsScreen({
                     : []),
                   {
                     id: "archived",
-                    title: archived ? "Show active chats" : "Show archived chats",
+                    title: listView === "chats" ? "Show archived chats" : "Show active chats",
                     detail: "Change the sidebar view",
-                    run: () => setArchived((value) => !value),
+                    run: () => setListView(listView === "chats" ? "archived" : "chats"),
                   },
+                  ...(aside && listView !== "snoozed"
+                    ? [
+                        {
+                          id: "snoozed",
+                          title: "Show snoozed chats",
+                          detail: "The chats you set aside, and when each comes back",
+                          run: () => setListView("snoozed"),
+                        },
+                      ]
+                    : []),
                 ]
               : []),
             ...(onAgents
@@ -1114,11 +1596,13 @@ export function ChatsScreen({
       ) : null}
       {newProject && workspace ? (
         <ProjectDialog
+          initialFolder={typeof newProject === "string" ? newProject : null}
           key={`${info.profile?.id}:new`}
           onLocated={() => app.reloadChats()}
           store={workspace}
           transport={transport}
           agents={snapshot.agents}
+          onCreated={(project) => lastPlace.added(profileId, project)}
           onClose={() => setNewProject(false)}
         />
       ) : null}
@@ -1135,7 +1619,7 @@ export function ChatsScreen({
       {factory && coordination && workspace ? (
         <SoftwareFactory
           api={coordinator}
-          projects={organization.data?.projects ?? []}
+          projects={projects}
           projectId={factory.projectId ?? selectedProject?.id ?? null}
           focusTask={factory.task}
           chats={snapshot.chats ?? []}
@@ -1143,7 +1627,7 @@ export function ChatsScreen({
           defaultMode={factoryMode}
           onOpenChat={(chatId) => {
             openChat(chatId, () => {
-              setArchived(false);
+              setListView("chats");
               setComposing(false);
             });
             void app.reloadChats();
@@ -1157,6 +1641,10 @@ export function ChatsScreen({
       {optionsEntry && workspace ? (
         <ChatActionsDialog
           entry={optionsEntry}
+          onBeside={() => {
+            setChatOptions(null);
+            pair.beside(optionsEntry.chat.id);
+          }}
           autoDeleteDays={autoDeleteDays}
           onDeleted={() => void app.reloadChats()}
           chat={liveById.get(optionsEntry.chat.id) ?? optionsEntry.chat}
@@ -1166,9 +1654,72 @@ export function ChatsScreen({
             app.addChat(chat);
             void app.reloadChats();
           }}
+          onSetAside={
+            aside
+              ? () => {
+                  setChatOptions(null);
+                  setSettingAside({ chatId: optionsEntry.chat.id });
+                }
+              : undefined
+          }
           onClose={() => setChatOptions(null)}
         />
       ) : null}
+      {settingChat && aside ? (
+        <SetAsideDialog
+          key={settingChat.id}
+          chat={settingChat}
+          refused={settingAside?.refused}
+          onSet={(until) => aside.set(settingChat.id, until)}
+          onClose={() => setSettingAside(null)}
+        />
+      ) : null}
+      {pullsTab && pulls && active ? (
+        <PullsPage
+          app={app}
+          workspace={workspace}
+          api={pulls}
+          initialTab={pullsTab}
+          more={(row) => {
+            const id = row.chat?.id;
+            return inTauri() && id && !row.fork && !pullDone(row)
+              ? [
+                  {
+                    label: "Keep working until checks pass…",
+                    icon: ListChecks,
+                    onSelect: () => setCheckingPull(id),
+                  },
+                ]
+              : [];
+          }}
+          onClose={() => setPullsTab(null)}
+          onOpenChat={(id) => {
+            setPullsTab(null);
+            void openChat(id, () => {
+              setListView("chats");
+              setComposing(false);
+            });
+          }}
+          onStart={(start) => {
+            const data = organization.data;
+            const project = data?.projects.find((p) => p.id === start.projectId);
+            const context = data && project ? projectChatContext(project, data) : null;
+            const next = new NewChatDraft(
+              transport,
+              context && start.folderId ? { ...context, folderId: start.folderId } : context,
+            );
+            setPullsTab(null);
+            showChat(null);
+            setComposing(true);
+            setStartIssue({ draft: next, start });
+            setDraft(next);
+          }}
+        />
+      ) : null}
+      {checkingPull && pullsTab && active ? (
+        <ChatChecks chat={checkingPull} onClose={() => setCheckingPull(null)} />
+      ) : null}
+      {loose.dialog}
     </div>
   );
 }

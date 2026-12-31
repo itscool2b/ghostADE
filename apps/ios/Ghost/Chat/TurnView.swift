@@ -43,6 +43,10 @@ struct TurnView: View {
             if let plan = segment.plan, !plan.isEmpty, segment.end == nil {
                 PlanCard(entries: plan)
             }
+            if chat.computer.offersPhoneWork, let id = segment.turnId,
+               let check = chat.checks.first(where: { $0.turnId == id }) {
+                CheckStrip(chat: chat, check: check)
+            }
             if let end = segment.end, end.stopReason != .endTurn && !(end.stopReason == .error && hasErrorCard) {
                 Text(stopReasonLabel(end))
                     .ghostFont(.meta)

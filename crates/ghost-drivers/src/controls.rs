@@ -1,5 +1,6 @@
 //! Native control option identities shared by the adapters and session actor.
 use ghost_protocol::session::{ConfigCategory, ConfigChoice, ConfigKind, ConfigOption};
+use ghost_protocol::{Autonomy, DriverKind};
 pub const ACCESS: &str = "aura.access";
 pub const WORKFLOW: &str = "aura.workflow";
 /// Whether a native access value is an agent's widest level, the one that never asks: Claude
@@ -10,6 +11,17 @@ pub fn full_access(value: &str) -> bool {
         value,
         "bypassPermissions" | "full-access" | "agent-full-access"
     )
+}
+/// The access levels an agent takes through `connection`, for a chat that shows them before the
+/// agent ever ran here. What it says once it starts decides.
+pub fn access_levels(kind: DriverKind, connection: &str) -> Vec<Autonomy> {
+    match kind {
+        DriverKind::Acp => crate::acp::dialect::dialect_for(connection).autonomy_levels(),
+        DriverKind::Headless => vec![Autonomy::FullAuto],
+        DriverKind::Claude | DriverKind::Codex | DriverKind::Pi | DriverKind::Mock => {
+            vec![Autonomy::FullAuto, Autonomy::AutoEdit, Autonomy::Ask]
+        }
+    }
 }
 pub fn select(id: &str, name: &str, current: &str, choices: Vec<ConfigChoice>) -> ConfigOption {
     ConfigOption {
@@ -22,6 +34,8 @@ pub fn select(id: &str, name: &str, current: &str, choices: Vec<ConfigChoice>) -
             choices,
         },
         pending: None,
+        note: None,
+        unavailable: None,
     }
 }
 pub fn choice(value: &str, name: &str) -> ConfigChoice {

@@ -67,6 +67,8 @@ struct Chat {
     archived: bool,
     /// The branch of its own it works on, in a worktree: the first chat's, and a task's.
     branch: Option<String>,
+    /// Started without a folder.
+    loose: bool,
 }
 
 /// The demo computer's agents: two that can run and one that is not installed.
@@ -138,7 +140,7 @@ fn now() -> i64 {
 
 impl Demo {
     fn summary(id: &str, chat: &Chat) -> WorkspaceChat {
-        serde_json::from_value(json!({
+        let mut summary: WorkspaceChat = serde_json::from_value(json!({
             "chat": {
                 "id": id, "title": chat.title, "agent_id": chat.agent, "agent_host": { "type": "native" },
                 "agent_name": AGENTS.iter().find(|(id, ..)| *id == chat.agent).map_or("Demo agent", |agent| agent.1),
@@ -148,7 +150,14 @@ impl Demo {
             },
             "project_id": "p1", "folder_id": "f1", "pinned": false, "archived": chat.archived,
         }))
-        .expect("chat")
+        .expect("chat");
+        if chat.loose {
+            summary.project_id = format!("only-{id}");
+            summary.folder_id = Some(format!("only-{id}"));
+            summary.chat.folder = "/home/demo/Ghost/2026-12-30-k7qd".into();
+            summary.marks.loose = true;
+        }
+        summary
     }
 
     /// Tells whoever watches that a chat's title or place changed.
@@ -201,8 +210,10 @@ impl Demo {
                 chat_id: chat_id.to_owned(),
                 status,
                 needs_attention,
+                snoozed: None,
                 title: Some(chat.title.clone()),
                 updated_at: chat.updated_at,
+                goes_on_at: None,
             }
         };
         self.statuses
@@ -237,6 +248,7 @@ impl Demo {
                     turn_id: turn.clone(),
                     prompt_id: None,
                     origin: None,
+                    sender: None,
                 },
                 GhostEvent::UserMessageDelta {
                     message_id: format!("{turn}.u"),
@@ -374,6 +386,7 @@ impl Demo {
             usage: None,
             duration_ms: Some(900),
             recovered: false,
+            speed: None,
         });
         self.emit(&chat_id, last);
         self.status(&chat_id, SessionStatus::Ready, false);
@@ -625,6 +638,7 @@ impl Backend for Shared {
                         model: Some(chat.model.clone()),
                         thinking: choices(&LEVELS),
                         thinking_level: Some(chat.thinking.clone()),
+                        speed: None,
                         access: choices(&ACCESS),
                         access_mode: Some(chat.access.clone()),
                     }))
@@ -1203,6 +1217,21 @@ impl Backend for Shared {
         Box::pin(async move { self.start(chat_id, text, TurnImages::default()) })
     }
 
+    /// The demo's agent has one speed.
+    fn send_unattended<'a>(
+        &'a self,
+        chat_id: &'a str,
+        text: String,
+        attachments: Vec<String>,
+        _speed: Option<ghost_protocol::session::ConfigValue>,
+    ) -> BoxFuture<'a, Result<PromptAck, BackendError>> {
+        if attachments.is_empty() {
+            self.send(chat_id, text)
+        } else {
+            self.send_input(chat_id, text, attachments)
+        }
+    }
+
     fn interrupt<'a>(&'a self, chat_id: &'a str) -> BoxFuture<'a, Result<(), BackendError>> {
         Box::pin(async move {
             let chats = self.0.chats.lock().unwrap();
@@ -1291,6 +1320,22 @@ impl Backend for Shared {
             Ok(Demo::summary(&id, &chats.last().unwrap().1))
         })
     }
+
+    fn create_loose<'a>(
+        &'a self,
+        _agent_id: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<WorkspaceChat, BackendError>> {
+        Box::pin(async move {
+            let mut chats = self.0.chats.lock().unwrap();
+            let id = format!("c{}", chats.len() + 1);
+            let made = Chat {
+                loose: true,
+                ..chat("New chat")
+            };
+            chats.push((id.clone(), made));
+            Ok(Demo::summary(&id, &chats.last().unwrap().1))
+        })
+    }
 }
 
 /// The words around the first word of `needle` in `text`, as a search result shows them.
@@ -1326,6 +1371,7 @@ fn chat(title: &str) -> Chat {
         access: "ask".into(),
         archived: false,
         branch: None,
+        loose: false,
     }
 }
 
@@ -1361,6 +1407,7 @@ async fn main() {
                 turn_id: "c1-t0".into(),
                 prompt_id: None,
                 origin: None,
+                sender: None,
             },
             GhostEvent::UserMessageDelta {
                 message_id: "c1-t0.u".into(),
@@ -1376,6 +1423,7 @@ async fn main() {
                 usage: None,
                 duration_ms: Some(1200),
                 recovered: false,
+                speed: None,
             },
         ]
         .into_iter()
@@ -1403,7 +1451,7 @@ async fn main() {
             profile: "demo".into(),
             backend: Arc::new(Shared(demo)),
             changed: Arc::new(|| {}),
-            deliver: Arc::new(|_| {}),
+            deliver: Arc::new(|_| Box::pin(async { ghost_remote::Sent::delivered() })),
         },
         &tokio::runtime::Handle::current(),
     )

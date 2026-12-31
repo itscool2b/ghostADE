@@ -3,12 +3,12 @@ use ghost_protocol::git::{
     WorktreeState,
 };
 use std::collections::HashSet;
-use std::ffi::OsString;
 use std::time::Duration;
 
 use super::{
     git::{args, text},
     inspect::{Inspection, inspect},
+    pull_chat::Onto,
     *,
 };
 
@@ -149,7 +149,7 @@ impl GitWorkspaces {
             None => None,
         };
         let record = self
-            .add_worktree(&git, &current, prepared.record, contents)
+            .add_worktree(&git, &current, prepared.record, contents, &Onto::default())
             .await?;
         let warning=(record.state!=WorktreeState::Ready).then(||"Creation did not complete cleanly. The recorded path and branch were preserved for recovery.".into());
         Ok(IsolationResult {
@@ -238,6 +238,7 @@ impl GitWorkspaces {
         current: &Inspection,
         mut record: ManagedWorktree,
         contents: Option<transfer::Contents>,
+        onto: &Onto,
     ) -> Result<ManagedWorktree> {
         if Path::new(&record.path)
             .parent()
@@ -254,10 +255,21 @@ impl GitWorkspaces {
                 "The worktree path is now occupied. Review a new preview.",
             ));
         }
-        if branch_exists(git, &current.root, &record.branch).await? {
-            return Err(invalid(
-                "The proposed branch already exists or could not be checked. Review a new preview.",
-            ));
+        match (
+            branch_exists(git, &current.root, &record.branch).await?,
+            &onto.before,
+        ) {
+            (true, None) => {
+                return Err(invalid(
+                    "The proposed branch already exists or could not be checked. Review a new preview.",
+                ));
+            }
+            (false, Some(_)) => {
+                return Err(invalid(
+                    "The branch is no longer in this repository. Review a new preview.",
+                ));
+            }
+            _ => {}
         }
         self.update_records(|records| {
             if records.len() >= 5000 {
@@ -268,21 +280,10 @@ impl GitWorkspaces {
             records.push(record.clone());
             Ok(())
         })?;
-        let command: Vec<OsString> = vec![
-            "worktree".into(),
-            "add".into(),
-            "--lock".into(),
-            "--reason".into(),
-            format!("auracode {}", record.id).into(),
-            "-b".into(),
-            record.branch.clone().into(),
-            "--".into(),
-            record.path.clone().into(),
-            record.base_commit.clone().into(),
-        ];
-        let created = git.run(&current.root, command, 64 * 1024).await;
+        self.remember_onto(&record.id, onto);
+        let created = self.check_out(git, &current.root, &record, onto).await;
         let mut verified = match created {
-            Ok(_) => inspect(git, Path::new(&record.path)).await.and_then(|new| {
+            Ok(()) => inspect(git, Path::new(&record.path)).await.and_then(|new| {
                 if new.common == current.common
                     && new.view.branch.as_deref() == Some(&record.branch)
                     && new.view.head.as_deref() == Some(&record.base_commit)
@@ -297,6 +298,9 @@ impl GitWorkspaces {
             }),
             Err(error) => Err(error),
         };
+        if verified.is_ok() {
+            verified = self.follow(git, &current.root, &record.branch, onto).await;
+        }
         if verified.is_ok()
             && let Some(contents) = contents
         {

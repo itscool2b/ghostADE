@@ -1,0 +1,1252 @@
+{
+  "events": [
+    {
+      "type": "status",
+      "data": "spawning"
+    },
+    {
+      "type": "status",
+      "data": "initializing"
+    },
+    {
+      "type": "run_state",
+      "data": {
+        "idle": true
+      }
+    },
+    {
+      "type": "autonomy",
+      "data": {
+        "requested": "full_auto",
+        "native_mode": "bypassPermissions",
+        "auto_answer": {
+          "type": "never"
+        },
+        "note": null
+      }
+    },
+    {
+      "type": "options",
+      "data": [
+        {
+          "id": "model",
+          "name": "Model",
+          "description": null,
+          "category": "model",
+          "kind": {
+            "type": "select",
+            "current": "default",
+            "choices": [
+              {
+                "value": "default",
+                "name": "Default (recommended)",
+                "description": "Opus 5.6 · For complex work and everyday tasks",
+                "group": null
+              },
+              {
+                "value": "haiku",
+                "name": "Haiku 5.5",
+                "description": "Fastest for quick answers",
+                "group": null
+              }
+            ]
+          },
+          "pending": null
+        },
+        {
+          "id": "effort",
+          "name": "Effort",
+          "description": null,
+          "category": "effort",
+          "kind": {
+            "type": "select",
+            "current": "default",
+            "choices": [
+              {
+                "value": "default",
+                "name": "Default",
+                "description": null,
+                "group": null
+              },
+              {
+                "value": "low",
+                "name": "low",
+                "description": null,
+                "group": null
+              },
+              {
+                "value": "medium",
+                "name": "medium",
+                "description": null,
+                "group": null
+              },
+              {
+                "value": "high",
+                "name": "high",
+                "description": null,
+                "group": null
+              },
+              {
+                "value": "xhigh",
+                "name": "xhigh",
+                "description": null,
+                "group": null
+              },
+              {
+                "value": "max",
+                "name": "max",
+                "description": null,
+                "group": null
+              }
+            ]
+          },
+          "pending": null
+        },
+        {
+          "id": "aura.access",
+          "name": "Access",
+          "description": null,
+          "category": "other",
+          "kind": {
+            "type": "select",
+            "current": "bypassPermissions",
+            "choices": [
+              {
+                "value": "default",
+                "name": "Ask for approval",
+                "description": null,
+                "group": null
+              },
+              {
+                "value": "acceptEdits",
+                "name": "Allow edits",
+                "description": null,
+                "group": null
+              },
+              {
+                "value": "bypassPermissions",
+                "name": "Full access",
+                "description": null,
+                "group": null
+              }
+            ]
+          },
+          "pending": null
+        },
+        {
+          "id": "aura.workflow",
+          "name": "Workflow",
+          "description": null,
+          "category": "other",
+          "kind": {
+            "type": "select",
+            "current": "execute",
+            "choices": [
+              {
+                "value": "execute",
+                "name": "Execute",
+                "description": "Starts right away, with the access you chose.",
+                "group": null
+              },
+              {
+                "value": "plan",
+                "name": "Plan",
+                "description": "Plans first and waits for your OK.",
+                "group": null
+              }
+            ]
+          },
+          "pending": null
+        }
+      ]
+    },
+    {
+      "type": "commands",
+      "data": [
+        {
+          "name": "compact",
+          "description": "Free up context by summarizing the conversation so far",
+          "input_hint": "<optional custom summarization instructions>"
+        },
+        {
+          "name": "clear",
+          "description": "Start a new session with empty context; loops carry over, and the old one stays in /resume",
+          "input_hint": "[name]"
+        },
+        {
+          "name": "usage",
+          "description": "Show session cost, plan usage, and what's contributing to your limits",
+          "input_hint": null
+        },
+        {
+          "name": "context",
+          "description": "Show current context usage",
+          "input_hint": null
+        },
+        {
+          "name": "model",
+          "description": "Set the AI model for Claude Code",
+          "input_hint": "<model>"
+        }
+      ]
+    },
+    {
+      "type": "ready",
+      "data": {
+        "native_session_id": "019a0000-0000-7000-8000-000000000001",
+        "agent_name": "Claude Code",
+        "agent_version": "2.1.358",
+        "capabilities": {
+          "images": true,
+          "steer": true,
+          "interrupt": true,
+          "resume": true,
+          "fork": true,
+          "rewind": false,
+          "set_model": true,
+          "set_effort": true,
+          "permissions": true,
+          "plans": false,
+          "usage": true,
+          "limits": true,
+          "slash_commands": true,
+          "add_dirs": true,
+          "plan_edits": true,
+          "plan_notes": true,
+          "autonomy_levels": [
+            "full_auto",
+            "auto_edit",
+            "ask"
+          ]
+        },
+        "resumed": {
+          "type": "new"
+        },
+        "spawn_id": "01a2c000-0000-7000-8000-000000000001",
+        "replay": null
+      }
+    },
+    {
+      "type": "loaded",
+      "data": {
+        "mcp_servers": [],
+        "skills": [],
+        "plugins": [],
+        "agents": [],
+        "tools": null
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": null,
+        "event": {
+          "type": "usage_updated",
+          "context_used": 0,
+          "context_size": 200000,
+          "cost": null
+        }
+      }
+    },
+    {
+      "type": "run_state",
+      "data": {
+        "idle": false
+      }
+    },
+    {
+      "type": "run_state",
+      "data": {
+        "idle": false
+      }
+    },
+    {
+      "type": "options",
+      "data": [
+        {
+          "id": "model",
+          "name": "Model",
+          "description": null,
+          "category": "model",
+          "kind": {
+            "type": "select",
+            "current": "haiku",
+            "choices": [
+              {
+                "value": "default",
+                "name": "Default (recommended)",
+                "description": "Opus 5.6 · For complex work and everyday tasks",
+                "group": null
+              },
+              {
+                "value": "haiku",
+                "name": "Haiku 5.5",
+                "description": "Fastest for quick answers",
+                "group": null
+              }
+            ]
+          },
+          "pending": null
+        },
+        {
+          "id": "effort",
+          "name": "Effort",
+          "description": null,
+          "category": "effort",
+          "kind": {
+            "type": "select",
+            "current": "default",
+            "choices": [
+              {
+                "value": "default",
+                "name": "Default",
+                "description": null,
+                "group": null
+              },
+              {
+                "value": "low",
+                "name": "low",
+                "description": null,
+                "group": null
+              },
+              {
+                "value": "medium",
+                "name": "medium",
+                "description": null,
+                "group": null
+              },
+              {
+                "value": "high",
+                "name": "high",
+                "description": null,
+                "group": null
+              },
+              {
+                "value": "xhigh",
+                "name": "xhigh",
+                "description": null,
+                "group": null
+              },
+              {
+                "value": "max",
+                "name": "max",
+                "description": null,
+                "group": null
+              }
+            ]
+          },
+          "pending": null
+        },
+        {
+          "id": "aura.access",
+          "name": "Access",
+          "description": null,
+          "category": "other",
+          "kind": {
+            "type": "select",
+            "current": "bypassPermissions",
+            "choices": [
+              {
+                "value": "default",
+                "name": "Ask for approval",
+                "description": null,
+                "group": null
+              },
+              {
+                "value": "acceptEdits",
+                "name": "Allow edits",
+                "description": null,
+                "group": null
+              },
+              {
+                "value": "bypassPermissions",
+                "name": "Full access",
+                "description": null,
+                "group": null
+              }
+            ]
+          },
+          "pending": null
+        },
+        {
+          "id": "aura.workflow",
+          "name": "Workflow",
+          "description": null,
+          "category": "other",
+          "kind": {
+            "type": "select",
+            "current": "execute",
+            "choices": [
+              {
+                "value": "execute",
+                "name": "Execute",
+                "description": "Starts right away, with the access you chose.",
+                "group": null
+              },
+              {
+                "value": "plan",
+                "name": "Plan",
+                "description": "Plans first and waits for your OK.",
+                "group": null
+              }
+            ]
+          },
+          "pending": null
+        }
+      ]
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "tool_call",
+          "tool_call_id": "toolu_01Msnjg4f6sGV9uUrpyU5cTP",
+          "kind": "execute",
+          "title": "Bash",
+          "status": "in_progress",
+          "locations": [],
+          "raw_input": {},
+          "tool_name": "Bash",
+          "content": [],
+          "truncated": null
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "tool_update",
+          "tool_call_id": "toolu_01Msnjg4f6sGV9uUrpyU5cTP",
+          "status": null,
+          "title": null,
+          "kind": null,
+          "locations": null,
+          "raw_input": "",
+          "tool_name": null,
+          "content": null,
+          "truncated": null
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "tool_update",
+          "tool_call_id": "toolu_01Msnjg4f6sGV9uUrpyU5cTP",
+          "status": null,
+          "title": null,
+          "kind": null,
+          "locations": null,
+          "raw_input": "{\"command\": \"sleep 5",
+          "tool_name": null,
+          "content": null,
+          "truncated": null
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "tool_update",
+          "tool_call_id": "toolu_01Msnjg4f6sGV9uUrpyU5cTP",
+          "status": null,
+          "title": null,
+          "kind": null,
+          "locations": null,
+          "raw_input": "{\"command\": \"sleep 5\", \"description\": \"S",
+          "tool_name": null,
+          "content": null,
+          "truncated": null
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "tool_update",
+          "tool_call_id": "toolu_01Msnjg4f6sGV9uUrpyU5cTP",
+          "status": null,
+          "title": null,
+          "kind": null,
+          "locations": null,
+          "raw_input": "{\"command\": \"sleep 5\", \"description\": \"Sleep 5 seconds",
+          "tool_name": null,
+          "content": null,
+          "truncated": null
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "tool_update",
+          "tool_call_id": "toolu_01Msnjg4f6sGV9uUrpyU5cTP",
+          "status": null,
+          "title": null,
+          "kind": null,
+          "locations": null,
+          "raw_input": "{\"command\": \"sleep 5\", \"description\": \"Sleep 5 seconds (first)",
+          "tool_name": null,
+          "content": null,
+          "truncated": null
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "tool_update",
+          "tool_call_id": "toolu_01Msnjg4f6sGV9uUrpyU5cTP",
+          "status": null,
+          "title": null,
+          "kind": null,
+          "locations": null,
+          "raw_input": {
+            "command": "sleep 5",
+            "description": "Sleep 5 seconds (first)"
+          },
+          "tool_name": null,
+          "content": null,
+          "truncated": null
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "tool_update",
+          "tool_call_id": "toolu_01Msnjg4f6sGV9uUrpyU5cTP",
+          "status": null,
+          "title": "Sleep 5 seconds (first)",
+          "kind": "execute",
+          "locations": [],
+          "raw_input": {
+            "command": "sleep 5",
+            "description": "Sleep 5 seconds (first)"
+          },
+          "tool_name": "Bash",
+          "content": null,
+          "truncated": null
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "limits_updated",
+          "windows": [
+            {
+              "label": "7 days",
+              "used_percent": 66.0,
+              "resets_at": 1798801200000,
+              "kind": "week",
+              "model": null,
+              "active": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "tool_update",
+          "tool_call_id": "toolu_01Msnjg4f6sGV9uUrpyU5cTP",
+          "status": "completed",
+          "title": null,
+          "kind": null,
+          "locations": null,
+          "raw_input": null,
+          "tool_name": null,
+          "content": [
+            {
+              "type": "terminal",
+              "output": "(Bash completed with no output)",
+              "exit_code": null,
+              "truncated": null
+            }
+          ],
+          "truncated": null
+        }
+      }
+    },
+    {
+      "type": "steered",
+      "data": {
+        "message_id": "6274dc13-8cd9-4c21-9b7d-2690d3d89950",
+        "fate": "read",
+        "turn_id": "1212cecf-a041-494b-92eb-77058ad839da"
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "one"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "\ntwo"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "\nthree\nfour\nfive\nsix"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "\nseven\neight\nn"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "ine"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "\nten\neleven\ntwel"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "ve\nthirteen\nf"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "ourteen\nfifteen"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "\nsixteen\nsevent"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "een\neighteen"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "\nnineteen\ntwenty"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "\ntwenty-one\ntw"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "enty-two\ntwenty"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "-three\ntwenty-four"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "\ntw"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "enty-five\ntw"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "enty-six\ntwenty"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "-seven\ntwenty-"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "eight\ntwenty-n"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "ine\nthirty\nthir"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "ty-one\nthirty-"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "two\nthirty-three"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "\nthirty-four\nthir"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "ty-five\nthirty-"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "six\nthirty-seven"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "\nthirty-eight"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "\nthirty-nine\nfor"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "ty\nforty-one\nfor"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "ty-two\nforty-three"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "\nforty-four\nforty"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "-five\nforty-six"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "\nforty-seven\nforty"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "-eight\nforty-n"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "ine\nf"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "ifty\nfifty-one"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "\nfifty-two\nf"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "ifty-three\nfifty"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "-four\nfifty-five"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "\nfifty-six\nf"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "ifty-seven\nfif"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "ty-eight\nfifty"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0",
+          "text": "-nine\nsixty"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "message_completed",
+          "message_id": "msg_011CiXjcN4XojNdaaLWoE9hS.b0"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "1212cecf-a041-494b-92eb-77058ad839da",
+        "event": {
+          "type": "usage_updated",
+          "context_used": 0,
+          "context_size": 200000,
+          "cost": {
+            "amount": 0.0041480300000000005,
+            "currency": "USD"
+          }
+        }
+      }
+    },
+    {
+      "type": "turn_ended",
+      "data": {
+        "turn_id": "1212cecf-a041-494b-92eb-77058ad839da",
+        "stop_reason": "end_turn",
+        "usage": {
+          "input_tokens": 4,
+          "output_tokens": 390,
+          "cache_read_tokens": 55483,
+          "cache_write_tokens": 16989,
+          "reasoning_tokens": 0,
+          "scope": "turn"
+        },
+        "error": null
+      }
+    },
+    {
+      "type": "steered",
+      "data": {
+        "message_id": "234142b2-9edd-4727-baec-53b425f200d3",
+        "fate": "opens",
+        "turn_id": "234142b2-9edd-4727-baec-53b425f200d3"
+      }
+    },
+    {
+      "type": "run_state",
+      "data": {
+        "idle": false
+      }
+    },
+    {
+      "type": "steered",
+      "data": {
+        "message_id": "8790fd01-0a33-4a6f-81a1-2f9ac4a2c4c1",
+        "fate": "read",
+        "turn_id": "234142b2-9edd-4727-baec-53b425f200d3"
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": null,
+        "event": {
+          "type": "usage_updated",
+          "context_used": 36424,
+          "context_size": 200000,
+          "cost": {
+            "amount": 0.0041480300000000005,
+            "currency": "USD"
+          }
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "234142b2-9edd-4727-baec-53b425f200d3",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcVmt5TMMLAvDbzoK1.b0",
+          "text": "MANGO\nPAP"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "234142b2-9edd-4727-baec-53b425f200d3",
+        "event": {
+          "type": "message_delta",
+          "message_id": "msg_011CiXjcVmt5TMMLAvDbzoK1.b0",
+          "text": "AYA"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "234142b2-9edd-4727-baec-53b425f200d3",
+        "event": {
+          "type": "message_completed",
+          "message_id": "msg_011CiXjcVmt5TMMLAvDbzoK1.b0"
+        }
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": "234142b2-9edd-4727-baec-53b425f200d3",
+        "event": {
+          "type": "usage_updated",
+          "context_used": 36424,
+          "context_size": 200000,
+          "cost": {
+            "amount": 0.004590690000000001,
+            "currency": "USD"
+          }
+        }
+      }
+    },
+    {
+      "type": "turn_ended",
+      "data": {
+        "turn_id": "234142b2-9edd-4727-baec-53b425f200d3",
+        "stop_reason": "end_turn",
+        "usage": {
+          "input_tokens": 2,
+          "output_tokens": 13,
+          "cache_read_tokens": 36356,
+          "cache_write_tokens": 362,
+          "reasoning_tokens": 0,
+          "scope": "turn"
+        },
+        "error": null
+      }
+    },
+    {
+      "type": "event",
+      "data": {
+        "turn": null,
+        "event": {
+          "type": "usage_updated",
+          "context_used": 36731,
+          "context_size": 200000,
+          "cost": {
+            "amount": 0.004590690000000001,
+            "currency": "USD"
+          }
+        }
+      }
+    },
+    {
+      "type": "run_state",
+      "data": {
+        "idle": true
+      }
+    },
+    {
+      "type": "status",
+      "data": "closing"
+    }
+  ],
+  "replies": [
+    {
+      "steer": "6274dc13-8cd9-4c21-9b7d-2690d3d89950",
+      "reply": {
+        "state": "waiting"
+      }
+    },
+    {
+      "steer": "234142b2-9edd-4727-baec-53b425f200d3",
+      "reply": {
+        "state": "waiting"
+      }
+    },
+    {
+      "steer": "8790fd01-0a33-4a6f-81a1-2f9ac4a2c4c1",
+      "reply": {
+        "state": "waiting"
+      }
+    }
+  ],
+  "exit": {
+    "type": "closed"
+  }
+}

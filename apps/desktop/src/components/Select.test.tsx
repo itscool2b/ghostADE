@@ -81,4 +81,37 @@ describe("the app's dropdown", () => {
     // Closed, no list is drawn.
     expect(html).not.toContain('role="listbox"');
   });
+
+  it("says in words what is picked where more than one can be", () => {
+    const html = renderToStaticMarkup(
+      <Select
+        value=""
+        many={{ values: ["pi", "cursor"], says: "2 of 5" }}
+        aria-label="Agents"
+        onChange={() => {}}
+      >
+        {options}
+      </Select>,
+    );
+    expect(html).toContain('<span class="ui-select-value">2 of 5</span>');
+    // It is as wide as what it says: no label of the list is ever in it.
+    expect(html).not.toContain("Claude Code");
+  });
+  it("takes its choices as data, shows a choice's note in grey, or a face of its own", () => {
+    const choices = [
+      { value: "", label: "No folder", disabled: false },
+      { value: "a", label: "Atlas", note: "docs", disabled: false },
+    ];
+    const field = (value: string, face?: string) =>
+      renderToStaticMarkup(
+        <Select value={value} aria-label="Folder" choices={choices} face={face} />,
+      );
+    expect(field("")).toContain('<span class="ui-select-value">No folder</span>');
+    expect(field("a")).toContain(
+      '<span class="ui-select-value">Atlas <span class="ui-select-option-note">docs</span></span>',
+    );
+    expect(field("a", "Somewhere")).toContain('<span class="ui-select-value">Somewhere</span>');
+    // The unseen sizer still carries every choice.
+    expect(field("a", "Somewhere")).toContain('<span data-value="a">Atlas</span>');
+  });
 });

@@ -90,6 +90,7 @@ pub(crate) enum Command {
     },
     /// A linked bot's save of the brief: the user's own remote assistant, named as what it is.
     BotSave(SaveProjectMemory),
+    BotSaveNote(SaveMemoryNote),
     /// Takes back a run of edits to the brief or to one note, as the user's own save: `first`
     /// is the earliest of them and `last` the latest.
     Undo {
@@ -140,7 +141,9 @@ impl Command {
                 embedded_context, ..
             } => embedded_context.as_ref().map_or(0, String::len),
             Self::Save(v) | Self::AgentSave { input: v, .. } | Self::BotSave(v) => v.markdown.len(),
-            Self::SaveNote(v) | Self::AgentSaveNote { input: v, .. } => v.markdown.len(),
+            Self::SaveNote(v) | Self::BotSaveNote(v) | Self::AgentSaveNote { input: v, .. } => {
+                v.markdown.len()
+            }
             Self::Propose(v) => v.markdown.len(),
             Self::Import(v) => serde_json::to_vec(v).map_or(MAX_MARKDOWN, |v| v.len()),
             _ => 0,
@@ -153,7 +156,9 @@ impl Command {
             Self::Save(v) | Self::AgentSave { input: v, .. } | Self::BotSave(v) => {
                 Some(v.project_id.clone())
             }
-            Self::SaveNote(v) | Self::AgentSaveNote { input: v, .. } => Some(v.project_id.clone()),
+            Self::SaveNote(v) | Self::BotSaveNote(v) | Self::AgentSaveNote { input: v, .. } => {
+                Some(v.project_id.clone())
+            }
             Self::DeleteNote(v) | Self::AgentDeleteNote { input: v, .. } => {
                 Some(v.project_id.clone())
             }
@@ -189,11 +194,7 @@ fn check_markdown(markdown: &str, reason: &str) -> rusqlite::Result<()> {
     Ok(())
 }
 fn project(conn: &Connection, id: &str) -> rusqlite::Result<()> {
-    if !conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM projects WHERE id=?1 AND deleted=0)",
-        [id],
-        |r| r.get::<_, bool>(0),
-    )? {
+    if !super::loose_chats::listed(conn, id)? {
         return Err(invalid("This project is unavailable."));
     }
     Ok(())
@@ -371,6 +372,31 @@ fn propose(
     conn.execute("INSERT INTO project_memory_proposals(id,project_id,base_revision,markdown,reason,chat_id,idempotency_key,state,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",params![p.id,p.project_id,p.base_revision,p.markdown,p.reason,p.chat_id,p.idempotency_key,p.state,p.created_at])?;
     Ok(p)
 }
+/// The window can undo a note saved by a bot or agent, including a newly created note.
+fn tracked_note(
+    conn: &Connection,
+    input: SaveMemoryNote,
+    now: i64,
+    source: &str,
+    chat_id: String,
+) -> rusqlite::Result<(Reply, Option<ProjectMemoryChanged>)> {
+    project(conn, &input.project_id)?;
+    let saved = notes::save(conn, &input, now, source)?;
+    let changed = ProjectMemoryChanged {
+        project_id: Some(input.project_id),
+        agent_edit: saved
+            .added
+            .map(|(revision, parent_revision)| AgentMemoryEdit {
+                revision,
+                parent_revision,
+                chat_id,
+                note: Some(saved.note.name.clone()),
+                deleted: false,
+            }),
+    };
+    Ok((Reply::Note(saved.note), Some(changed)))
+}
+
 /// Runs a write and says what it changed, for open editors and the notice an agent's edit shows.
 pub(crate) fn execute_tracked(
     conn: &Connection,
@@ -406,21 +432,10 @@ pub(crate) fn execute_tracked(
         }
         Command::AgentSaveNote { input, chat_id } => {
             let source = notes::agent_source(conn, &chat_id, &input.project_id, now)?;
-            project(conn, &input.project_id)?;
-            let saved = notes::save(conn, &input, now, &source)?;
-            let changed = ProjectMemoryChanged {
-                project_id: Some(input.project_id),
-                agent_edit: saved
-                    .added
-                    .map(|(revision, parent_revision)| AgentMemoryEdit {
-                        revision,
-                        parent_revision,
-                        chat_id,
-                        note: Some(saved.note.name.clone()),
-                        deleted: false,
-                    }),
-            };
-            return Ok((Reply::Note(saved.note), Some(changed)));
+            return tracked_note(conn, input, now, &source, chat_id);
+        }
+        Command::BotSaveNote(input) => {
+            return tracked_note(conn, input, now, notes::BOT_SOURCE, String::new());
         }
         Command::AgentDeleteNote { input, chat_id } => {
             let source = notes::agent_source(conn, &chat_id, &input.project_id, now)?;
@@ -473,6 +488,12 @@ pub(crate) fn execute(conn: &Connection, command: Command, now: i64) -> rusqlite
         Command::ReadNote { project_id, name } => {
             project(conn, &project_id)?;
             Ok(Reply::Note(notes::read(conn, &project_id, &name)?))
+        }
+        Command::BotSaveNote(v) => {
+            project(conn, &v.project_id)?;
+            Ok(Reply::Note(
+                notes::save(conn, &v, now, notes::BOT_SOURCE)?.note,
+            ))
         }
         Command::SaveNote(v) => {
             project(conn, &v.project_id)?;
@@ -578,6 +599,10 @@ pub(crate) fn execute(conn: &Connection, command: Command, now: i64) -> rusqlite
             let Some(id) = id else {
                 return Ok(Reply::Snapshot(None));
             };
+            // A chat without a folder is in no project, so nobody shares a memory with it.
+            if super::loose_chats::loose_project(conn, &chat_id)?.is_some() {
+                return Ok(Reply::Snapshot(None));
+            }
             project(conn, &id)?;
             let saved = conn.query_row("SELECT revision,markdown,visible_text FROM project_memory_snapshots WHERE prompt_id=?1 AND chat_id=?2 AND project_id=?3",params![prompt_id,chat_id,id],|r|Ok((r.get::<_,Option<String>>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?))).optional()?;
             if let Some((revision, markdown, mut visible_text)) = saved {

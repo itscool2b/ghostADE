@@ -291,7 +291,7 @@ struct Inner {
 }
 
 /// Whether two paths overlap: one is the other or inside it.
-fn overlap(a: &Path, b: &Path) -> bool {
+pub(super) fn overlap(a: &Path, b: &Path) -> bool {
     a.starts_with(b) || b.starts_with(a)
 }
 
@@ -430,6 +430,17 @@ impl LiveAgents {
             return Admission::Waiting;
         }
         Admission::Full(inner.occupancy())
+    }
+
+    /// Whether a start of `chat` now would get a slot, an idle agent stopping for it if need be.
+    /// Nothing is taken and nobody is asked.
+    pub(crate) fn has_room(&self, chat: Option<&str>) -> bool {
+        let inner = self.lock();
+        !inner.closing
+            && (chat.is_some_and(|id| inner.slots.contains(id))
+                || inner.slots.len() + inner.waiting.len() < self.max
+                || inner.evicting.len() > inner.waiting.len()
+                || inner.longest_idle().is_some())
     }
 
     /// Whether `chat` waits for a slot.

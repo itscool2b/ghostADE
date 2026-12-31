@@ -1,0 +1,117 @@
+/*
+ * The person's other computers in this window (docs/remote-sessions.md, "From another computer"): a
+ * group of the sidebar, and one of them in the place of a chat. Its rows are the sidebar's own and
+ * its bar is a chat's header (shell.css); here is only what they do not have.
+ */
+
+/* ---------- In the sidebar ---------- */
+
+/* A row of one: its name stands under the projects' names, its glyph where a folder's is, always. */
+.computer-row > .chat-row-mark {
+  color: var(--g-fg-3);
+  visibility: visible;
+}
+
+.computer-row > .chat-nav-count {
+  padding-right: 0;
+}
+
+/* ---------- In the place of a chat ---------- */
+
+/* Its parts stand in the pane itself, so a notice can have a place of its own between them. */
+.computer-view {
+  display: contents;
+}
+
+/* The way back stands where a chat's title does, the arrow over the edge of the words below. */
+.computer-header {
+  order: 0;
+  padding-left: var(--g-space-8);
+}
+
+.computer-header > .g-button-icon {
+  color: var(--g-fg-3);
+}
+
+.computer-standing {
+  display: flex;
+  min-width: 0;
+}
+
+.computer-standing > .chat-status {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+/*
+ * Where the computer's page lies: a view of the system's own over this box, square as such a view
+ * is, on the pane's own ground and so without an edge.
+ */
+.computer-page {
+  position: relative;
+  display: flex;
+  flex: 1;
+  order: 2;
+  min-height: 0;
+  margin: 0 var(--g-space-6) var(--g-space-6);
+  overflow: auto;
+}
+
+/*
+ * It holds this window's focus while the page has the keyboard, and the page shows where in it that
+ * is. Whoever comes here by Tab sees a ring round it, for as long as the page has not taken over.
+ */
+.computer-page:focus-visible {
+  outline: none;
+}
+
+.computer-page:focus-visible:not([data-handed]) {
+  outline: 2px solid var(--g-focus);
+  outline-offset: 1px;
+  animation: computer-ring var(--g-dur-fast) var(--g-wait) backwards;
+}
+
+@keyframes computer-ring {
+  from {
+    outline-color: transparent;
+  }
+}
+
+/* The page's picture stands in for it while something is open over it. */
+.computer-page > img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: left top;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/*
+ * Nothing the window draws can lie over the page, so what cannot wait (.ui-toasts) stands over it in
+ * a row of its own, and the page makes room.
+ */
+.chat-app[data-computer-open] .chat-banners.ui-toasts {
+  position: relative;
+  top: auto;
+  flex: none;
+  order: 1;
+  align-self: flex-end;
+  max-height: 50%;
+  padding-block: var(--g-space-4) var(--g-space-12);
+}
+
+.chat-app[data-computer-open]
+  .ui-toasts:not(:hover, :focus-within)
+  > .chat-banner:nth-child(n + 2) {
+  top: var(--g-space-4);
+}
+
+/* The computer that is open says its name in its own bar: a tip would lie over its page. */
+.chat-app[data-sidebar-collapsed="true"][data-computer-open]
+  .chat-rail-chat[aria-current="true"][data-tip]::after {
+  content: none;
+}

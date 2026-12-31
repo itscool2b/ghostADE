@@ -44,7 +44,50 @@ New chat is type first (owner, 17 November 2026): it opens on a message box with
 
 These preferences live in additive versioned `controls_json` state per agent session. They do not overload legacy `Autonomy` or replace `config_json`. Unsupported saved preferences block dispatch until an offered value is chosen. Acknowledgements belong to the current generation; stale replies cannot overwrite a newly attached session.
 
+## Messages while the agent works
+
+A message typed during a turn can go two ways, and the message box offers both:
+
+- **Into the turn** (Steer). Claude Code, Codex and Pi read it once the command at hand is done, and answer in the same turn. Nothing stops: not the turn, not its commands, and not the agents and commands it left running in the background.
+- **After the turn** (Enter). The message waits in the queue above the box, where it can be edited, moved, sent at once or discarded.
+
+Agents connected over ACP read messages only between turns, so their box says "After this turn" where Steer stands. In a Software Factory coordinator's chat Enter steers, and Queue is the other way.
+
+**Sending a waiting message at once.** The button, its tooltip and the line beside it say what that does to the turn before it is pressed (`lib/chat/queueWait.ts`):
+
+| The agent | The button | What happens |
+| --- | --- | --- |
+| Reads messages in its turn | **Send now** | The message leaves the queue for the running turn, with its files and with who sent it. Nothing stops. |
+| Reads them only between turns | **Stop and send** | The turn ends, and with it what the agent runs in the background. Then the message goes. |
+| Reads them only between turns, and cannot be interrupted or waits for an answer | none | The message goes next, when the turn ends. |
+
+Until 30 December 2026 Send now always stopped the turn, and with Claude Code that ended every agent it had running in the background.
+
+**Where a message is.** It is stored before it is sent, and it is in one place at every moment: on its way, with the agent, or in the queue. So none is lost and none is sent twice, also when the agent or Ghost itself ends on the way (`session/actor/steering.rs`):
+
+| What becomes of it | Where it stands |
+| --- | --- |
+| The turn reads it | In that turn. Until then a line under it says that the agent reads it at its next step. |
+| The turn ends first and the agent goes on with it by itself, as Claude Code does | In a turn of its own, with its answer. Two that waited are read in one turn. |
+| The turn does not take it, or the agent gives it back unread | First in the queue, and it goes next. |
+| Stop is pressed before the agent read it | In the queue, held like everything else that waited. |
+| The agent ended, or never said whether it read it | In the queue, held, with that reason. Ghost does not send it again by itself, not even when the chat goes on with another account: the person reads the answer, then sends it again or discards it. |
+
+Messages keep the order they were written in. What goes wrong with one stands on its row. What Ghost sends itself to carry on after a usage limit never goes into a turn.
+
+How Claude Code tells all this is at the head of `crates/ghost-drivers/src/claude/steer.rs`. What every driver has to tell is rule 11 in `crates/ghost-drivers/src/driver.rs`. The phone's page and bots send; they do not steer yet, so their message to a working agent waits in the queue.
+
+`scripts/check-steering.mjs` drives the message box and the queue in Chromium and WebKit over a fixture. Whether Claude Code really reads a message that way takes a real one, for instance after an update of it:
+
+```sh
+cargo run -p ghost-cli --example claude_steering -- --folder <a new or empty folder> --spend
+```
+
+This sends one short turn to its cheapest model, with an agent at work in the background and a message sent into the turn, and says what became of all three.
+
 ## Model lists after an update
+
+[Speed and agent controls](speed.md) describes which settings each connection offers and how Ghost handles faster and unattended turns.
 
 Ghost keeps a separate list for each agent connection on this device. When Ghost detects a new version or a different executable, it stops offering the previous list to new chats. An older process can finish its work without replacing the new list.
 

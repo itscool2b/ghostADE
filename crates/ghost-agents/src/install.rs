@@ -121,7 +121,7 @@ pub(crate) fn forget(folder: &Path) -> io::Result<()> {
 }
 
 /// `relative` below `base`, if it never leaves it: plain names only, no `..`, no root.
-fn inside(base: &Path, relative: &Path) -> Option<PathBuf> {
+pub(crate) fn inside(base: &Path, relative: &Path) -> Option<PathBuf> {
     let mut path = base.to_path_buf();
     let mut any = false;
     for component in relative.components() {
@@ -287,7 +287,7 @@ pub(crate) async fn install(job: InstallJob) -> Result<PathBuf, LaunchError> {
 }
 
 /// Runs blocking file work on the blocking pool.
-async fn blocking<T: Send + 'static>(
+pub(crate) async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
     tokio::task::spawn_blocking(work)
@@ -296,7 +296,7 @@ async fn blocking<T: Send + 'static>(
 }
 
 /// The folder, readable by this user only.
-fn create_private(folder: &Path) -> Result<(), String> {
+pub(crate) fn create_private(folder: &Path) -> Result<(), String> {
     let mut builder = std::fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]
@@ -403,7 +403,7 @@ fn write_marker(folder: &Path, marker: &Marker) -> Result<(), String> {
 
 /// The first line npm marks as an error (`npm error code E404`, or `npm ERR!` from older npm),
 /// else the first line at all.
-fn npm_error_line(stderr: &str) -> Option<String> {
+pub(crate) fn npm_error_line(stderr: &str) -> Option<String> {
     stderr
         .lines()
         .map(str::trim)

@@ -8,7 +8,16 @@ import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 
 const root = new URL("../", import.meta.url);
 const publicRoot = new URL("../web/build/client/", root);
-const routes = ["", "download", "privacy", "terms", "changelog", "remote", "third-party-notices"];
+const routes = [
+  "",
+  "bots",
+  "download",
+  "privacy",
+  "terms",
+  "changelog",
+  "remote",
+  "third-party-notices",
+];
 let runtime;
 before(() => {
   runtime = new Miniflare({
@@ -118,6 +127,7 @@ test("every public byte is embedded with its MIME and content-addressed cache po
     webp: "image/webp",
     txt: "text/plain; charset=utf-8",
     md: "text/markdown; charset=utf-8",
+    webmanifest: "application/manifest+json",
     xml: "application/xml",
     jpg: "image/jpeg",
     woff: "font/woff",
@@ -134,12 +144,21 @@ test("every public byte is embedded with its MIME and content-addressed cache po
       const expected = await readFile(new URL(path, publicRoot));
       const response = await request(`/${path}`);
       assert.equal(response.status, 200, path);
-      assert.equal(response.headers.get("content-type"), mime[path.split(".").at(-1)], path);
+      const expectedType = path === "install.sh" ? mime.txt : mime[path.split(".").at(-1)];
+      assert.equal(response.headers.get("content-type"), expectedType, path);
       assert.deepEqual(Buffer.from(await response.arrayBuffer()), expected, path);
       security(response);
+      // The badge, manifests and service worker inherit the remote page's no-store rule.
+      if (path.startsWith("remote")) {
+        assert.equal(response.headers.get("cache-control"), "no-store", path);
+        assert.equal(response.headers.get("x-robots-tag"), "noindex, nofollow", path);
+        assert.equal(response.headers.get("etag"), null, path);
+        continue;
+      }
       assert.equal(
         response.headers.get("etag"),
         `"${createHash("sha256").update(expected).digest("hex")}"`,
+        path,
       );
       assert.equal(
         response.headers.get("cache-control"),
@@ -157,6 +176,9 @@ test("HEAD and conditional requests retain representation headers without respon
   for (const path of [
     "/",
     "/download",
+    "/install.sh",
+    "/remote.webmanifest",
+    "/remote-dark.webmanifest",
     "/remote",
     "/images/desktop-dark.png",
     "/missing.js",

@@ -9,12 +9,12 @@
 
 use std::sync::Arc;
 
-use ghost_core::session::{FrameSink, SinkGone, StatusSink};
+use ghost_host::{FrameAdapter, StatusAdapter};
 use ghost_protocol::{
-    EventBatch, UiAnswer,
+    UiAnswer,
     remote::{RemoteBotLink, RemotePairing, RemoteStatus},
     search::ChatSearchHit,
-    session::{Availability, ChatAttach, ChatStatusUpdate, HistoryPage, PromptAck},
+    session::{Availability, ChatAttach, HistoryPage, PromptAck},
     workspace::{ProjectChatCreate, WorkspaceChat, WorkspaceFilter},
 };
 use ghost_remote::{
@@ -34,7 +34,7 @@ pub const REMOTE_CHANGED: &str = "auracode-remote-changed";
 const PAGE_BYTES: u32 = 256 * 1024;
 /// The longer side of a picture a bot is shown, and its JPEG quality: small enough for the
 /// relay's messages (2 MiB) and a bot's own limits, large enough to read a page.
-const PICTURE_SIDE: u32 = 1600;
+pub(crate) const PICTURE_SIDE: u32 = 1600;
 const PICTURE_QUALITY: u8 = 75;
 /// The most a picture may take on the wire, in base64.
 const PICTURE_BYTES: usize = 1536 * 1024;
@@ -189,29 +189,52 @@ fn on_white(picture: &image::DynamicImage) -> image::RgbImage {
     })
 }
 
-/// The hour on the computer's own clock, 0 to 23, for work bots leave for tonight.
+/// The day and the minute on the computer's own clock, for what a bot may start in a day and for
+/// work bots leave for tonight.
 #[allow(unsafe_code)] // Read-only clock queries; the contract is stated at each call.
-fn local_hour() -> Option<u8> {
+fn local_day() -> Option<ghost_remote::LocalDay> {
     #[cfg(windows)]
-    {
+    let [year, month, day, hour, minute] = {
         // SAFETY: GetLocalTime only writes the SYSTEMTIME it is given.
         let mut now: windows_sys::Win32::Foundation::SYSTEMTIME = unsafe { std::mem::zeroed() };
         unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut now) };
-        u8::try_from(now.wHour).ok().filter(|hour| *hour < 24)
-    }
+        [now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute].map(u32::from)
+    };
     #[cfg(unix)]
-    {
+    let [year, month, day, hour, minute] = {
         // SAFETY: localtime_r is the reentrant form: it writes only the tm it is given.
         let now = unsafe { libc::time(std::ptr::null_mut()) };
         let mut parts: libc::tm = unsafe { std::mem::zeroed() };
         let read = unsafe { libc::localtime_r(&now, &mut parts) };
-        (!read.is_null())
-            .then(|| u8::try_from(parts.tm_hour).ok())
-            .flatten()
-            .filter(|hour| *hour < 24)
-    }
+        if read.is_null() {
+            return None;
+        }
+        // The calendar counts years from 1900 and months from none.
+        [
+            parts.tm_year.saturating_add(1900),
+            parts.tm_mon.saturating_add(1),
+            parts.tm_mday,
+            parts.tm_hour,
+            parts.tm_min,
+        ]
+        .map(|part| u32::try_from(part).unwrap_or(u32::MAX))
+    };
     #[cfg(not(any(windows, unix)))]
-    None
+    let [year, month, day, hour, minute] = [u32::MAX; 5];
+    let real = year <= 9999
+        && (1..=12).contains(&month)
+        && (1..=31).contains(&day)
+        && hour < 24
+        && minute < 60;
+    real.then(|| ghost_remote::LocalDay {
+        date: year * 10_000 + month * 100 + day,
+        minute: u16::try_from(hour * 60 + minute).unwrap_or_default(),
+    })
+}
+
+/// The hour on the computer's own clock, 0 to 23.
+fn local_hour() -> Option<u8> {
+    local_day().and_then(|day| u8::try_from(day.minute / 60).ok())
 }
 
 /// `bytes` (a PNG or a JPEG) as a JPEG no larger than [`PICTURE_SIDE`] on its longer side.
@@ -281,39 +304,27 @@ pub(crate) fn setup(app: &tauri::AppHandle, runtime: &tokio::runtime::Handle) {
         host_name,
         profile: open_profile(&state),
         backend: Arc::new(AppBackend {
-            app: app.clone(),
+            home: Home::Window(app.clone()),
             profile: String::new(),
+            links: false,
         }),
         changed: Arc::new(move || {
             if let Some(service) = notify.try_state::<Service>() {
                 crate::native_shell::keep_reachable(&notify, service.wants_awake());
+                crate::remote_card::forget_ended(&notify, &service);
                 let _ = notify.emit(REMOTE_CHANGED, service.status());
             }
         }),
-        // A chat a bot acted on finished or asks: its link's address is told, off this thread.
-        deliver: {
-            let app = app.clone();
-            let runtime = runtime.clone();
-            Arc::new(move |delivery| {
-                let app = app.clone();
-                runtime.spawn(async move {
-                    let bot = delivery.bot_id.clone();
-                    let told = crate::remote_callback::send(delivery).await;
-                    if !told.ok {
-                        // Why, never where: the address and the key stay out of the log.
-                        tracing::warn!(detail = %told.detail, "a bot's call-back was not delivered");
-                    }
-                    if let Some(service) = app.try_state::<Service>() {
-                        service.note_told(&bot, told.ok, told.detail);
-                    }
-                });
-            })
-        },
+        // The service records success and retries failed deliveries from the workspace's inbox.
+        deliver: Arc::new(|delivery| Box::pin(crate::remote_callback::deliver(delivery))),
     };
     match Service::start(config, runtime) {
         Ok(service) => {
             crate::native_shell::keep_reachable(app, service.wants_awake());
+            crate::remote_card::forget_ended(app, &service);
+            bind_assistant(&state, &service);
             app.manage(service);
+            crate::extension_commands::start(app, runtime);
             // A link that expires unused changes nothing else, so the hold is looked at again
             // now and then.
             let app = app.clone();
@@ -338,7 +349,37 @@ pub(crate) fn setup(app: &tauri::AppHandle, runtime: &tokio::runtime::Handle) {
 /// Why the service could not start: its saved settings could not be read.
 struct Unavailable(String);
 
-/// The open profile's id, which a device or a bot link is bound to; empty while none is open.
+/// The desktop binds a session grant to the manager of this profile.
+struct LinkedAssistant {
+    service: Service,
+    profile: String,
+}
+
+impl ghost_core::session::Assistant for LinkedAssistant {
+    fn available(&self, chat: &str) -> bool {
+        self.service.assistant_available(&self.profile, chat)
+    }
+    fn ask<'a>(
+        &'a self,
+        chat: &'a str,
+        question: &'a str,
+    ) -> BoxFuture<'a, Result<String, String>> {
+        Box::pin(self.service.ask_assistant(&self.profile, chat, question))
+    }
+}
+
+fn bind_assistant(state: &AppState, service: &Service) {
+    let profile = open_profile(state);
+    if !profile.is_empty()
+        && let Ok(sessions) = state.sessions_of(&profile)
+    {
+        sessions.set_assistant(Arc::new(LinkedAssistant {
+            service: service.clone(),
+            profile,
+        }));
+    }
+}
+
 fn open_profile(state: &AppState) -> String {
     state
         .profile()
@@ -348,7 +389,10 @@ fn open_profile(state: &AppState) -> String {
 
 pub(crate) fn profile_changed(app: &tauri::AppHandle) {
     if let Some(service) = app.try_state::<Service>() {
-        service.profile_changed(&open_profile(&app.state::<AppState>()));
+        let state = app.state::<AppState>();
+        service.profile_changed(&open_profile(&state));
+        bind_assistant(&state, &service);
+        crate::extension_commands::start(app, &tokio::runtime::Handle::current());
     }
 }
 
@@ -371,7 +415,7 @@ pub(crate) fn service(app: &tauri::AppHandle) -> Result<Service, AppError> {
     ))
 }
 
-fn refused(error: RegistryError) -> AppError {
+pub(crate) fn refused(error: RegistryError) -> AppError {
     let code = match error {
         RegistryError::TooManyDevices | RegistryError::TooManyBots | RegistryError::NoWorkspace => {
             AppErrorCode::InvalidArgument
@@ -484,6 +528,7 @@ pub fn remote_create_bot(
                 read_only,
                 approve,
                 full_access,
+                ..Default::default()
             },
         )
         .map_err(refused)
@@ -549,7 +594,11 @@ pub async fn remote_create_automation(
             project_id: None,
         })
         .await?;
-    if !snapshot.projects.iter().any(|known| known.id == project) {
+    if !snapshot
+        .projects
+        .iter()
+        .any(|known| known.id == project && !known.loose)
+    {
         return Err(AppError::invalid_argument(
             "Choose one of this workspace's projects.",
         ));
@@ -631,8 +680,8 @@ fn short_field(value: Option<String>, what: &str) -> Result<Option<String>, AppE
 /// Sets where the bot link `id` is told that a chat it acted on finished or asks for an answer:
 /// which assistant the address is, the address, and the key it takes. The key goes to this
 /// computer's secure storage and is never returned; without a new one the kept one stays, so
-/// an address can be corrected without typing the key again. Only the window calls this: a bot
-/// has no tool that reads or changes its own link.
+/// an address can be corrected without typing the key again. These manual settings take
+/// precedence over a verified routine.
 #[tauri::command]
 #[specta::specta]
 pub async fn remote_set_bot_callback(
@@ -698,6 +747,8 @@ pub async fn remote_set_bot_callback(
             }),
         )
         .map_err(refused)?;
+    let _ =
+        tokio::task::spawn_blocking(move || crate::remote_callback::keep_given(&id, None)).await;
     Ok(service.status())
 }
 
@@ -730,9 +781,10 @@ pub async fn remote_test_bot_callback(
     Ok(service.status())
 }
 
-/// Sends Ghost for iPhone `id` a test notification now, through the relay and Apple, as its row's
-/// "Send test notification" does: at most one every ten seconds, and only through a relay that
-/// sends notifications. The status says when Apple last took one for it.
+/// Sends the device `id` (Ghost for iPhone, or a browser) a test notification now, through the
+/// relay and its push service, as its row's "Send test notification" does: at most one every ten
+/// seconds, and only through a relay that sends notifications to it. The status says when its push
+/// service last took one for it.
 #[tauri::command(async)]
 #[specta::specta]
 pub fn remote_test_notification(
@@ -748,12 +800,42 @@ pub fn remote_test_notification(
 /// command does, and takes it only while `profile` is the open profile, both read under one lock:
 /// a session accepted for one profile is never served another's chats, wherever a switch lands.
 /// The service binds a profile before every call; unbound (`profile` empty), nothing is served.
-struct AppBackend {
-    app: tauri::AppHandle,
+pub(crate) struct AppBackend {
+    home: Home,
     profile: String,
+    /// It serves what the person did not ask for themselves: a bot link, an automation, a review.
+    /// An agent they added starts for those only where they allowed it.
+    links: bool,
 }
 
-fn failed(error: AppError) -> BackendError {
+/// Where the app's state is: behind its window. A test has the state alone.
+#[derive(Clone)]
+enum Home {
+    Window(tauri::AppHandle),
+    #[cfg(test)]
+    Alone(Arc<AppState>),
+}
+
+impl Home {
+    fn state(&self) -> &AppState {
+        match self {
+            Home::Window(app) => app.state::<AppState>().inner(),
+            #[cfg(test)]
+            Home::Alone(state) => state,
+        }
+    }
+
+    /// The window itself, for what only it can show.
+    fn window(&self) -> Result<&tauri::AppHandle, BackendError> {
+        match self {
+            Home::Window(app) => Ok(app),
+            #[cfg(test)]
+            Home::Alone(_) => Err(BackendError::new("unavailable", "There is no window here.")),
+        }
+    }
+}
+
+pub(crate) fn failed(error: AppError) -> BackendError {
     // The same codes the window gets, in the same words.
     let code = match error.code {
         AppErrorCode::ChatNotFound => "not_found",
@@ -773,47 +855,19 @@ fn failed(error: AppError) -> BackendError {
     BackendError::new(code, error.message)
 }
 
-struct FrameAdapter {
-    owner: String,
-    frames: Frames,
-}
-
-impl FrameSink for FrameAdapter {
-    fn send(&self, frame: &EventBatch) -> Result<(), SinkGone> {
-        if (self.frames)(frame) {
-            Ok(())
-        } else {
-            Err(SinkGone)
-        }
-    }
-
-    fn owner(&self) -> &str {
-        &self.owner
-    }
-}
-
-struct StatusAdapter {
-    owner: String,
-    statuses: Statuses,
-}
-
-impl StatusSink for StatusAdapter {
-    fn send(&self, update: &ChatStatusUpdate) -> Result<(), SinkGone> {
-        if (self.statuses)(update) {
-            Ok(())
-        } else {
-            Err(SinkGone)
-        }
-    }
-
-    fn owner(&self) -> &str {
-        &self.owner
-    }
-}
-
 impl AppBackend {
-    fn state(&self) -> State<'_, AppState> {
-        self.app.state::<AppState>()
+    /// The app's chats without its window; for tests.
+    #[cfg(test)]
+    pub(crate) fn alone(state: Arc<AppState>) -> Self {
+        Self {
+            home: Home::Alone(state),
+            links: false,
+            profile: String::new(),
+        }
+    }
+
+    fn state(&self) -> &AppState {
+        self.home.state()
     }
 
     /// The bound profile's session manager, under a command lease.
@@ -825,32 +879,49 @@ impl AppBackend {
 
     /// The agent a new chat starts with: the one asked for, else the project's, else the one
     /// Settings names, else the first that is ready.
-    async fn agent_for(&self, folder_id: &str, asked: Option<&str>) -> Result<String, AppError> {
+    ///
+    /// The project's and Settings' are the person's own choice, whoever starts the chat. One they
+    /// removed since counts no more, and one they added is never picked by itself.
+    async fn agent_for(
+        &self,
+        folder_id: Option<&str>,
+        asked: Option<&str>,
+    ) -> Result<String, AppError> {
+        let sessions = self.sessions()?;
         if let Some(agent) = asked {
+            if self.links {
+                sessions.refuse_unattended(agent)?;
+            }
             return Ok(agent.to_owned());
         }
-        let sessions = self.sessions()?;
-        let snapshot = sessions
-            .workspace_snapshot(WorkspaceFilter {
-                include_archived: false,
-                project_id: None,
-            })
-            .await?;
-        let project = snapshot
-            .projects
-            .iter()
-            .find(|project| project.folders.iter().any(|folder| folder.id == folder_id))
-            .ok_or_else(|| AppError::invalid_argument("That folder is no longer here."))?;
-        if let Some(agent) = &project.default_agent {
-            return Ok(agent.clone());
+        if let Some(folder_id) = folder_id {
+            let snapshot = sessions
+                .workspace_snapshot(WorkspaceFilter {
+                    include_archived: false,
+                    project_id: None,
+                })
+                .await?;
+            let project = snapshot
+                .projects
+                .iter()
+                .find(|project| project.folders.iter().any(|folder| folder.id == folder_id))
+                .ok_or_else(|| AppError::invalid_argument("That folder is no longer here."))?;
+            if let Some(agent) = project
+                .default_agent
+                .as_ref()
+                .filter(|agent| sessions.has_agent(agent))
+            {
+                return Ok(agent.clone());
+            }
         }
-        if let Some(agent) = default_agent(&self.state()) {
+        if let Some(agent) = default_agent(self.state()).filter(|agent| sessions.has_agent(agent)) {
             return Ok(agent);
         }
         sessions
             .agents(false)
             .await
             .into_iter()
+            .filter(|agent| agent.added.is_none())
             .find(|agent| matches!(agent.availability, Availability::Ready { .. }))
             .map(|agent| agent.id)
             .ok_or_else(|| {
@@ -877,6 +948,17 @@ fn default_agent(state: &AppState) -> Option<String> {
         .setup_service()
         .and_then(|setup| setup.preferences().ok())
         .and_then(|preferences| preferences.general.default_agent)
+}
+
+/// The projects a person sees. One that only holds a chat without a folder is never named to
+/// anybody: the remote part files those chats itself.
+fn seen(
+    projects: Vec<ghost_protocol::workspace::ProjectSummary>,
+) -> Vec<ghost_protocol::workspace::ProjectSummary> {
+    projects
+        .into_iter()
+        .filter(|project| !project.loose)
+        .collect()
 }
 
 /// Whether `path` names a folder by a full path on this computer's own drives. A network share
@@ -969,12 +1051,159 @@ fn chat_options(lists: &ghost_protocol::session::SessionLists) -> ghost_remote::
         model,
         thinking,
         thinking_level,
+        speed: lists.options.iter().find(|option| {
+            option.category == ConfigCategory::Speed
+                && !matches!(option.id.as_str(), "aura.access" | "aura.workflow")
+                && !matches!(&option.kind, ConfigKind::Select { choices, .. } if choices.len() < 2)
+        }).cloned().map(Box::new),
         access,
         access_mode: Some(access_word(lists.autonomy.requested).into()),
     }
 }
 
+mod phone;
+mod project_tools;
+mod resources;
+mod work;
+
 impl Backend for AppBackend {
+    fn extension_live(&self, id: &str) -> bool {
+        self.sessions()
+            .ok()
+            .and_then(|m| m.extensions())
+            .is_some_and(|x| x.may_call(id))
+    }
+    fn command_caller(
+        &self,
+        local: std::net::SocketAddrV4,
+        peer: std::net::SocketAddrV4,
+    ) -> BoxFuture<'_, ghost_remote::bot::Caller> {
+        Box::pin(async move {
+            use ghost_remote::bot::Caller;
+            let Ok(chats) = self.sessions() else {
+                return Caller::Unknown;
+            };
+            let ends = ghost_process::peer::Ends {
+                here: local,
+                there: peer,
+            };
+            if let Some(extensions) = chats.extensions() {
+                let (ids, trees): (Vec<_>, Vec<_>) = extensions.programs().into_iter().unzip();
+                if !trees.is_empty() {
+                    match tokio::task::spawn_blocking(move || {
+                        ghost_process::peer::caller(ends, &trees)
+                    })
+                    .await
+                    {
+                        Ok(Ok(Some(index))) => {
+                            return ids
+                                .get(index)
+                                .filter(|id| extensions.may_call(id))
+                                .cloned()
+                                .map_or(Caller::Unknown, Caller::Extension);
+                        }
+                        Ok(Ok(None)) => {}
+                        _ => return Caller::Unknown,
+                    }
+                }
+            }
+            match chats.chat_of_caller(ends).await {
+                Ok(Some(id)) => Caller::Chat(id),
+                Ok(None) => Caller::Person,
+                Err(_) => Caller::Unknown,
+            }
+        })
+    }
+
+    fn command_open(&self, folder: Option<String>) -> Result<(), BackendError> {
+        let _lease = self.sessions().map_err(failed)?;
+        let app = self.home.window()?;
+        if let Some(folder) = folder {
+            crate::cli::offer(app, &self.profile, folder)
+                .map_err(|e| BackendError::new("invalid", e))?;
+        }
+        crate::window::show_and_focus(app).map_err(failed)?;
+        Ok(())
+    }
+
+    fn post_event(
+        &self,
+        post: ghost_remote::callback::EventPost,
+    ) -> BoxFuture<'_, Result<(), &'static str>> {
+        Box::pin(async move {
+            if self.sessions().is_err() {
+                return Err("unavailable");
+            }
+            crate::remote_callback::post_event(post).await
+        })
+    }
+
+    fn probe_wake(
+        &self,
+        test: ghost_remote::Delivery,
+        key: zeroize::Zeroizing<String>,
+    ) -> BoxFuture<'_, bool> {
+        Box::pin(async move {
+            self.sessions().is_ok() && crate::remote_callback::probe(test, key).await
+        })
+    }
+
+    fn keep_wake_key<'a>(
+        &'a self,
+        bot: &'a str,
+        key: Option<zeroize::Zeroizing<String>>,
+    ) -> BoxFuture<'a, bool> {
+        Box::pin(async move {
+            if key.is_some() && self.sessions().is_err() {
+                return false;
+            }
+            let bot = bot.to_owned();
+            tokio::task::spawn_blocking(move || crate::remote_callback::keep_given(&bot, key))
+                .await
+                .unwrap_or(false)
+        })
+    }
+
+    fn phone_work(
+        &self,
+        choice: ghost_remote::wire::PhoneAction,
+    ) -> BoxFuture<'_, Result<ghost_remote::wire::PhoneReply, BackendError>> {
+        Box::pin(async move {
+            let sessions = self.sessions().map_err(failed)?;
+            phone::work(&sessions, choice).await
+        })
+    }
+
+    fn set_speed<'a>(
+        &'a self,
+        chat_id: &'a str,
+        speed: &'a str,
+    ) -> BoxFuture<'a, Result<(), BackendError>> {
+        Box::pin(async move {
+            let sessions = self.sessions().map_err(failed)?;
+            let lists = sessions
+                .lists(chat_id)
+                .await
+                .map_err(|error| failed(error.into()))?;
+            let option = chat_options(&lists).speed.ok_or_else(|| {
+                BackendError::new("unavailable", "This model offers no speed choice.")
+            })?;
+            let value = option
+                .speed_named(speed)
+                .ok_or_else(|| BackendError::new("invalid", "Choose a speed this model offers."))?;
+            if let Some(reason) = &option.unavailable
+                && option.faster_speed(&value).is_some()
+            {
+                return Err(BackendError::new("unavailable", reason.clone()));
+            }
+            sessions
+                .set_option(chat_id, &option.id, value)
+                .await
+                .map_err(|error| failed(error.into()))?;
+            Ok(())
+        })
+    }
+
     fn chat_accounts<'a>(
         &'a self,
         chat_id: &'a str,
@@ -1025,13 +1254,22 @@ impl Backend for AppBackend {
     }
     fn bound(self: Arc<Self>, profile: &str) -> Arc<dyn Backend> {
         Arc::new(Self {
-            app: self.app.clone(),
+            home: self.home.clone(),
             profile: profile.to_owned(),
+            links: self.links,
         })
     }
 
+    fn for_links(&self) -> Option<Arc<dyn Backend>> {
+        Some(Arc::new(Self {
+            home: self.home.clone(),
+            profile: self.profile.clone(),
+            links: true,
+        }))
+    }
+
     fn look(&self) -> Option<ghost_remote::Look> {
-        look(&self.state())
+        look(self.state())
     }
 
     /// A full-control link's actions, each the call the window itself makes, under the same
@@ -1184,6 +1422,11 @@ impl Backend for AppBackend {
                     Ok(Outcome::Done(format!("Access is now {access}.")))
                 }
                 Action::SwitchAgent { chat_id, agent_id } => {
+                    if self.links {
+                        sessions
+                            .refuse_unattended(&agent_id)
+                            .map_err(|error| failed(error.into()))?;
+                    }
                     let result = sessions
                         .switch_idle_agent(&chat_id, agent_id)
                         .await
@@ -1225,13 +1468,29 @@ impl Backend for AppBackend {
                         .chat_changes(&chat_id, None)
                         .await
                         .map_err(|error| failed(error.into()))?;
+                    let masker = if self.links {
+                        Some(
+                            sessions
+                                .chat_masker(&chat_id)
+                                .await
+                                .map_err(|error| failed(error.into()))?,
+                        )
+                    } else {
+                        None
+                    };
+                    let show = |text: &str| {
+                        masker
+                            .as_ref()
+                            .and_then(|m| m.mask_for_reader(text))
+                            .unwrap_or_else(|| text.to_owned())
+                    };
                     Ok(Outcome::Changes {
                         files: changes
                             .files
                             .iter()
-                            .map(|file| (file.path.clone(), change_word(file.kind).to_owned()))
+                            .map(|file| (show(&file.path), change_word(file.kind).to_owned()))
                             .collect(),
-                        unavailable: changes.unavailable_reason,
+                        unavailable: changes.unavailable_reason.as_deref().map(show),
                     })
                 }
                 Action::Diff { chat_id, path } => {
@@ -1250,10 +1509,20 @@ impl Backend for AppBackend {
                             "The last turn did not change that file. List the changes for its files.",
                         ));
                     }
-                    let diff = sessions
-                        .chat_change_diff(&chat_id, &checkpoint.id, &path)
-                        .await
-                        .map_err(|error| failed(error.into()))?;
+                    let diff = if self.links {
+                        let masker = sessions
+                            .chat_masker(&chat_id)
+                            .await
+                            .map_err(|error| failed(error.into()))?;
+                        sessions
+                            .chat_change_diff_for_reader(&chat_id, &checkpoint.id, &path, &masker)
+                            .await
+                    } else {
+                        sessions
+                            .chat_change_diff(&chat_id, &checkpoint.id, &path)
+                            .await
+                    }
+                    .map_err(|error| failed(error.into()))?;
                     Ok(Outcome::Diff {
                         before: diff.before,
                         after: diff.after,
@@ -1262,10 +1531,12 @@ impl Backend for AppBackend {
                     })
                 }
                 Action::ReadMemory { project_id } => {
-                    let memory = sessions
-                        .read_project_memory(&project_id)
-                        .await
-                        .map_err(|error| failed(error.into()))?;
+                    let memory = if self.links {
+                        sessions.bot_read_project_memory(&project_id).await
+                    } else {
+                        sessions.read_project_memory(&project_id).await
+                    }
+                    .map_err(|error| failed(error.into()))?;
                     Ok(Outcome::Memory {
                         markdown: memory.markdown,
                         revision: memory.revision,
@@ -1369,6 +1640,9 @@ impl Backend for AppBackend {
                 .agents(false)
                 .await
                 .into_iter()
+                .filter(|agent| {
+                    !self.links || agent.added.as_ref().is_none_or(|added| added.unattended)
+                })
                 .map(|agent| RemoteAgent {
                     available: matches!(agent.availability, Availability::Ready { .. }),
                     id: agent.id,
@@ -1377,10 +1651,10 @@ impl Backend for AppBackend {
                 .collect();
             Ok(Overview {
                 host_name: state.device().map(|device| device.name).unwrap_or_default(),
-                projects: snapshot.projects,
+                projects: seen(snapshot.projects),
                 chats: snapshot.chats,
                 agents,
-                default_agent: default_agent(&state),
+                default_agent: default_agent(state),
             })
         })
     }
@@ -1459,6 +1733,185 @@ impl Backend for AppBackend {
         })
     }
 
+    fn bot_control<'a>(
+        &'a self,
+        chat: &'a str,
+        op: ghost_remote::bot::control::Operation,
+        sender: Option<&'a ghost_protocol::PromptSender>,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        Box::pin(async move {
+            let sender = sender
+                .ok_or_else(|| BackendError::new("refused", "A verified bot link is required."))?;
+            let sessions = self.sessions().map_err(failed)?;
+            crate::remote_bots::control(&sessions, chat, op, sender)
+                .await
+                .map_err(|error| failed(error.into()))
+        })
+    }
+
+    fn bot_resource<'a>(
+        &'a self,
+        target: &'a str,
+        op: ghost_remote::bot::resources::Resource,
+        sender: Option<&'a ghost_protocol::PromptSender>,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        Box::pin(async move {
+            sender
+                .ok_or_else(|| BackendError::new("refused", "A verified bot link is required."))?;
+            resources::perform(self, target, op).await
+        })
+    }
+
+    fn bot_project<'a>(
+        &'a self,
+        project: &'a str,
+        operation: ghost_remote::bot::project::Operation,
+        permit: Option<&'a ghost_remote::bot::project::Permit>,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        Box::pin(async move {
+            let permit = permit
+                .ok_or_else(|| BackendError::new("refused", "A verified bot link is required."))?;
+            project_tools::apply(self, project, operation, permit).await
+        })
+    }
+
+    fn bot_uploads<'a>(
+        &'a self,
+        chat: &'a str,
+        files: Vec<(String, Vec<u8>)>,
+    ) -> BoxFuture<'a, Result<Vec<String>, BackendError>> {
+        Box::pin(async move {
+            self.sessions()
+                .map_err(failed)?
+                .composer_paste_batch(chat, files)
+                .await
+                .map_err(|e| failed(e.into()))
+        })
+    }
+    fn saved_prompt<'a>(
+        &'a self,
+        project: Option<&'a str>,
+        name: &'a str,
+        values: &'a std::collections::BTreeMap<String, String>,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        Box::pin(async move {
+            let sessions = self.sessions().map_err(failed)?;
+            ghost_host::bots::saved_prompt(&sessions, project, name, values)
+                .await
+                .map_err(|error| failed(error.into()))
+        })
+    }
+
+    fn find_code<'a>(
+        &'a self,
+        project: &'a str,
+        query: &'a str,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        Box::pin(async move {
+            let sessions = self.sessions().map_err(failed)?;
+            crate::remote_bots::find_code(&sessions, project, query)
+                .await
+                .map_err(|error| failed(error.into()))
+        })
+    }
+
+    fn send_from<'a>(
+        &'a self,
+        chat_id: &'a str,
+        text: String,
+        attachments: Vec<String>,
+        sender: &'a ghost_protocol::PromptSender,
+    ) -> BoxFuture<'a, Result<PromptAck, BackendError>> {
+        Box::pin(async move {
+            let sessions = self.sessions().map_err(failed)?;
+            crate::remote_bots::send(&sessions, chat_id, text, attachments, sender)
+                .await
+                .map_err(|error| failed(error.into()))
+        })
+    }
+
+    fn stop_sent_by<'a>(
+        &'a self,
+        senders: Vec<String>,
+        chats: Option<Vec<String>>,
+        count_only: bool,
+    ) -> BoxFuture<'a, Result<Vec<String>, BackendError>> {
+        Box::pin(async move {
+            let sessions = self.sessions().map_err(failed)?;
+            sessions
+                .stop_sent_by(senders, chats.as_deref(), count_only)
+                .await
+                .map_err(|error| failed(error.into()))
+        })
+    }
+
+    fn send_unattended<'a>(
+        &'a self,
+        chat_id: &'a str,
+        text: String,
+        attachments: Vec<String>,
+        speed: Option<ghost_protocol::session::ConfigValue>,
+    ) -> BoxFuture<'a, Result<PromptAck, BackendError>> {
+        Box::pin(async move {
+            let sessions = self.sessions().map_err(failed)?;
+            sessions
+                .send_unattended(chat_id, text, attachments, speed)
+                .await
+                .map_err(|error| failed(error.into()))
+        })
+    }
+
+    fn ask_person<'a>(
+        &'a self,
+        chat_id: &'a str,
+        card: ghost_remote::PersonCard,
+    ) -> BoxFuture<'a, Result<ghost_remote::Asked, BackendError>> {
+        Box::pin(async move {
+            // The lease ends when the request shows: it may wait for days, and another workspace
+            // opens meanwhile.
+            let sessions = self.sessions().map_err(failed)?;
+            crate::remote_bots::ask(&sessions, chat_id, card)
+                .await
+                .map_err(|error| failed(error.into()))
+        })
+    }
+
+    fn take_back<'a>(
+        &'a self,
+        chat_id: &'a str,
+        request_id: &'a str,
+    ) -> BoxFuture<'a, Result<(), BackendError>> {
+        Box::pin(async move {
+            let sessions = self.sessions().map_err(failed)?;
+            sessions
+                .take_back_ask(chat_id, request_id)
+                .await
+                .map_err(|error| failed(error.into()))
+        })
+    }
+
+    fn only_bots_ask(&self, chat_id: &str) -> bool {
+        self.state()
+            .chats_of(&self.profile)
+            .is_ok_and(|chats| chats.manager.only_bots_ask(chat_id))
+    }
+
+    fn note_in_chat(&self, chat_id: &str, line: String) {
+        if let Ok(chats) = self.state().chats_of(&self.profile) {
+            chats.manager.note_in_chat(chat_id, line);
+        }
+    }
+
+    fn postbox(&self) -> Result<Option<Arc<dyn ghost_remote::Postbox>>, BackendError> {
+        let sessions = self.sessions().map_err(failed)?;
+        Ok(Some(crate::remote_bots::postbox(&sessions)))
+    }
+
+    fn books(&self) -> Option<Arc<dyn ghost_remote::Books>> {
+        let chats = self.state().chats_of(&self.profile).ok()?;
+        Some(crate::remote_bots::books(&chats.manager))
+    }
+
     fn interrupt<'a>(&'a self, chat_id: &'a str) -> BoxFuture<'a, Result<(), BackendError>> {
         Box::pin(async move {
             let sessions = self.sessions().map_err(failed)?;
@@ -1505,7 +1958,10 @@ impl Backend for AppBackend {
         agent_id: Option<&'a str>,
     ) -> BoxFuture<'a, Result<WorkspaceChat, BackendError>> {
         Box::pin(async move {
-            let agent_id = self.agent_for(folder_id, agent_id).await.map_err(failed)?;
+            let agent_id = self
+                .agent_for(Some(folder_id), agent_id)
+                .await
+                .map_err(failed)?;
             let sessions = self.sessions().map_err(failed)?;
             sessions
                 .chat_project_create(ProjectChatCreate {
@@ -1514,6 +1970,20 @@ impl Backend for AppBackend {
                     // Asked for from afar, there is nobody to show the busy-folder warning to.
                     allow_busy_folder: true,
                 })
+                .await
+                .map_err(|error| failed(error.into()))
+        })
+    }
+
+    fn create_loose<'a>(
+        &'a self,
+        agent_id: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<WorkspaceChat, BackendError>> {
+        Box::pin(async move {
+            let agent_id = self.agent_for(None, agent_id).await.map_err(failed)?;
+            self.sessions()
+                .map_err(failed)?
+                .chat_loose_create(&agent_id)
                 .await
                 .map_err(|error| failed(error.into()))
         })
@@ -1530,7 +2000,10 @@ impl Backend for AppBackend {
     ) -> BoxFuture<'a, Result<ghost_remote::TaskChat, BackendError>> {
         use ghost_protocol::git::{WorktreeChatInput, WorktreeChatPreview};
         Box::pin(async move {
-            let agent_id = self.agent_for(folder_id, agent_id).await.map_err(failed)?;
+            let agent_id = self
+                .agent_for(Some(folder_id), agent_id)
+                .await
+                .map_err(failed)?;
             let sessions = self.sessions().map_err(failed)?;
             let preview = sessions
                 .worktree_chat_preview(WorktreeChatInput {
@@ -1558,7 +2031,8 @@ impl Backend for AppBackend {
                         base: Some(made.worktree.base_commit),
                     })
                 }
-                WorktreeChatPreview::NotGitRepository { .. } => Ok(ghost_remote::TaskChat {
+                WorktreeChatPreview::NotGitRepository { .. }
+                | WorktreeChatPreview::InFolder { .. } => Ok(ghost_remote::TaskChat {
                     chat: sessions
                         .chat_project_create(ProjectChatCreate {
                             agent_id,
@@ -1575,10 +2049,31 @@ impl Backend for AppBackend {
         })
     }
 
-    /// A chat's branch and what is not committed in its folder, and its agent's usage as last
-    /// reported. A part that cannot be read is left out, never guessed.
     fn local_hour(&self) -> Option<u8> {
         local_hour()
+    }
+
+    fn brief_usage(&self, _chat_id: &str, agent_id: &str) -> Vec<Vec<(String, f64)>> {
+        let Ok(sessions) = self.sessions() else {
+            return Vec::new();
+        };
+        sessions
+            .agent_usage(agent_id)
+            .accounts
+            .iter()
+            .take(8)
+            .map(|account| {
+                account
+                    .windows
+                    .iter()
+                    .take(4)
+                    .map(|window| (window.label.clone(), window.used_percent))
+                    .collect()
+            })
+            .collect()
+    }
+    fn local_day(&self) -> Option<ghost_remote::LocalDay> {
+        local_day()
     }
 
     /// The pull request open from the chat's branch, read with GitHub CLI as the person is
@@ -1609,12 +2104,14 @@ impl Backend for AppBackend {
     ) -> BoxFuture<'a, Result<ghost_remote::Picture, BackendError>> {
         use base64::Engine as _;
         Box::pin(async move {
-            drop(self.sessions().map_err(failed)?);
+            let sessions = self.sessions().map_err(failed)?;
+            let window = self.home.window()?;
             let taken = match of {
                 ghost_remote::PictureOf::Browser => {
-                    crate::browser::picture(&self.app, chat_id).await
+                    let port = resources::server(self, &sessions, chat_id).await?;
+                    crate::browser::bot::picture(window, chat_id, port).await
                 }
-                ghost_remote::PictureOf::Device => crate::mobile::picture(&self.app, chat_id).await,
+                ghost_remote::PictureOf::Device => crate::mobile::picture(window, chat_id).await,
             }
             .map_err(|message| BackendError::new("unavailable", message))?;
             let jpeg = tokio::task::spawn_blocking(move || shrink(&taken))
@@ -1635,6 +2132,8 @@ impl Backend for AppBackend {
         })
     }
 
+    /// A chat's branch and what is not committed in its folder, and its agent's usage as last
+    /// reported. A part that cannot be read is left out, never guessed.
     fn facts<'a>(
         &'a self,
         chat_id: &'a str,
@@ -1713,11 +2212,10 @@ impl Backend for AppBackend {
         use base64::Engine as _;
         Box::pin(async move {
             drop(self.sessions().map_err(failed)?);
+            let window = self.home.window()?;
             let taken = match of {
-                ghost_remote::PictureOf::Browser => {
-                    crate::browser::picture(&self.app, chat_id).await
-                }
-                ghost_remote::PictureOf::Device => crate::mobile::picture(&self.app, chat_id).await,
+                ghost_remote::PictureOf::Browser => crate::browser::picture(window, chat_id).await,
+                ghost_remote::PictureOf::Device => crate::mobile::picture(window, chat_id).await,
             }
             .map_err(|message| BackendError::new("unavailable", message))?;
             let jpeg = tokio::task::spawn_blocking(move || {
@@ -1800,8 +2298,7 @@ impl Backend for AppBackend {
                     ghost_protocol::composer::ComposerInput {
                         text,
                         attachments,
-                        annotations: Vec::new(),
-                        mentions: Vec::new(),
+                        ..Default::default()
                     },
                 )
                 .await
@@ -1931,6 +2428,56 @@ impl Backend for AppBackend {
         })
     }
 
+    fn turn_history<'a>(
+        &'a self,
+        chat: &'a str,
+        turn: &'a str,
+        action: ghost_remote::backend::HistoryAction,
+        confirm: bool,
+    ) -> BoxFuture<'a, Result<ghost_remote::backend::HistoryResult, BackendError>> {
+        Box::pin(async move {
+            let sessions = self.sessions().map_err(failed)?;
+            let reader = work::Reader::open(&sessions, chat).await?;
+            work::history(&sessions, chat, turn, action, confirm)
+                .await
+                .map(|mut result| {
+                    result.text = reader.show(result.text);
+                    result
+                })
+                .map_err(|err| reader.failed(err))
+        })
+    }
+
+    fn review_publication<'a>(
+        &'a self,
+        chat: &'a str,
+        what: &'a ghost_remote::backend::Publication,
+    ) -> BoxFuture<'a, Result<(ghost_remote::bot::preview::Preview, String), BackendError>> {
+        Box::pin(async move {
+            let sessions = self.sessions().map_err(failed)?;
+            let reader = work::Reader::open(&sessions, chat).await?;
+            work::review(&sessions, chat, what)
+                .await
+                .map_err(|err| reader.failed(err))
+        })
+    }
+
+    fn apply_publication<'a>(
+        &'a self,
+        chat: &'a str,
+        what: &'a ghost_remote::backend::Publication,
+        token: &'a str,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        Box::pin(async move {
+            let sessions = self.sessions().map_err(failed)?;
+            let reader = work::Reader::open(&sessions, chat).await?;
+            work::apply(&sessions, chat, what, token)
+                .await
+                .map(|message| reader.show(message))
+                .map_err(|err| reader.failed(err))
+        })
+    }
+
     /// One file of the chat's branch changes, before (at the base) and after (in its folder),
     /// only when it is among them: nothing else is read.
     fn branch_diff<'a>(
@@ -1998,11 +2545,38 @@ mod tests {
         assert_eq!(super::known_pull_request("never-read"), None);
     }
 
-    /// The clock's hour is one of the day's.
+    /// The computer's own day and hour: the universal ones, as far ahead or behind as a time zone
+    /// is.
     #[test]
-    fn the_computers_hour_is_read() {
+    fn the_computers_day_and_hour_are_read() {
         let hour = super::local_hour().expect("an hour");
         assert!(hour < 24);
+        let day = super::local_day().expect("a day");
+        assert!(day.minute < 24 * 60);
+        let (year, month, of_month) = (day.date / 10_000, day.date / 100 % 100, day.date % 100);
+        let leap = |year: u32| {
+            year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400))
+        };
+        let days = (1970..year)
+            .map(|year| if leap(year) { 366 } else { 365 })
+            .chain((1..month).map(|month| match month {
+                2 if leap(year) => 29,
+                2 => 28,
+                4 | 6 | 9 | 11 => 30,
+                _ => 31,
+            }))
+            .sum::<i64>()
+            + i64::from(of_month)
+            - 1;
+        let here = days * 24 * 60 + i64::from(day.minute);
+        let since = std::time::SystemTime::UNIX_EPOCH
+            .elapsed()
+            .expect("after 1970");
+        let ahead = here - i64::try_from(since.as_secs() / 60).expect("minutes");
+        // No place is further from universal time than this, and all are quarters of an hour from
+        // it, but for a minute that passed between the two looks.
+        assert!((-12 * 60 - 1..=14 * 60).contains(&ahead), "{ahead} minutes");
+        assert!((ahead + 1).rem_euclid(15) <= 1, "{ahead} minutes");
     }
 
     /// A bot is shown a JPEG whose longer side is at most 1600 pixels; a smaller picture keeps

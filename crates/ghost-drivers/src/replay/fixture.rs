@@ -218,7 +218,8 @@ mod tests {
             fixture.records[6],
             FixtureRecord::Cmd(LoggedCommand::Prompt {
                 turn_id: "T".into(),
-                parts: vec![PromptPart::Text { text: "hi".into() }]
+                parts: vec![PromptPart::Text { text: "hi".into() }],
+                speed: Default::default(),
             })
         );
         assert_eq!(fixture.records[7], FixtureRecord::Agent(AgentAction::Eof));

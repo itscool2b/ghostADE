@@ -1,0 +1,22 @@
+.check-log,
+.check-lines {
+  display: block;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 30vh;
+  font-family: var(--g-mono);
+}
+
+.check-log {
+  padding: var(--g-space-12) var(--g-space-16);
+  font-size: var(--g-text-meta);
+}
+
+.check-photo .chat-image-open {
+  width: var(--g-space-64);
+  border-radius: var(--g-radius-6);
+}
+.check-photo .chat-image-open img {
+  height: var(--g-space-40);
+}

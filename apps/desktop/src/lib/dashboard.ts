@@ -1,11 +1,14 @@
 import type { ChatSummary, SessionStatus } from "../bindings";
+import { goesOnWords } from "./chat/goesOn";
 import { folderStateLabel } from "./chat/present";
 import type { TerminalUse } from "./terminalActivity";
 
 /**
  * The Dashboard's board: every chat sorted into what it asks of you. A chat that waits on you,
  * failed or lost its folder needs you; one whose agent runs is working; one whose agent went quiet
- * in the last day is finished, as is a terminal whose agent waits at its prompt.
+ * in the last day is finished, as is a terminal whose agent waits at its prompt. One that a usage
+ * limit stopped and that goes on by itself stands with those at work: it asks for nothing and is
+ * not done, however long the limit lasts.
  *
  * Nothing stale stays (owner, 17 November 2026: "if there's a bunch of stale chats that people
  * aren't working on anymore, it should remove those"). A chat whose agent works or waits for an
@@ -47,7 +50,15 @@ export type Cleared = (chat: ChatSummary) => boolean;
 
 const noneCleared: Cleared = () => false;
 
-/** Whether a card holds a live agent, so it stays on the board and offers Stop rather than Clear. */
+/** A usage limit stopped it, and it goes on by itself. */
+export function goesOnLater(chat: ChatSummary): boolean {
+  return chat.goes_on_at != null;
+}
+
+/**
+ * Whether a card holds a live agent, or a chat that goes on by itself, so it stays on the board and
+ * offers Stop rather than Clear: stopped, it goes on no more.
+ */
 export function holdsAgent(chat: ChatSummary, lane: Lane): boolean {
   return lane === "working" || (lane === "attention" && chat.needs_attention);
 }
@@ -61,7 +72,7 @@ export function laneOf(
   // A live agent: waiting for the person's answer, or working. Always shown, however old.
   if (chat.needs_attention) return "attention";
   const terminal = inTerminal(chat.id);
-  if (terminal === "working" || WORKING.has(chat.status)) return "working";
+  if (terminal === "working" || WORKING.has(chat.status) || goesOnLater(chat)) return "working";
   if (cleared(chat)) return null;
   // This run's failed start or needed sign-in, until cleared.
   if (chat.status === "auth_required" || chat.status === "failed") return "attention";
@@ -90,6 +101,7 @@ export function stateLine(
       : "Open in the terminal";
   const folder = folderStateLabel(chat.folder_state);
   if (folder !== null) return folder.charAt(0).toUpperCase() + folder.slice(1);
+  if (chat.goes_on_at != null) return goesOnWords(chat.goes_on_at);
   switch (chat.status) {
     case "auth_required":
       return "Needs you to sign in";
@@ -176,11 +188,14 @@ export function boardOf(
 
 /** "1 needs you, 2 working, 4 finished in the last day", or a quiet line when the board is empty. */
 export function boardSummary(board: Board): string {
+  const later = board.working.filter(goesOnLater).length;
+  const working = board.working.length - later;
   const parts = [
     board.attention.length > 0
       ? `${board.attention.length} need${board.attention.length === 1 ? "s" : ""} you`
       : null,
-    board.working.length > 0 ? `${board.working.length} working` : null,
+    working > 0 ? `${working} working` : null,
+    later > 0 ? `${later} ${later === 1 ? "goes" : "go"} on later` : null,
     board.finished.length > 0 ? `${board.finished.length} finished in the last day` : null,
   ].filter((part): part is string => part !== null);
   if (parts.length === 0)

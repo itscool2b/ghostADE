@@ -97,7 +97,7 @@ pub(super) fn unavailable() -> Option<String> {
     UNAVAILABLE.get().cloned().flatten()
 }
 
-fn rect(rect: &BrowserRect) -> wry::Rect {
+pub(super) fn rect(rect: &BrowserRect) -> wry::Rect {
     wry::Rect {
         position: LogicalPosition::new(rect.x, rect.y).into(),
         size: LogicalSize::new(rect.width, rect.height).into(),
@@ -329,8 +329,7 @@ fn build(
     }
 }
 
-/// Builds a page in the window off Windows and macOS: on Wayland a widget in a holder over the
-/// app's page, placed by the holder; on X11 a child window, placed by its own bounds.
+/// Builds a tab's page in the window off Windows and macOS ([`super::door::build_in_window`]).
 #[cfg(not(any(windows, target_os = "macos")))]
 fn build_in_window(
     profile: &super::Profile,
@@ -341,56 +340,30 @@ fn build_in_window(
     url: Option<&str>,
     bounds: &BrowserRect,
 ) -> wry::Result<wry::WebView> {
-    #[cfg(target_os = "linux")]
-    let holder = super::gtk_layer::installed()
-        .then(|| super::gtk_layer::holder((bounds.width, bounds.height)))
-        .flatten();
-    #[cfg(not(target_os = "linux"))]
-    let holder: Option<()> = None;
-    let inside = BrowserRect {
-        x: 0.0,
-        y: 0.0,
-        ..*bounds
-    };
-    let built = with_context(profile, |context| {
-        let builder = configure(
-            WebViewBuilder::new_with_web_context(context),
-            weak,
-            tab_id,
-            chat_id,
-            url,
-            if holder.is_some() { &inside } else { bounds },
-        );
-        #[cfg(target_os = "linux")]
-        if let Some(holder) = &holder {
-            use wry::WebViewBuilderExtUnix;
-            return builder.build_gtk(holder);
-        }
-        builder.build_as_child(window)
-    });
-    #[cfg(target_os = "linux")]
-    if let Some(holder) = &holder {
-        super::gtk_layer::adopt(holder, built.as_ref().ok());
-    }
-    built
+    with_context(profile, |context| {
+        super::door::build_in_window(window, bounds, |bounds| {
+            let builder = WebViewBuilder::new_with_web_context(context);
+            configure(builder, weak, tab_id, chat_id, url, bounds)
+        })
+    })
 }
 
 /// Moves a page to `at`.
-fn set_bounds(view: &View, at: &BrowserRect) {
+pub(super) fn set_bounds(webview: &wry::WebView, at: &BrowserRect) {
     #[cfg(target_os = "linux")]
-    if super::gtk_layer::place(&view.webview, at) {
+    if super::gtk_layer::place(webview, at) {
         return;
     }
-    let _ = view.webview.set_bounds(rect(at));
+    let _ = webview.set_bounds(rect(at));
 }
 
 /// Shows or hides a page.
-fn set_visible(view: &View, visible: bool) {
+pub(super) fn set_visible(webview: &wry::WebView, visible: bool) {
     #[cfg(target_os = "linux")]
-    if super::gtk_layer::set_visible(&view.webview, visible) {
+    if super::gtk_layer::set_visible(webview, visible) {
         return;
     }
-    let _ = view.webview.set_visible(visible);
+    let _ = webview.set_visible(visible);
 }
 
 /// Takes the keyboard out of a tab's page and gives it to Ghost's own. Answers whether the page
@@ -418,11 +391,11 @@ fn release_keyboard(browser: &Browser, tab_id: &str) -> bool {
 }
 
 #[cfg(windows)]
-use super::webview2::has_keyboard;
+pub(super) use super::webview2::has_keyboard;
 
 /// Whether the window's keys go to this page.
 #[cfg(target_os = "macos")]
-fn has_keyboard(webview: &wry::WebView) -> bool {
+pub(super) fn has_keyboard(webview: &wry::WebView) -> bool {
     use wry::WebViewExtMacOS;
     let page = webview.webview();
     webview
@@ -770,9 +743,9 @@ fn show(tab_id: &str, at: Option<BrowserRect>, visible: bool) {
     let hidden = HOST.with_borrow(|host| host.window_hidden);
     let _ = with_view(tab_id, |view| {
         if let Some(at) = at {
-            set_bounds(view, &at);
+            set_bounds(&view.webview, &at);
         }
-        set_visible(view, visible && !hidden && at.is_some());
+        set_visible(&view.webview, visible && !hidden && at.is_some());
     });
 }
 
@@ -849,9 +822,7 @@ fn hide_or_park(browser: &Arc<Browser>, tab_id: &str) {
     if busy {
         park(tab_id);
     } else {
-        let _ = with_view(tab_id, |view| {
-            set_visible(view, false);
-        });
+        let _ = with_view(tab_id, |view| set_visible(&view.webview, false));
         HOST.with_borrow_mut(|host| {
             if let Some(view) = host.views.get_mut(tab_id) {
                 view.parked = false;
@@ -872,8 +843,8 @@ pub(super) fn park(tab_id: &str) {
     }
     let at = parked_rect();
     let _ = with_view(tab_id, |view| {
-        set_bounds(view, &at);
-        set_visible(view, true);
+        set_bounds(&view.webview, &at);
+        set_visible(&view.webview, true);
     });
     HOST.with_borrow_mut(|host| {
         if let Some(view) = host.views.get_mut(tab_id) {
@@ -957,6 +928,11 @@ pub(super) fn devtools(_browser: &Arc<Browser>, tab_id: &str) -> Result<(), Brow
 pub(super) fn focus(_browser: &Arc<Browser>, tab_id: &str) -> Result<(), BrowserError> {
     with_view(tab_id, |view| view.webview.focus())?
         .map_err(|error| BrowserError::Page(error.to_string()))
+}
+
+/// Ask the engine itself before keeping a check picture. Tab state may trail a redirect.
+pub(super) fn current_url(tab_id: &str) -> Option<String> {
+    with_view(tab_id, |view| view.webview.url()).ok()?.ok()
 }
 
 /// The engine's own word on where a page is, after a single-page app moved.

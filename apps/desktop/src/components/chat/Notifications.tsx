@@ -166,6 +166,7 @@ export function Notifications({ items }: { readonly items: readonly NoticeItem[]
   return (
     <Popover
       className="chat-inbox"
+      round
       label="Notifications"
       triggerLabel={label}
       tip="Notifications"

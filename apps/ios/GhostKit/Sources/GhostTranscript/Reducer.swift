@@ -58,11 +58,12 @@ extension Transcript {
 
     private mutating func apply(_ event: GhostEvent, seq: Int64) {
         switch event {
-        case .turnStarted(let turnId, let promptId, let origin):
+        case .turnStarted(let turnId, let promptId, let origin, let sender):
             // A turn whose end never arrived stays as it is; the new one starts after it.
             var segment = Self.turnSegment(
                 key: freeKey("turn:\(turnId)", seq: seq), turnId: turnId, promptId: promptId, partial: false)
             segment.origin = origin
+            segment.sender = sender
             push(segment)
 
         case .turnEnded(let turnId, let stopReason, let usage, let durationMs, let recovered):
@@ -93,9 +94,12 @@ extension Transcript {
             // Ghost mints a separate id for a coordinator steering a worker mid-turn.
             // Text alone can never identify it as a project message.
             var origin = previous?.origin
-            if messageId.hasPrefix("project.") { origin = .project }
+            var sender = previous?.sender
+            if messageId.hasPrefix("project.") { origin = ghostSteer(messageId) }
             if origin == nil, let open = openTurn(), let turnId = segments[open].turnId {
-                origin = messageId.same(as: "\(turnId).u") ? segments[open].origin : .person
+                let first = messageId.same(as: "\(turnId).u")
+                origin = first ? segments[open].origin : .person
+                if first { sender = segments[open].sender }
             }
             place(
                 key, seq: seq,
@@ -109,13 +113,14 @@ extension Transcript {
                         // Without attached memory or a handoff the message is its own whole text.
                         sent: memory != nil || split != nil ? String(units: sent) : nil,
                         steering: previous?.steering,
-                        origin: origin)))
+                        origin: origin, sender: sender)))
 
-        case .steeringStatus(let messageId, let state, let detail):
+        case .steeringStatus(let messageId, let state, let detail, let sender):
             let key = "user:\(messageId)"
             var item = user(key) ?? UserItem(key: key, text: "")
             item.key = key
             item.steering = Steering(state: state, detail: detail)
+            if let sender { item.sender = sender }
             place(key, seq: seq, .user(item))
 
         case .messageDelta(let messageId, let text):

@@ -1,0 +1,41 @@
+.folder-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--g-space-4);
+  margin-block: var(--g-space-8);
+  color: var(--g-fg-2);
+  font-size: var(--g-text-meta);
+}
+.folder-line > button > span {
+  overflow: hidden;
+  max-width: 24ch;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.folder-line .folder-line-menu > .chat-popover-panel {
+  inline-size: min(40ch, 70vw);
+  padding: var(--g-space-12);
+  bottom: 100%;
+  left: 0;
+}
+.folder-line-menu summary {
+  display: flex;
+  align-items: center;
+  gap: var(--g-space-4);
+}
+.folder-line p,
+.repo-changes {
+  font-size: var(--g-text-meta);
+  color: var(--g-fg-2);
+  overflow-wrap: anywhere;
+}
+.repo-changes {
+  padding: var(--g-space-8) var(--g-space-12);
+}
+.repo-changes section {
+  margin-block: var(--g-space-8);
+}
+.repo-changes li {
+  overflow-wrap: anywhere;
+}

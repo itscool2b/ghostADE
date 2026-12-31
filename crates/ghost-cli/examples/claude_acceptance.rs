@@ -341,6 +341,7 @@ async fn exercise(
             parts: vec![PromptPart::Text {
                 text: prompt.into(),
             }],
+            speed: Default::default(),
         })
         .map_err(|_| "Claude closed before the prompt was sent.".to_owned())?;
     idle = false;

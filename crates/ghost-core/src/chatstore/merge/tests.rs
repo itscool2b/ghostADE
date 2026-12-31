@@ -64,6 +64,7 @@ fn started(turn: &str) -> GhostEvent {
         turn_id: turn.into(),
         prompt_id: None,
         origin: None,
+        sender: None,
     }
 }
 
@@ -223,7 +224,7 @@ fn only_an_ended_turn_of_a_living_chat_is_merged() {
             text: "wait".into(),
         }],
     };
-    steering::execute(conn, 1, begin).expect("steer");
+    steering::execute(conn, 1, &begin).expect("steer");
     end_turns(&db);
     untouched("its steering message is on its way");
 

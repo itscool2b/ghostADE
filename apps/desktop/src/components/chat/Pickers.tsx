@@ -1,3 +1,4 @@
+import { PixelLoader } from "@ghost/ui/graphite";
 import { ChevronDown, Search } from "lucide-react";
 import { Fragment, type ReactNode, useId, useState } from "react";
 import type {
@@ -12,10 +13,12 @@ import type {
 } from "../../bindings";
 import { levelName, levelShortName, orderedOptions, pendingLabel } from "../../lib/chat/present";
 import { useMediaQuery } from "../../lib/hooks";
+import { speedView } from "../../lib/speed";
 import { Select } from "../Select";
 import { AccessPicker } from "./AccessPicker";
 import { focusPickerChoice, PickerChoices } from "./PickerChoices";
 import { Popover } from "./Popover";
+import { SpeedButton, SpeedRow } from "./SpeedButton";
 
 /**
  * The autonomy level as three square ticks, 4, 6 and 8px tall (6.11): Ask fills one, Auto-edit
@@ -111,9 +114,9 @@ export function foldedModels<T extends { readonly value: string }>(
  *
  * The menu reads top down (owner, 4 November 2026: "model and thinking mode"): search, the model
  * list (the first few and the chosen one, then "More models"; it scrolls on its own once opened),
- * the thinking level, More options, and the chat's Plan and build. The agents left this menu for
- * their own pill in December 2026. The pill names the model an alias stands for and a chosen
- * thinking level.
+ * the thinking level, the speed where the model has more than one, More options, and the chat's
+ * Plan and build. The agents left this menu for their own pill in December 2026. The pill names
+ * the model an alias stands for and a chosen thinking level; the bolt beside it says the speed.
  *
  * Keys: Ctrl or Cmd + . opens it on the current model; up and down move within a part, left and
  * right move between parts, Enter chooses, digits set the thinking level.
@@ -136,6 +139,9 @@ export function Pickers({
   account = null,
   roles = null,
   compact = false,
+  modelNote,
+  fresh = null,
+  scope = "",
 }: {
   readonly lists: SessionLists | null;
   /** The chat's autonomy until the lists arrive. */
@@ -165,6 +171,15 @@ export function Pickers({
    * for the same chat (Annotate's note), beside the composer's own.
    */
   readonly compact?: boolean;
+  readonly modelNote?: string;
+  /**
+   * The chat is not made yet (New chat). What is shown is what it starts with, so nothing says that
+   * it applies then, and what the agent has not said is left out instead of explained. Until its
+   * lists are there only the agent's pill stands here. `asking`: it is being asked what it offers.
+   */
+  readonly fresh?: { readonly asking: boolean } | null;
+  /** Whose speeds these are, where the same bolt shows several agents' in turn (New chat). */
+  readonly scope?: string;
 }) {
   const id = useId();
   const [query, setQuery] = useState("");
@@ -186,6 +201,8 @@ export function Pickers({
   const modelChoice = model ? shownChoice(model, saving(model)) : null;
   const modelName = model && modelChoice ? shownModelName(model, modelChoice) : null;
   const modelLabel = modelName ?? agent?.name ?? "Model";
+  const bare = fresh !== null && lists === null;
+  const asking = fresh?.asking === true && modelName === null;
   const levelChoice = effort ? shownChoice(effort, saving(effort)) : null;
   const level = levelChoice ? levelName(levelChoice) : null;
   // The pill names a level only when one was chosen: "Opus 5.5 · Max", never "· Default".
@@ -194,20 +211,32 @@ export function Pickers({
   // control finds the pill by its visible words.
   const narrow = useMediaQuery("(max-width: 1100px)");
   const namedLevel = pillLevel && narrow ? levelShortName(pillLevel) : level;
+  const speed = speedView(options, optionsSaving);
+  // What else the agent lets one set. A speed with nothing to choose between is not a choice.
   const others = options.filter(
-    (option) => option.category !== "model" && option.category !== "effort",
+    (option) =>
+      option.category !== "model" &&
+      option.category !== "effort" &&
+      option !== speed?.option &&
+      !(
+        option.category === "speed" &&
+        option.kind.type === "select" &&
+        option.kind.choices.length < 2
+      ),
   );
-  const note = lists?.agent_updated
-    ? lists.capabilities?.resume
-      ? "The agent updated. Models refresh when this chat is idle."
-      : "The agent updated. Open a new chat to use its latest models."
-    : target === "none"
-      ? status === "starting"
-        ? "Changes open once the agent has started."
-        : "Changes open once the agent has stopped."
-      : target === "next-start" && (model || effort || others.length)
-        ? "Applies when the agent starts."
-        : null;
+  const note = fresh
+    ? (modelNote ?? null)
+    : lists?.agent_updated
+      ? lists.capabilities?.resume
+        ? "The agent updated. Models refresh when this chat is idle."
+        : "The agent updated. Open a new chat to use its latest models."
+      : target === "none"
+        ? status === "starting"
+          ? "Changes open once the agent has started."
+          : "Changes open once the agent has stopped."
+        : target === "next-start" && (model || effort || speed || others.length)
+          ? "Applies when the agent starts."
+          : null;
   const thinkingEmpty =
     target === "agent"
       ? model
@@ -216,15 +245,16 @@ export function Pickers({
       : model
         ? "Shown once the agent runs this model."
         : "Shown once the agent runs.";
-  const modelEmpty =
-    target === "agent"
+  const modelEmpty = asking
+    ? "Asking which models there are…"
+    : target === "agent"
       ? "This agent does not offer a model selector."
       : "Models show once this agent has run.";
   const shortcutKey =
     typeof navigator !== "undefined" && /Mac/.test(navigator.userAgent) ? "⌘" : "Ctrl";
   return (
     <div className={compact ? "chat-pickers chat-pickers-compact" : "chat-pickers"}>
-      {compact ? null : (
+      {compact || bare ? null : (
         <AccessPicker
           lists={lists}
           autonomy={autonomy}
@@ -233,6 +263,7 @@ export function Pickers({
           transitionBlocked={transitionBlocked}
           status={status}
           error={error}
+          fresh={fresh !== null}
           onSetAutonomy={onSetAutonomy}
           onSetControl={onSetControl}
         />
@@ -241,164 +272,185 @@ export function Pickers({
       <div className="chat-pickers-end">
         {agentControl}
         {compact ? null : account}
-        <Popover
-          label="Model and thinking"
-          triggerLabel={`${[modelLabel, namedLevel ? `${namedLevel} thinking` : null]
-            .filter(Boolean)
-            .join(", ")}. Model and thinking`}
-          tip={compact ? "Model and thinking" : `Model and thinking (${shortcutKey} .)`}
-          shortcut={compact ? undefined : "."}
-          className="chat-model-popover"
-          onOpenChange={(show) => {
-            if (show) return;
-            setQuery("");
-            setAllModels(false);
-            setClosings((count) => count + 1);
-          }}
-          trigger={
-            <>
-              <strong className="chat-pill-model" data-testid="picker-current-model">
-                {modelLabel}
-              </strong>
-              {pillLevel ? (
-                <span className="chat-pill-effort" data-testid="picker-pill-thinking">
-                  <span aria-hidden="true">·</span>
-                  <span className="chat-pill-level">{pillLevel}</span>
-                  <span className="chat-pill-level-short">{levelShortName(pillLevel)}</span>
-                </span>
-              ) : null}
-              <ChevronDown size={12} />
-            </>
-          }
-        >
-          {/* biome-ignore lint/a11y/useSemanticElements: a fieldset's anonymous content box gives its flex children no definite height, so the model list could not scroll on its own below the thinking level. */}
-          <div
-            ref={chainWheel}
-            role="group"
-            className="chat-model-columns"
-            aria-label="Model and thinking"
-            onKeyDown={(event) => {
-              if (
-                event.ctrlKey ||
-                event.metaKey ||
-                event.altKey ||
-                event.defaultPrevented ||
-                event.target instanceof HTMLSelectElement ||
-                event.target instanceof HTMLInputElement ||
-                (event.target instanceof HTMLElement &&
-                  event.target.getAttribute("role") === "combobox")
-              )
-                return;
-              const parts = [
-                ...event.currentTarget.querySelectorAll<HTMLElement>("[data-picker-part]"),
-              ].filter((part) => part.querySelector("button:not(:disabled)"));
-              const part = (event.target as HTMLElement).closest<HTMLElement>("[data-picker-part]");
-              const index = part ? parts.indexOf(part) : 0;
-              if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-                if (!parts.length) return;
-                event.preventDefault();
-                const next =
-                  parts[
-                    (index + (event.key === "ArrowRight" ? 1 : -1) + parts.length) % parts.length
-                  ];
-                focusPickerChoice(next);
-              } else if (
-                /^[1-9]$/.test(event.key) &&
-                effort?.kind.type === "select" &&
-                choicesEnabled
-              ) {
-                const choice = effort.kind.choices[Number(event.key) - 1];
-                if (choice) {
-                  event.preventDefault();
-                  onSetOption(effort.id, { type: "choice", value: choice.value });
-                }
-              }
+        {bare ? null : (
+          <Popover
+            label="Model and thinking"
+            triggerLabel={`${[modelLabel, namedLevel ? `${namedLevel} thinking` : null]
+              .filter(Boolean)
+              .join(", ")}. Model and thinking`}
+            tip={compact ? "Model and thinking" : `Model and thinking (${shortcutKey} .)`}
+            shortcut={compact ? undefined : "."}
+            className="chat-model-popover"
+            onOpenChange={(show) => {
+              if (show) return;
+              setQuery("");
+              setAllModels(false);
+              setClosings((count) => count + 1);
             }}
+            trigger={
+              <>
+                {asking ? <PixelLoader size={12} tempo="thinking" /> : null}
+                <strong
+                  className="chat-pill-model"
+                  data-testid="picker-current-model"
+                  data-asking={asking ? "" : undefined}
+                >
+                  {modelLabel}
+                </strong>
+                {pillLevel ? (
+                  <span className="chat-pill-effort" data-testid="picker-pill-thinking">
+                    <span aria-hidden="true">·</span>
+                    <span className="chat-pill-level">{pillLevel}</span>
+                    <span className="chat-pill-level-short">{levelShortName(pillLevel)}</span>
+                  </span>
+                ) : null}
+                <ChevronDown size={12} />
+              </>
+            }
           >
-            {note || optionError ? (
-              <div className="chat-model-notes">
-                {optionError ? (
-                  <p className="ui-error" role="alert" data-testid="picker-option-error">
-                    {optionError}
-                  </p>
-                ) : null}
-                {note ? (
-                  <p data-testid="picker-note" data-test-target={target}>
-                    {note}
-                  </p>
-                ) : null}
-              </div>
-            ) : null}
-            <label className="chat-picker-search">
-              <Search size={14} aria-hidden="true" />
-              <input
-                type="search"
-                className="g-input"
-                aria-label="Search models"
-                placeholder="Search models…"
-                value={query}
-                onChange={(event) => setQuery(event.currentTarget.value)}
-              />
-            </label>
-            <section
-              className="chat-picker-models"
-              data-picker-part="model"
-              data-picker-initial=""
-              aria-labelledby={`${id}-model`}
+            {/* biome-ignore lint/a11y/useSemanticElements: a fieldset's anonymous content box gives its flex children no definite height, so the model list could not scroll on its own below the thinking level. */}
+            <div
+              ref={chainWheel}
+              role="group"
+              className="chat-model-columns"
+              aria-label="Model and thinking"
+              onKeyDown={(event) => {
+                if (
+                  event.ctrlKey ||
+                  event.metaKey ||
+                  event.altKey ||
+                  event.defaultPrevented ||
+                  event.target instanceof HTMLSelectElement ||
+                  event.target instanceof HTMLInputElement ||
+                  (event.target instanceof HTMLElement &&
+                    event.target.getAttribute("role") === "combobox")
+                )
+                  return;
+                const parts = [
+                  ...event.currentTarget.querySelectorAll<HTMLElement>("[data-picker-part]"),
+                ].filter((part) => part.querySelector("button:not(:disabled)"));
+                const part = (event.target as HTMLElement).closest<HTMLElement>(
+                  "[data-picker-part]",
+                );
+                const index = part ? parts.indexOf(part) : 0;
+                if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                  if (!parts.length) return;
+                  event.preventDefault();
+                  const next =
+                    parts[
+                      (index + (event.key === "ArrowRight" ? 1 : -1) + parts.length) % parts.length
+                    ];
+                  focusPickerChoice(next);
+                } else if (
+                  /^[1-9]$/.test(event.key) &&
+                  effort?.kind.type === "select" &&
+                  choicesEnabled
+                ) {
+                  const choice = effort.kind.choices[Number(event.key) - 1];
+                  if (choice) {
+                    event.preventDefault();
+                    onSetOption(effort.id, { type: "choice", value: choice.value });
+                  }
+                }
+              }}
             >
-              <h3 id={`${id}-model`}>Model</h3>
-              {!model ? <p className="chat-picker-empty">{modelEmpty}</p> : null}
-              {model ? (
-                <div className="chat-model-scroll" data-testid="picker-lists">
-                  <OptionPicker
-                    option={model}
-                    saving={saving(model)}
-                    enabled={choicesEnabled}
-                    onSet={onSetOption}
-                    query={query}
-                    folded={!allModels}
-                    onUnfold={() => setAllModels(true)}
-                  />
+              {note || optionError ? (
+                <div className="chat-model-notes">
+                  {optionError ? (
+                    <p className="ui-error" role="alert" data-testid="picker-option-error">
+                      {optionError}
+                    </p>
+                  ) : null}
+                  {note ? (
+                    <p data-testid="picker-note" data-test-target={target}>
+                      {note}
+                    </p>
+                  ) : null}
                 </div>
               ) : null}
-            </section>
-            <section
-              className="chat-picker-thinking"
-              data-picker-part="thinking"
-              aria-labelledby={`${id}-thinking`}
-            >
-              <h3 id={`${id}-thinking`}>Thinking</h3>
-              {effort ? (
-                <OptionPicker
-                  option={effort}
-                  saving={saving(effort)}
-                  enabled={choicesEnabled}
-                  onSet={onSetOption}
-                />
-              ) : (
-                <p className="chat-picker-empty" data-testid="picker-thinking-empty">
-                  {thinkingEmpty}
-                </p>
-              )}
-            </section>
-            {others.length ? (
-              <details className="chat-other-options">
-                <summary>More options</summary>
-                {others.map((option) => (
-                  <OptionPicker
-                    key={option.id}
-                    option={option}
-                    saving={saving(option)}
-                    enabled={option.category === "mode" ? modeEnabled : choicesEnabled}
-                    onSet={onSetOption}
+              {fresh && !model ? null : (
+                <label className="chat-picker-search">
+                  <Search size={14} aria-hidden="true" />
+                  <input
+                    type="search"
+                    className="g-input"
+                    aria-label="Search models"
+                    placeholder="Search models…"
+                    value={query}
+                    onChange={(event) => setQuery(event.currentTarget.value)}
                   />
-                ))}
-              </details>
-            ) : null}
-            {/* There before the menu opens: it came a frame later, and the menu jumped by a row. */}
-            {compact ? null : <Fragment key={closings}>{roles}</Fragment>}
-          </div>
-        </Popover>
+                </label>
+              )}
+              <section
+                className="chat-picker-models"
+                data-picker-part="model"
+                data-picker-initial=""
+                aria-labelledby={`${id}-model`}
+              >
+                <h3 id={`${id}-model`}>Model</h3>
+                {!model ? <p className="chat-picker-empty">{modelEmpty}</p> : null}
+                {model ? (
+                  <div className="chat-model-scroll" data-testid="picker-lists">
+                    <OptionPicker
+                      option={model}
+                      saving={saving(model)}
+                      enabled={choicesEnabled}
+                      onSet={onSetOption}
+                      query={query}
+                      folded={!allModels}
+                      onUnfold={() => setAllModels(true)}
+                    />
+                  </div>
+                ) : null}
+              </section>
+              {fresh && !effort ? null : (
+                <section
+                  className="chat-picker-thinking"
+                  data-picker-part="thinking"
+                  aria-labelledby={`${id}-thinking`}
+                >
+                  <h3 id={`${id}-thinking`}>Thinking</h3>
+                  {effort ? (
+                    <OptionPicker
+                      option={effort}
+                      saving={saving(effort)}
+                      enabled={choicesEnabled}
+                      onSet={onSetOption}
+                    />
+                  ) : (
+                    <p className="chat-picker-empty" data-testid="picker-thinking-empty">
+                      {thinkingEmpty}
+                    </p>
+                  )}
+                </section>
+              )}
+              <SpeedRow view={speed} enabled={choicesEnabled} onSet={onSetOption} />
+              {others.length ? (
+                <details className="chat-other-options">
+                  <summary>More options</summary>
+                  {others.map((option) => (
+                    <OptionPicker
+                      key={option.id}
+                      option={option}
+                      saving={saving(option)}
+                      enabled={option.category === "mode" ? modeEnabled : choicesEnabled}
+                      onSet={onSetOption}
+                    />
+                  ))}
+                </details>
+              ) : null}
+              {/* There before the menu opens: it came a frame later, and the menu jumped by a row. */}
+              {compact ? null : <Fragment key={closings}>{roles}</Fragment>}
+            </div>
+          </Popover>
+        )}
+        <SpeedButton
+          view={speed}
+          enabled={choicesEnabled}
+          onSet={onSetOption}
+          keys={!compact}
+          scope={scope}
+        />
       </div>
       {error !== null || optionError !== null ? (
         <span
@@ -462,6 +514,8 @@ function OptionPicker({
   const pending = option.pending === null ? null : pendingLabel(option, option.pending);
   // Whatever the agent calls its level, the menu calls it Thinking.
   const name = option.category === "effort" ? "Thinking" : option.name;
+  // One plain line under a choice of "More options": why it cannot be had, or what it does.
+  const line = option.unavailable ?? option.description ?? option.note ?? null;
   const label = (
     <>
       {name}
@@ -475,7 +529,7 @@ function OptionPicker({
   if (option.kind.type === "toggle") {
     return (
       <div className="ui-field chat-picker-toggle">
-        <label htmlFor={id} title={option.description ?? undefined}>
+        <label htmlFor={id}>
           <input
             id={id}
             type="checkbox"
@@ -485,12 +539,18 @@ function OptionPicker({
             data-test-saving={String(saving !== null)}
             checked={saving?.type === "toggle" ? saving.value : option.kind.current}
             disabled={!enabled}
+            aria-describedby={line ? `${id}-line` : undefined}
             onChange={(event) =>
               onSet(option.id, { type: "toggle", value: event.currentTarget.checked })
             }
           />{" "}
           {label}
         </label>
+        {line ? (
+          <p id={`${id}-line`} className="chat-picker-line">
+            {line}
+          </p>
+        ) : null}
       </div>
     );
   }
@@ -575,11 +635,7 @@ function OptionPicker({
       ));
   return (
     <div className="ui-field chat-picker-field">
-      <label
-        htmlFor={id}
-        className="chat-picker-field-label"
-        title={option.description ?? undefined}
-      >
+      <label htmlFor={id} className="chat-picker-field-label">
         {label}
       </label>
       <Select
@@ -590,6 +646,7 @@ function OptionPicker({
         data-test-saving={String(saving !== null)}
         value={saving?.type === "choice" ? saving.value : current}
         disabled={!enabled}
+        aria-describedby={line ? `${id}-line` : undefined}
         onChange={(event) => onSet(option.id, { type: "choice", value: event.currentTarget.value })}
       >
         {groups.length <= 1
@@ -604,6 +661,11 @@ function OptionPicker({
               ),
             )}
       </Select>
+      {line ? (
+        <p id={`${id}-line`} className="chat-picker-line">
+          {line}
+        </p>
+      ) : null}
     </div>
   );
 }

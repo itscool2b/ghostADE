@@ -13,6 +13,7 @@ import {
   memo,
   type ReactNode,
   useCallback,
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -74,6 +75,9 @@ import {
 } from "../../../desktop/src/lib/chat/transcript";
 import { workedLabel, workFold } from "../../../desktop/src/lib/chat/workFold";
 import { formatDuration } from "../../../desktop/src/lib/format";
+import { AroundPage, useAround, useHome, usePush } from "../remote/around";
+import { broughtBack, useBack, useLayer } from "../remote/back";
+import { ghostWindow, inGhost, joinWindow, onWindowLook, windowLook } from "../remote/bridge";
 import {
   type Look,
   lookOf,
@@ -83,6 +87,7 @@ import {
   RemoteClient,
   type State,
 } from "../remote/client";
+import { Home } from "../remote/home";
 import {
   AgentMessage,
   PhotoPicker,
@@ -91,12 +96,15 @@ import {
   StepOutput,
   UploadProgress,
 } from "../remote/images";
+import { CopyForApp, HomeOffer, PairByLink } from "../remote/install";
 import { keptLook, LOOK_SCRIPT } from "../remote/lastLook";
-import { takePairingLink } from "../remote/link";
+import { chatShortcut, takePairingLink } from "../remote/link";
 import { Markdown } from "../remote/markdown";
 import { type Draft, draftFor } from "../remote/messages";
 import { Notice } from "../remote/notice";
+import { NotificationsQuestion, NotificationsRow } from "../remote/notifications";
 import { ChatPickers } from "../remote/pickers";
+import { Push } from "../remote/push";
 import { Sheet } from "../remote/sheet";
 import { keepsPairings, loadHosts, type SavedHost } from "../remote/storage";
 import "../styles/remote.css";
@@ -105,6 +113,8 @@ export const meta = () => [
   { title: "Remote · Ghost" },
   { name: "robots", content: "noindex" },
   { name: "referrer", content: "no-referrer" },
+  // Its name on an iPhone's home screen.
+  { name: "apple-mobile-web-app-title", content: "Ghost" },
 ];
 
 /** The relay is this site. A page served from this machine may name another, for development. */
@@ -114,6 +124,9 @@ function relayOrigin(): string {
   if (named && /^wss?:\/\/(localhost|127\.0\.0\.1):\d+$/.test(named)) return named;
   return `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`;
 }
+
+/** What the page is as an app (root.tsx names it too). */
+const MANIFEST = "/remote.webmanifest";
 
 /** Until a computer has said how it looks, the page follows the phone, as the rest of the site does. */
 const DEFAULT_LOOK: Look = { appearance: "system" };
@@ -143,9 +156,12 @@ function useLook({ appearance }: Look, screen: string) {
     const root = document.documentElement;
     const query = window.matchMedia("(prefers-color-scheme: light)");
     const apply = () => {
-      root.dataset.theme =
-        appearance === "system" ? (query.matches ? "light" : "dark") : appearance;
+      const look = appearance === "system" ? (query.matches ? "light" : "dark") : appearance;
+      root.dataset.theme = look;
       paintBars();
+      // As an app it opens on the ground its manifest names: there is one for each look.
+      const manifest = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+      if (manifest) manifest.href = look === "dark" ? "/remote-dark.webmanifest" : MANIFEST;
     };
     apply();
     query.addEventListener("change", apply);
@@ -196,9 +212,17 @@ function useVisibleArea() {
   }, []);
 }
 
+/** The session with the computer, and what is round it (remote/around.ts). */
+interface Page {
+  readonly client: RemoteClient;
+  readonly home: Home;
+  readonly push: Push;
+}
+
 export default function RemotePage() {
   useVisibleArea();
-  const [client, setClient] = useState<RemoteClient | null>(null);
+  useBack();
+  const [page, setPage] = useState<Page | null>(null);
   // A pairing link waits for a tap. Opening the page pairs nothing by itself, so a program that
   // only opens links (a mail or chat scanner) cannot spend the link or become a device.
   const [asking, setAsking] = useState<string | null>(null);
@@ -211,32 +235,45 @@ export default function RemotePage() {
     if (import.meta.env.DEV && new URLSearchParams(location.search).has("fixture")) {
       let wanted = true;
       const search = new URLSearchParams(location.search);
-      void import("../remote/fixture").then(({ fixtureClient }) => {
+      void import("../remote/fixture").then(({ fixturePage }) => {
         if (!wanted) return;
-        setClient(fixtureClient(search));
+        setPage(fixturePage(search));
         if (search.get("view") === "pair") setAsking("fixture");
+        else started.current = true;
       });
       return () => {
         wanted = false;
       };
     }
     const next = new RemoteClient(relayOrigin());
+    const home = new Home();
+    const push = new Push(next, home);
     const link = takePairingLink(window);
-    if (link === "") {
+    const shortcut = chatShortcut(link);
+    if (link === "" || shortcut) {
       started.current = true;
-      void next.start("");
+      void next.start("", shortcut);
     } else setAsking(link);
-    setClient(next);
+    setPage({ client: next, home, push });
     // A link can also arrive while the page is open: a scanned code or a pasted link changes only
     // the part after the `#`, which reloads nothing. It asks the same question over whatever is on
     // screen.
     const arrived = () => {
       const fresh = takePairingLink(window);
-      if (fresh !== "") setAsking(fresh);
+      const chat = chatShortcut(fresh);
+      if (chat) {
+        if (next.getState().hosts.some((entry) => entry.hostId === chat.computer)) {
+          next.show(chat.computer, chat.chat);
+        }
+      } else if (fresh !== "") setAsking(fresh);
     };
-    // Back in front, back online, or restored from the back-forward cache: check the session.
+    // Back in front, the network back or gone, or restored from the back-forward cache: check the
+    // session, and see whether a notification was pressed.
     const wake = () => {
-      if (document.visibilityState === "visible") next.wake();
+      if (document.visibilityState !== "visible") return;
+      next.wake();
+      push.wake();
+      home.wake();
     };
     const shown = () => {
       arrived();
@@ -245,53 +282,67 @@ export default function RemotePage() {
     window.addEventListener("hashchange", arrived);
     document.addEventListener("visibilitychange", wake);
     window.addEventListener("online", wake);
+    window.addEventListener("offline", wake);
     window.addEventListener("focus", wake);
     window.addEventListener("pageshow", shown);
     return () => {
       window.removeEventListener("hashchange", arrived);
       document.removeEventListener("visibilitychange", wake);
       window.removeEventListener("online", wake);
+      window.removeEventListener("offline", wake);
       window.removeEventListener("focus", wake);
       window.removeEventListener("pageshow", shown);
+      push.stop();
+      home.stop();
       next.stop();
     };
   }, []);
+  const around = useMemo(() => page && { ...page, pair: setAsking }, [page]);
+  const client = page?.client;
+  // In the window of a Ghost on another computer, the page tells that window how it stands.
+  useEffect(() => {
+    const ghost = client && ghostWindow();
+    return ghost ? joinWindow(client, ghost) : undefined;
+  }, [client]);
   return (
     <main id="main" className="remote">
       {/* biome-ignore lint/security/noDangerouslySetInnerHtml: a fixed, hashed script. */}
       <script dangerouslySetInnerHTML={{ __html: LOOK_SCRIPT }} />
-      {client && asking !== null ? (
-        <Themed client={client}>
-          <PairQuestion
-            link={asking}
-            client={client}
-            onPair={() => {
-              setAsking(null);
-              started.current = true;
-              void client.pair(asking);
-            }}
-            onNotNow={() => {
-              setAsking(null);
-              // On a fresh page nothing has connected yet; on a page in use, nothing changes.
-              if (!started.current) {
+      <AroundPage value={around}>
+        {client && asking !== null ? (
+          <Themed client={client}>
+            <PairQuestion
+              link={asking}
+              client={client}
+              under={started.current}
+              onPair={() => {
+                setAsking(null);
                 started.current = true;
-                void client.start("");
-              }
-            }}
-          />
-        </Themed>
-      ) : client ? (
-        <Themed client={client}>
-          <Remote client={client} />
-        </Themed>
-      ) : (
-        <Centered title="Remote">
-          <p className="script-loading">Connecting to your computer.</p>
-          <noscript>
-            <p>This page needs JavaScript: it encrypts everything in your browser.</p>
-          </noscript>
-        </Centered>
-      )}
+                void client.pair(asking);
+              }}
+              onNotNow={() => {
+                setAsking(null);
+                // On a fresh page nothing has connected yet; on a page in use, nothing changes.
+                if (!started.current) {
+                  started.current = true;
+                  void client.start("");
+                }
+              }}
+            />
+          </Themed>
+        ) : client ? (
+          <Themed client={client}>
+            <Remote client={client} />
+          </Themed>
+        ) : (
+          <Centered title="Remote">
+            <p className="script-loading">Connecting to your computer.</p>
+            <noscript>
+              <p>This page needs JavaScript: it encrypts everything in your browser.</p>
+            </noscript>
+          </Centered>
+        )}
+      </AroundPage>
     </main>
   );
 }
@@ -303,15 +354,20 @@ export default function RemotePage() {
 function PairQuestion({
   link,
   client,
+  under,
   onPair,
   onNotNow,
 }: {
   readonly link: string;
   readonly client: RemoteClient;
+  /** Whether it stands over a page that was in use, which Back leads to. */
+  readonly under: boolean;
   readonly onPair: () => void;
   readonly onNotNow: () => void;
 }) {
   const state = useSyncExternalStore(client.subscribe, client.getState, client.getState);
+  const [{ way }] = useHome();
+  useLayer(under, onNotNow);
   const hostId = parsePairing(link)?.hostId ?? null;
   const [saved, setSaved] = useState<readonly SavedHost[]>(state.hosts);
   useEffect(() => {
@@ -349,6 +405,7 @@ function PairQuestion({
           Not now
         </button>
       </p>
+      {way === "steps" ? <CopyForApp link={link} /> : null}
     </Centered>
   );
 }
@@ -362,7 +419,12 @@ function Themed({
 }) {
   const state = useSyncExternalStore(client.subscribe, client.getState, client.getState);
   const inside = state.chat !== null || state.opening !== null;
-  useLook(wornLook(state), inside ? `chat ${state.phase.name}` : state.phase.name);
+  // In Ghost's own window the page wears that window's look, whatever its computer has on.
+  const around = useSyncExternalStore(onWindowLook, windowLook, () => null);
+  useLook(
+    around ? { appearance: around } : wornLook(state),
+    inside ? `chat ${state.phase.name}` : state.phase.name,
+  );
   return children;
 }
 
@@ -373,8 +435,11 @@ function Remote({ client }: { readonly client: RemoteClient }) {
   // tap looked as if it had done nothing.
   const [unopened, setUnopened] = useState<{ device?: string; message: string }>();
   const setError = (message: string) => setUnopened({ device: state.deviceId, message });
+  const [{ installed, device }] = useHome();
+  const { pair } = useAround();
   // A chat comes in from the right, and the list it was opened from comes back from the left.
   const inside = Boolean(state.chat || state.opening);
+  useLayer(inside, () => client.close());
   const last = useRef(inside);
   const back = last.current && !inside;
   useEffect(() => {
@@ -384,14 +449,22 @@ function Remote({ client }: { readonly client: RemoteClient }) {
     return (
       <Centered title="Reach your computer from here." drawing={<RemoteDrawing state="off" />}>
         <p>
-          In Ghost on your computer, open Settings, then Remote access, and choose Pair a device.
-          Scan the code it shows with this device, or open its link here.
+          In Ghost on your computer, open Settings, then Remote access, and choose Pair a device.{" "}
+          {!installed
+            ? "Scan the code it shows with this device, or open its link here."
+            : device === "apple"
+              ? "Scan the code it shows, choose Copy link where it opens, and paste it here."
+              : "Copy its link and paste it here."}
         </p>
-        <p>
-          <a className="g-button remote-button remote-quiet" href="/download">
-            Get Ghost
-          </a>
-        </p>
+        {installed ? (
+          <PairByLink onLink={pair} />
+        ) : (
+          <p>
+            <a className="g-button remote-button remote-quiet" href="/download">
+              Get Ghost
+            </a>
+          </p>
+        )}
       </Centered>
     );
   if (state.phase.name === "ended") {
@@ -427,6 +500,7 @@ function Remote({ client }: { readonly client: RemoteClient }) {
               </button>
             ))}
         </div>
+        {installed && !ended.refused && !first ? <PairByLink onLink={pair} /> : null}
       </Centered>
     );
   }
@@ -475,7 +549,7 @@ function Refused({ client, hostId }: { readonly client: RemoteClient; readonly h
 /**
  * A screen with one thing to say, in the middle of it: the ghost (or a drawing of what the screen is
  * about, which has the ghost in it), a statement in the display face, its words, and at most one
- * filled button. The name at its head leads to the site.
+ * filled button. The name at its head leads to the site, but not out of the page as an app.
  */
 function Centered({
   title,
@@ -486,11 +560,18 @@ function Centered({
   readonly drawing?: ReactNode;
   readonly children: ReactNode;
 }) {
+  const app = useContext(AroundPage)?.home.getState().installed;
   return (
     <div className="remote-centered">
-      <a className="remote-home" href="/">
-        <Wordmark size={17} />
-      </a>
+      {app ? (
+        <span className="remote-home">
+          <Wordmark size={17} />
+        </span>
+      ) : (
+        <a className="remote-home" href="/">
+          <Wordmark size={17} />
+        </a>
+      )}
       <div className="remote-said">
         <div className="remote-art">
           {drawing ?? <Ghost className="remote-art-ghost" look mood="wait" />}
@@ -504,6 +585,8 @@ function Centered({
 
 /** Where the session stands, in a word or two. */
 function linkWords(state: State): { readonly text: string; readonly tone: "ok" | "wait" | "away" } {
+  if (state.unreachable && state.phase.name !== "ready")
+    return { text: "Not reachable", tone: "away" };
   switch (state.phase.name) {
     case "ready":
       return { text: "Connected", tone: "ok" };
@@ -618,17 +701,24 @@ function ListScreen({
   /** Whether a chat was on screen just before. */
   readonly back: boolean;
 }) {
-  const [cameBack] = useState(back);
+  // What a swipe already brought back does not come in once more.
+  const [cameBack] = useState(back && !broughtBack());
   const [creating, setCreating] = useState(false);
   const [query, setQuery] = useState("");
   const search = query.trim().toLocaleLowerCase();
   const [menu, setMenu] = useState(false);
+  const [{ installed, way, settled }] = useHome();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(timer);
   }, []);
   const overview = state.overview;
+  // Decided as the list is first drawn: the offer never moves a row that is about to be pressed.
+  const offered = useRef<boolean | null>(null);
+  if (overview) offered.current ??= way !== null && settled === false;
+  const away = state.phase.name === "away" || (state.phase.name !== "ready" && state.unreachable);
+  const name = state.host?.name || overview?.host_name || "Your computer";
   const matches = useMemo(() => {
     if (!overview) return [];
     const names = new Map(overview.projects.map((project) => [project.id, project.name]));
@@ -688,24 +778,36 @@ function ListScreen({
   };
   return (
     <div className="remote-screen remote-list-screen" data-back={cameBack ? "" : undefined}>
-      <header className="remote-bar">
-        <a className="remote-mark" href="/" aria-label="Ghost">
-          <LinkGhost state={state} />
-        </a>
-        <div className="remote-bar-title">
-          <h1>{state.host?.name || overview?.host_name || "Your computer"}</h1>
-          <LinkState state={state} />
-        </div>
-        <button
-          type="button"
-          className="remote-icon"
-          aria-label="This computer"
-          aria-expanded={menu}
-          onClick={() => setMenu(!menu)}
-        >
-          <Dots />
-        </button>
-      </header>
+      {/* In Ghost's window that window heads the page, with the computer's name, how it stands, and
+          what becomes of its pairing. */}
+      {inGhost() ? (
+        <h1 className="sr-only">{name}</h1>
+      ) : (
+        <header className="remote-bar">
+          {installed ? (
+            <span className="remote-mark">
+              <LinkGhost state={state} />
+            </span>
+          ) : (
+            <a className="remote-mark" href="/" aria-label="Ghost">
+              <LinkGhost state={state} />
+            </a>
+          )}
+          <div className="remote-bar-title">
+            <h1>{name}</h1>
+            <LinkState state={state} />
+          </div>
+          <button
+            type="button"
+            className="remote-icon"
+            aria-label="This computer"
+            aria-expanded={menu}
+            onClick={() => setMenu(!menu)}
+          >
+            <Dots />
+          </button>
+        </header>
+      )}
       {menu ? <HostMenu client={client} state={state} onClose={() => setMenu(false)} /> : null}
       <div className="remote-list">
         {overview && overview.chats.length > 5 && (
@@ -723,7 +825,7 @@ function ListScreen({
             {error}
           </Notice>
         ) : null}
-        {state.phase.name === "away" ? (
+        {away ? (
           <Notice
             tone="warning"
             action={
@@ -736,13 +838,16 @@ function ListScreen({
               </button>
             }
           >
-            {state.held === "signed_out"
-              ? "Ghost on your computer is not signed in to its Ghost account. Sign in there, under Settings, Remote access. This page connects by itself once it is."
-              : state.held === "paused"
-                ? "This device is paused: the computer's Ghost account is over its plan's limit. Remove a connection there, under Settings, Remote access, and this page connects by itself."
-                : "Your computer is not answering. Check that Ghost is open, awake and online. This page reconnects automatically."}
+            {state.unreachable
+              ? "Your computer is not reachable from here. Check that this device is online. This page connects by itself once it is."
+              : state.held === "signed_out"
+                ? "Ghost on your computer is not signed in to its Ghost account. Sign in there, under Settings, Remote access. This page connects by itself once it is."
+                : state.held === "paused"
+                  ? "Your Ghost plan has no room for your computer right now, or could not be checked. Open Ghost there, under Settings, Remote access, to see which. This page connects by itself once it can."
+                  : "Your computer is not answering. Check that Ghost is open, awake and online. This page reconnects automatically."}
           </Notice>
         ) : null}
+        {offered.current ? <HomeOffer /> : null}
         {overview && matches.length === 0 ? (
           search ? (
             <div className="g-empty">
@@ -770,7 +875,7 @@ function ListScreen({
             </div>
           )
         ) : null}
-        {!overview && state.phase.name !== "away" ? <ListSkeleton /> : null}
+        {!overview && !away ? <ListSkeleton /> : null}
         {waiting.length > 0 ? (
           <section aria-labelledby="remote-waiting">
             <h2 id="remote-waiting">Needs you</h2>
@@ -836,6 +941,10 @@ function HostMenu({
   readonly onClose: () => void;
 }) {
   const [confirming, setConfirming] = useState(false);
+  const [pairing, setPairing] = useState(false);
+  const [{ installed }] = useHome();
+  const { pair } = useAround();
+  useLayer(true, onClose);
   const others = state.hosts.filter((host) => host.hostId !== state.host?.id);
   return (
     <div className="remote-menu">
@@ -883,6 +992,31 @@ function HostMenu({
               Switch to {host.hostName}
             </button>
           ))}
+          <NotificationsRow state={state} />
+          {installed ? (
+            <button
+              type="button"
+              className="g-button remote-button remote-host remote-quiet"
+              aria-haspopup="dialog"
+              onClick={() => setPairing(true)}
+            >
+              Pair another computer
+            </button>
+          ) : null}
+          {pairing ? (
+            <Sheet onClose={() => setPairing(false)}>
+              {(titleId) => (
+                <div className="remote-pairing">
+                  <h2 id={titleId}>Pair another computer</h2>
+                  <p className="remote-hint">
+                    In Ghost on that computer, open Settings, then Remote access, and choose Pair a
+                    device. Copy its link and paste it here.
+                  </p>
+                  <PairByLink onLink={pair} />
+                </div>
+              )}
+            </Sheet>
+          ) : null}
           <button
             type="button"
             className="g-button g-button-ghost remote-button remote-host remote-danger"
@@ -912,6 +1046,7 @@ function NewChat({
     project.folders.map((folder) => ({ project, folder })),
   );
   const agents = overview.agents.filter((agent) => agent.available);
+  const [, push] = usePush();
   const device = state.deviceId ?? "";
   const draft = draftFor(client, device, null);
   const value = useSyncExternalStore(draft.subscribe, draft.read, draft.read);
@@ -945,6 +1080,7 @@ function NewChat({
       if (client.getState().deviceId !== state.deviceId) return;
       onClose();
       await client.follow(chatId);
+      if (!result.unsent) void push.sent();
     } catch (failure) {
       draft.fail(failure);
     }
@@ -1065,6 +1201,7 @@ function ChatScreen({ client, state }: { readonly client: RemoteClient; readonly
   const images = state.features.includes("chat_images_v1") && ready;
   const [stopping, setStopping] = useState(false);
   const [computers, setComputers] = useState(false);
+  const [, push] = usePush();
   const stop = async () => {
     if (!chat || !ready || stopping) return;
     setStopping(true);
@@ -1158,6 +1295,7 @@ function ChatScreen({ client, state }: { readonly client: RemoteClient; readonly
           </div>
         </div>
       )}
+      {chat ? <NotificationsQuestion state={state} /> : null}
       {chat ? (
         <Composer
           key={chat.id}
@@ -1169,7 +1307,9 @@ function ChatScreen({ client, state }: { readonly client: RemoteClient; readonly
           images={images}
           onSend={(draft) => {
             setSaid((times) => times + 1);
-            return client.send(chat.id, draft.read(), draft.progress);
+            const sending = client.send(chat.id, draft.read(), draft.progress);
+            void sending.then(() => push.sent()).catch(() => {});
+            return sending;
           }}
           onStop={() => void stop()}
         />

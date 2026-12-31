@@ -18,6 +18,7 @@
 //!
 //! [`Availability`]: ghost_protocol::session::Availability
 
+pub mod added;
 mod candidates;
 pub mod catalog;
 mod complaint;
@@ -38,15 +39,18 @@ pub mod plugins;
 mod preferences;
 mod probe;
 pub mod profiles;
+pub mod registry;
 pub mod releases;
 mod shared;
 
 use std::time::Duration;
 
+pub use added::name_of;
 pub use catalog::{
     AgentSpec, Recipe, UserBinary, agent_of, catalog, get, has_terminal, parse_version,
     version_at_least,
 };
+pub use complaint::complaint;
 pub use detect::{Detector, FixedAgent, Gate};
 pub use launch::LaunchError;
 

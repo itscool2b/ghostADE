@@ -102,7 +102,7 @@ shadows, eyebrows and raw colors outside `base.css`.
 - **The longer tour** at `/#tour` uses `ProductTour.tsx`, `Film.tsx` and `film-story.ts`
   to show a working day in eight chapters captured from Ghost. The last chapter shows Search,
   the New chat command and the agent picker. Its original `appearance` ID keeps old links working.
-- **The feature guide** at `/#features` searches all 92 entries across seven groups. The
+- **The feature guide** at `/#features` searches all 108 entries across seven groups. The
   illustrations lead to worktrees, project memory and background tasks. The full directory at
   `/#sections` works without scripts. Each group links to the next and the last returns to the keyboard.
 - **Changes and downloads** at `/#changelog` and `/#download` use the release catalog. Expanding
@@ -148,8 +148,9 @@ repository’s `CHANGELOG.md` by month and link each change to its pull request.
 
 A link to a part the home page no longer has goes where that part went (`app/enhance.tsx`).
 
-`public/robots.txt` points to `public/sitemap.xml`. The sitemap lists the home, features, download, changelog,
-privacy, terms and third-party notices pages. These pages and the public Ghost Plus plan page
+`public/robots.txt` points to `public/sitemap.xml`. The sitemap lists the home, features, bots,
+comparison, migration, download, changelog, privacy, terms and third-party notices pages.
+These pages and the public Ghost Plus plan page
 (`/plus`) use `pageMeta` for their canonical URLs and link previews. `/plus` is indexable but stays
 out of the sitemap because the Worker serves it only where accounts are on and no page served
 everywhere links to it. The confirmation page after payment (`/plus/done`), `/remote`, `/admin` and
@@ -157,22 +158,23 @@ everywhere links to it. The confirmation page after payment (`/plus/done`), `/re
 
 ## Deployment prerequisites
 
-The assets-only `wrangler.toml` remains available. The separate [Rust website Worker](../web-worker/README.md)
-embeds the same public build for ordinary code deployment without an Assets upload. It is deployed
-at [onghost.dev](https://onghost.dev) and [preview.onghost.dev](https://preview.onghost.dev).
-Installers are published by the `Publish` workflow, started once a piece of work is finished
-([docs/releases.md](../../docs/releases.md)); the home and download pages read them from
-`app/release-catalog.json`. Production styling deploys automatically from main after merge through Cloudflare Workers Builds;
-verify the deployment against the merged commit. Deploy only one website implementation per route
-and rebuild from the final integrated source. The generated `_headers` supplies a hash-based CSP
-for all prerendered inline script blocks, including the home page's JSON-LD. Rebuild headers
-whenever HTML changes. No third-party script or frame origin is permitted; the only other origin
-the pages may connect to is the relay's WebSocket on the site's own hosts.
+The [Rust website Worker](../web-worker/README.md) serves [onghost.dev](https://onghost.dev)
+and [preview.onghost.dev](https://preview.onghost.dev). It embeds the public build. The
+assets-only configuration omits the site's accounts, counters and admin endpoints.
+Cloudflare Workers Builds deploys the production site from main. Check the deployed
+commit after merge and again when [Publish](../../docs/releases.md) commits
+`app/release-catalog.json` and `public/server-release.txt`.
+
+The generated `_headers` supplies a hash-based CSP for all prerendered inline script blocks,
+including the home page's JSON-LD. Rebuild headers whenever HTML changes. No third-party
+script or frame origin is permitted. Pages may also connect to the relay's WebSocket on
+the site's own hosts.
 
 In development, installer links go directly to the release catalog’s GitHub URLs because
 Vite runs without the Worker. Built pages use the Worker’s `/get/` routes.
 
-The download page lists the release notes and each installer’s SHA-256 checksum. Its installation
-instructions follow the release catalog’s `windows_signed`, `macos_notarized` and `publisher_signed`
-flags. The separate `signed` flag describes updates. Native installation checks remain a separate
-release gate, including the supported ARM64 builds.
+The download page lists the release notes and SHA-256 checksums. Windows and Mac instructions
+read `windows_signed` and `macos_notarized`. The broader `publisher_signed` flag covers all
+platforms, including Linux. The separate `signed` flag describes updater signatures.
+Publish generates the catalog from verified releases. See the
+[release tool](../../docs/releases.md#the-release-tool) for the verification steps.

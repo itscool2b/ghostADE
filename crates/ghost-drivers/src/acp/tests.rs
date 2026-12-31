@@ -3,6 +3,8 @@
 
 #[path = "callback_lifecycle_tests.rs"]
 mod callback_lifecycle;
+#[path = "speed_tests.rs"]
+mod speeds;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -14,6 +16,7 @@ use ghost_process::{
     EnvMap, EnvSource, ExitInfo, LaunchSpec, LogFactory, ProcessCwd, Redactor, ResolvedEnv,
     ShutdownPlan, SpawnError, TopKeys,
 };
+use ghost_protocol::added::SignInKind;
 use ghost_protocol::session::{ConfigKind, ConfigValue};
 use ghost_protocol::{
     AutoAnswer, Autonomy, AutonomyState, ErrorKind, GhostEvent, NoticeLevel, PermissionOptionKind,
@@ -230,6 +233,7 @@ impl Harness {
                 turn_id: turn_id.into(),
             },
             parts: vec![PromptPart::Text { text: text.into() }],
+            speed: Default::default(),
         });
     }
 
@@ -624,6 +628,118 @@ async fn session_new_reply_rows() {
     );
 }
 
+/// An agent a person added offers its sign-ins by itself, and the card gets them as they are.
+#[tokio::test(start_paused = true)]
+async fn an_added_agents_card_offers_the_ways_it_named() {
+    let offered = json!({"protocolVersion": 1, "agentInfo": {"name": "tool", "title": "The tool"},
+        "authMethods": [
+            {"id": "browser", "name": "Log in\nwith a page"},
+            {"id": "tui", "name": "Terminal", "type": "terminal", "args": ["login"]},
+            {"id": "key", "name": "A key", "type": "env_var", "vars": [{"name": "TOOL_KEY"}]},
+            {"id": "later", "name": "Later", "type": "_later"},
+    ]});
+    let mut harness = Harness::start(setup("added")).await;
+    let (id, _) = harness.request("initialize").await;
+    harness.reply(&id, offered);
+    let (id, _) = harness.request("session/new").await;
+    harness.reply_error(&id, -32000, "Authentication required");
+    let (events, exit) = harness.finish().await;
+    let auth = sign_in_card(&events);
+    assert_eq!(auth.message, "The tool needs you to sign in.");
+    let kinds: Vec<_> = auth
+        .methods
+        .iter()
+        .map(|method| (method.name.as_str(), method.kind.clone()))
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            ("Log in with a page", SignInKind::Agent),
+            ("Terminal", SignInKind::Terminal),
+            (
+                "A key",
+                SignInKind::Variables {
+                    names: vec!["TOOL_KEY".into()]
+                }
+            ),
+            ("Later", SignInKind::Unknown),
+        ]
+    );
+    assert_eq!(auth.commands.len(), 1, "the terminal one, as a command");
+    assert!(
+        matches!(exit, DriverExit::StartFailed(error) if error.kind == ErrorKind::AuthRequired)
+    );
+}
+
+/// Some agents keep a sign-in only for the connection it was made on.
+#[tokio::test(start_paused = true)]
+async fn a_chat_signs_in_again_the_way_the_person_did_once() {
+    let offered = json!({"protocolVersion": 1, "authMethods": [
+        {"id": "browser", "name": "Log in"},
+        {"id": "tui", "name": "Terminal", "type": "terminal"},
+    ]});
+    let signed_in = |method: &str| {
+        let mut setup = setup("added");
+        setup.native_start.sign_in = Some(method.into());
+        setup
+    };
+    // It works, and the chat opens.
+    let mut harness = Harness::start(signed_in("browser")).await;
+    let (id, _) = harness.request("initialize").await;
+    harness.reply(&id, offered.clone());
+    let (id, _) = harness.request("session/new").await;
+    harness.reply_error(&id, -32000, "Authentication required");
+    let (id, params) = harness.request("authenticate").await;
+    assert_eq!(params, json!({"methodId": "browser"}));
+    harness.reply(&id, json!({}));
+    let (id, _) = harness.request("session/new").await;
+    harness.reply(&id, json!({"sessionId": "s-1"}));
+    harness
+        .events_until(|event| matches!(event, DriverEvent::Ready(_)))
+        .await;
+
+    // It does not, or it takes too long: the card, and not a second time.
+    for refused in [true, false] {
+        let mut harness = Harness::start(signed_in("browser")).await;
+        let (id, _) = harness.request("initialize").await;
+        harness.reply(&id, offered.clone());
+        let (id, _) = harness.request("session/new").await;
+        harness.reply_error(&id, -32000, "Authentication required");
+        let (id, _) = harness.request("authenticate").await;
+        if refused {
+            harness.reply_error(&id, -32603, "no");
+        } else {
+            tokio::time::sleep(SIGN_IN_HERE).await;
+        }
+        let (events, exit) = harness.finish().await;
+        assert_eq!(sign_in_card(&events).methods.len(), 2);
+        assert!(
+            matches!(exit, DriverExit::StartFailed(error) if error.kind == ErrorKind::AuthRequired)
+        );
+    }
+
+    // A terminal method is never sent to the agent, and neither is one it does not offer.
+    for method in ["tui", "gone"] {
+        let mut harness = Harness::start(signed_in(method)).await;
+        let (id, _) = harness.request("initialize").await;
+        harness.reply(&id, offered.clone());
+        let (id, _) = harness.request("session/new").await;
+        harness.reply_error(&id, -32000, "Authentication required");
+        let (events, _) = harness.finish().await;
+        assert_eq!(sign_in_card(&events).methods.len(), 2);
+    }
+}
+
+fn sign_in_card(events: &[DriverEvent]) -> ghost_protocol::session::AuthPrompt {
+    events
+        .iter()
+        .find_map(|event| match event {
+            DriverEvent::AuthRequired(prompt) => Some(prompt.clone()),
+            _ => None,
+        })
+        .expect("AuthRequired")
+}
+
 /// Grok Build 1.0.100 with no sign-in, as recorded from a scratch home on 4 December 2026: its
 /// `initialize` offers only `grok.com`, and `session/new` answers ACP's -32000. The chat shows
 /// its sign-in card, with `grok login` as the terminal command.
@@ -808,6 +924,37 @@ async fn open_resume_variants() {
             ..
         })
     ));
+}
+
+/// Whoever says it themselves is told what became of the session, and the chat is not told twice.
+#[tokio::test(start_paused = true)]
+async fn a_caller_that_tells_the_person_hears_of_a_new_session_alone() {
+    for init in [json!({"protocolVersion": 1}), init_result()] {
+        let mut setup = setup("generic");
+        setup.resume = Some("old-1".into());
+        setup.native_start.caller_tells = true;
+        let mut harness = Harness::start(setup).await;
+        let (id, _) = harness.request("initialize").await;
+        harness.reply(&id, init.clone());
+        if init == init_result() {
+            let (id, _) = harness.request("session/resume").await;
+            harness.reply_error(&id, -32002, "Session not found");
+        }
+        let (id, _) = harness.request("session/new").await;
+        harness.reply(&id, json!({"sessionId": "new-1"}));
+        let events = harness
+            .events_until(|event| matches!(event, DriverEvent::Ready(_)))
+            .await;
+        assert!(matches!(
+            ready_info(&events).resumed,
+            ResumeOutcome::Fresh { .. }
+        ));
+        assert!(
+            !transcript(&events)
+                .iter()
+                .any(|(_, event)| matches!(event, GhostEvent::Notice { .. }))
+        );
+    }
 }
 
 /// codex-acp answers the resume of a thread that has no rollout yet (Codex writes one at a
@@ -2374,6 +2521,7 @@ async fn image_parts_end_the_turn_at_once() {
             blob: "ab".into(),
             mime: "image/png".into(),
         }],
+        speed: Default::default(),
     });
     let events = harness.events_until(is_turn_ended).await;
     let (_, reason, _, error) = turn_ended(&events);

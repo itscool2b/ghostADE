@@ -4,7 +4,7 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import AxeBuilder from "./audit.mjs";
-import { choose, chosen } from "./choose.mjs";
+import { choose, chosen, offered } from "./choose.mjs";
 import { checkEngines } from "./engines.mjs";
 import { patience } from "./patience.mjs";
 import { previewUrl } from "./preview-server.mjs";
@@ -99,8 +99,9 @@ for (const [engine, launcher] of checkEngines()) {
       await page.getByRole("heading", { name: "New chat in auracode", level: 1 }).waitFor();
       await page.getByLabel("Claude Code. Choose agent", { exact: true }).waitFor();
       await capture("project-new-chat");
-      await page.getByTestId("new-chat-pick-folder").click();
-      await page.getByRole("button", { name: "Choose folder", exact: true }).waitFor();
+      const place = page.getByLabel("Project folder", { exact: true });
+      await choose(place, "pick");
+      await offered(place, "Choose a folder…").waitFor({ state: "attached" });
       assert.equal(
         await page.getByTestId("new-chat-create").isEnabled(),
         true,

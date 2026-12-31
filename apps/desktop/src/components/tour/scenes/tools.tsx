@@ -604,6 +604,56 @@ const attachments: Scene = {
 
 export const TOOLS: Readonly<Record<string, Scene>> = {
   "chat-view": chatView,
+  "open-beside": {
+    moments: [
+      { name: "left", ms: 950, hand: null },
+      { name: "right", ms: 2850, hand: null },
+    ],
+    still: "right",
+    draw: ({ since }) => (
+      <>
+        <Sheet at={[12, 12, 162, 170]}>
+          <span className="scene-talk">
+            <span className="scene-mine">
+              <Said>Fix the page.</Said>
+            </span>
+            <Lines widths={[85, 95, 62]} />
+          </span>
+        </Sheet>
+        {since("right") ? (
+          <Sheet at={[184, 12, 162, 170]}>
+            <span className="scene-talk">
+              <span className="scene-mine">
+                <Said>Test the API.</Said>
+              </span>
+              <Lines widths={[96, 72]} />
+            </span>
+          </Sheet>
+        ) : null}
+      </>
+    ),
+  },
+  "side-chat": {
+    moments: [
+      { name: "asked", ms: 1300, hand: null },
+      { name: "answered", ms: 2600, hand: null },
+    ],
+    still: "answered",
+    draw: ({ since }) => (
+      <Sheet at={[16, 10, 328, 190]}>
+        <span className="scene-head">
+          <strong>Side chat</strong>
+          <Lock size={14} />
+        </span>
+        <span className="scene-talk">
+          <span className="scene-mine">
+            <Said>Why change the search?</Said>
+          </span>
+          {since("answered") ? <span>It missed names written in lowercase.</span> : null}
+        </span>
+      </Sheet>
+    ),
+  },
   browser,
   "browser-divider": browserDivider,
   device,

@@ -12,6 +12,7 @@ import { chromium, firefox, webkit } from "../../desktop/scripts/engines.mjs";
 import { fewAtOnce } from "../../desktop/scripts/lanes.mjs";
 import { freePort } from "../../desktop/scripts/preview-server.mjs";
 import { CHOICES, REQUESTS } from "../../desktop/src/dev/requests.ts";
+import { back, installed, notifications, question, unreachable } from "./remote-offers.mjs";
 
 const web = fileURLToPath(new URL("../", import.meta.url));
 const out = fileURLToPath(new URL("../../../target/remote-chat-browser/", import.meta.url));
@@ -271,6 +272,9 @@ async function inspect(browser, name, appearance, still) {
     await picker.click();
     await select("Account").waitFor();
     await shot("pickers");
+    await select("Speed").selectOption("fast");
+    await dialog.getByRole("alert").waitFor();
+    assert.equal(await select("Speed").inputValue(), "standard");
     await select("Account").selectOption("own");
     await dialog.getByRole("button", { name: "Switch account" }).click();
     await dialog.getByRole("alert").waitFor();
@@ -1441,6 +1445,8 @@ async function opensInLook(browser, name) {
 async function small(browser, name) {
   for (const [width, height] of [
     [320, 568],
+    [568, 320],
+    [667, 375],
     [844, 390],
   ]) {
     const at = `${name} ${width}x${height}`;
@@ -1528,6 +1534,15 @@ try {
       (browser) => fillsInForm(browser, name, phone),
     ]),
     ["opens in its look", (browser) => opensInLook(browser, name)],
+    // What it offers round the computer (remote-offers.mjs).
+    ...Object.entries({ notifications, question, installed, unreachable }).flatMap(
+      ([what, check]) =>
+        ["light", "dark"].map((appearance) => [
+          `${what}, ${appearance}`,
+          (browser) => check({ browser, name, base, out }, appearance),
+        ]),
+    ),
+    ["goes back", (browser) => back({ browser, name, base, out })],
   ];
   // Each has a browser of its own: in a busy Firefox a touch in one window now and then swallows the
   // press of the mouse in another. On CI's Macs, with four cores, sixteen at once were too many: a

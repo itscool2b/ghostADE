@@ -2,6 +2,7 @@
 //! directory, session id, Ghost tools or protocol log. ACP only reports options on a real
 //! session: never create a throwaway conversation in someone's history to populate a menu.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -10,22 +11,39 @@ use ghost_process::{
     SpawnSpec, StdoutItem,
 };
 use ghost_protocol::DriverKind;
-use ghost_protocol::session::ConfigOption;
+use ghost_protocol::session::{ConfigCategory, ConfigOption};
 use serde_json::{Value, json};
 
 use crate::{claude, codex, jsonrpc, pi};
 
-/// How long the question after the list may take: which model the agent starts on. The list is worth
-/// having without it, and a version that does not know the question may never answer.
+/// How long a question after the list may take: which model the agent starts on, which working modes
+/// it has. The list is worth having without it, and a version that does not know the question may
+/// never answer.
 const NAMES_MODEL: Duration = Duration::from_secs(2);
 
 /// What an agent offers, read without a conversation.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Offered {
     pub options: Vec<ConfigOption>,
+    /// What each model has beside it while it is the chosen one, by the model's value: its thinking
+    /// levels, its speeds. Agents that say it of every model at once have them all here.
+    pub by_model: BTreeMap<String, Vec<ConfigOption>>,
+    /// The access and the working modes, where the agent has the same ones in every chat.
+    pub controls: Vec<ConfigOption>,
     /// Whether the agent said which model it starts on when Ghost chooses none. Its list alone does
     /// not: the agent's own settings may choose another than the one marked there.
     pub names_model: bool,
+    /// Whether the levels and the speeds in `by_model` stand where the agent's own settings have them,
+    /// as a chat starts with them.
+    pub own_settings: bool,
+}
+
+/// What a model has beside it: its list without the choice of the model itself.
+fn beside(options: Vec<ConfigOption>) -> Vec<ConfigOption> {
+    options
+        .into_iter()
+        .filter(|option| option.category != ConfigCategory::Model)
+        .collect()
 }
 
 fn flags(kind: DriverKind) -> Option<&'static [&'static str]> {
@@ -160,9 +178,22 @@ async fn claude_models(io: &mut AgentIo) -> Option<Offered> {
                 } else {
                     ""
                 };
+                let by_model = models
+                    .iter()
+                    .filter_map(|model| model["value"].as_str())
+                    .map(|model| {
+                        let mut options = beside(claude::translate::options(init, model, None));
+                        options.extend(claude::offered_speed(init, model));
+                        (model.to_owned(), options)
+                    })
+                    .collect();
                 return Some(Offered {
                     options: claude::translate::options(init, current, None),
+                    by_model,
+                    controls: claude::native_controls("", "").into(),
                     names_model: named.is_some(),
+                    // It runs without the person's own settings here (`--safe-mode`).
+                    own_settings: false,
                 });
             }
             _ => return None,
@@ -182,16 +213,34 @@ async fn response(stdout: &mut LineSource, request: i64) -> Option<Value> {
     }
 }
 
-/// The model the person's own Codex configuration chooses: empty where it chooses none, and the one
-/// Codex marks in its list is what it starts on.
-async fn codex_starts_on(io: &mut AgentIo, rpc: &mut jsonrpc::RpcOut) -> Option<String> {
+/// What the person's own Codex configuration chooses.
+#[derive(Debug)]
+struct CodexConfig {
+    /// Empty where it chooses none, and the one Codex marks in its list is what it starts on.
+    model: String,
+    tier: Option<String>,
+}
+
+async fn codex_starts_on(io: &mut AgentIo, rpc: &mut jsonrpc::RpcOut) -> Option<CodexConfig> {
     let id = rpc
         .request("config/read", json!({"excludeOrigins":true}))
         .ok()?;
     let read = response(&mut io.stdout, id).await?;
     let config = read["config"].as_object()?;
-    let model = config.get("model").and_then(Value::as_str);
-    Some(model.unwrap_or_default().to_owned())
+    let text = |key: &str| config.get(key).and_then(Value::as_str).map(str::to_owned);
+    Some(CodexConfig {
+        model: text("model").unwrap_or_default(),
+        tier: text("service_tier"),
+    })
+}
+
+/// Whether Codex has its Plan mode beside the ordinary one, as a live chat reads it.
+async fn codex_plans(io: &mut AgentIo, rpc: &mut jsonrpc::RpcOut) -> Option<bool> {
+    let id = rpc.request("collaborationMode/list", json!({})).ok()?;
+    let read = response(&mut io.stdout, id).await?;
+    let modes = read["data"].as_array()?;
+    let has = |name: &str| modes.iter().any(|mode| mode["mode"] == name);
+    Some(has("plan") && has("default"))
 }
 
 async fn codex_models(io: &mut AgentIo, version: &str) -> Option<Offered> {
@@ -230,16 +279,44 @@ async fn codex_models(io: &mut AgentIo, version: &str) -> Option<Offered> {
         .await
         .ok()
         .flatten();
+    let plans = tokio::time::timeout(NAMES_MODEL, codex_plans(io, &mut rpc))
+        .await
+        .ok()
+        .flatten();
     let current = named
-        .as_deref()
+        .as_ref()
+        .map(|config| config.model.as_str())
         .filter(|model| !model.is_empty())
         .or_else(|| {
             let marked = models.iter().find(|model| model.is_default);
             marked.map(|model| model.model.as_str())
-        });
+        })
+        .unwrap_or_default();
+    let tier = named.as_ref().and_then(|config| config.tier.as_deref());
+    let options = |model: &str| {
+        let own_tier = codex::speed::from_settings(&models, model, tier);
+        codex::options::options(
+            &models,
+            model,
+            codex::options::Chosen {
+                own_tier,
+                ..codex::options::Chosen::default()
+            },
+        )
+    };
     Some(Offered {
-        options: codex::options::options(&models, current.unwrap_or_default(), None),
+        options: options(current),
+        by_model: models
+            .iter()
+            .map(|model| (model.model.clone(), beside(options(&model.model))))
+            .collect(),
+        controls: plans
+            .filter(|plans| *plans)
+            .map(|_| crate::controls::workflow(""))
+            .into_iter()
+            .collect(),
         names_model: named.is_some(),
+        own_settings: named.is_some(),
     })
 }
 
@@ -278,10 +355,15 @@ async fn pi_models(io: &mut AgentIo) -> Option<Offered> {
             }
         }
     }
-    metadata.model.as_ref()?;
+    let current = metadata.model.as_ref()?.key();
+    let options = metadata.options();
     Some(Offered {
-        options: metadata.options(),
+        // Pi says it of the model it runs only.
+        by_model: BTreeMap::from([(current, beside(options.clone()))]),
+        options,
+        controls: Vec::new(),
         names_model: true,
+        own_settings: true,
     })
 }
 
@@ -402,6 +484,7 @@ mod tests {
                 "model/list" => Some(json!({"id":id,"result":{
                     "data":[model("small", false), model("large", true)],"nextCursor":null
                 }})),
+                "collaborationMode/list" => None,
                 "config/read" => config.clone().map(|mut answer| {
                     answer["id"] = id.clone();
                     answer
@@ -428,5 +511,157 @@ mod tests {
             let read = offered(DriverKind::Codex, codex(config.clone())).await;
             assert_eq!(starts_on(read), (current.into(), named), "{config:?}");
         }
+    }
+
+    /// What stands beside a model: each option's id with the value it shows.
+    fn beside_of(offered: &Offered, model: &str) -> Vec<(String, String)> {
+        offered.by_model[model]
+            .iter()
+            .map(|option| {
+                let ConfigKind::Select { current, .. } = &option.kind else {
+                    panic!("{option:?}")
+                };
+                (option.id.clone(), current.clone())
+            })
+            .collect()
+    }
+
+    fn pairs(of: &[(&str, &str)]) -> Vec<(String, String)> {
+        of.iter()
+            .map(|(id, value)| ((*id).into(), (*value).into()))
+            .collect()
+    }
+
+    /// A new chat shows the levels and the speeds of whichever model is picked, before anything
+    /// ran.
+    #[tokio::test(start_paused = true)]
+    async fn claude_says_what_every_model_has_beside_it() {
+        let read = |state: Value| async move {
+            offered(DriverKind::Claude, move |asked: &Value| {
+                let id = &asked["request_id"];
+                let response = match asked["request"]["subtype"].as_str()? {
+                    "initialize" => {
+                        let mut answer = json!({"models":[
+                            {"value":"default","displayName":"Default","resolvedModel":"claude-quick",
+                             "supportsFastMode":true,"supportsEffort":true,
+                             "supportedEffortLevels":["low","high"]},
+                            {"value":"claude-plain","displayName":"Plain","resolvedModel":"claude-plain"},
+                        ],"account":{"subscriptionType":"plan"}});
+                        for (key, value) in state.as_object().expect("a state") {
+                            answer[key] = value.clone();
+                        }
+                        json!({"subtype":"success","request_id":id,"response":answer})
+                    }
+                    _ => json!({"subtype":"error","request_id":id,"error":"Unknown request"}),
+                };
+                Some(json!({"type":"control_response","response":response}))
+            })
+            .await
+            .expect("a list")
+        };
+        let untouched = read(json!({
+            "fast_mode_state":"off","fast_mode_disabled_reason":"sdk_opt_in_required"
+        }))
+        .await;
+        assert_eq!(
+            beside_of(&untouched, "default"),
+            pairs(&[("effort", "default"), ("speed", "standard")])
+        );
+        assert_eq!(beside_of(&untouched, "claude-plain"), []);
+        assert_eq!(untouched.by_model["default"][1].unavailable, None);
+        assert!(
+            !untouched.own_settings,
+            "the person's settings are not read"
+        );
+        let ids: Vec<_> = untouched.controls.iter().map(|o| o.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [crate::controls::ACCESS, crate::controls::WORKFLOW],
+            "the access and the working modes are the same in every chat"
+        );
+        let refused = read(json!({
+            "fast_mode_state":"off","fast_mode_disabled_reason":"extra_usage_disabled"
+        }))
+        .await;
+        let speed = &refused.by_model["default"][1];
+        assert!(
+            speed
+                .unavailable
+                .as_deref()
+                .is_some_and(|why| why.starts_with("Usage credits are off")),
+            "{speed:?}"
+        );
+        // An older version says nothing of it.
+        let silent = read(json!({})).await;
+        assert_eq!(silent.by_model["default"][1].unavailable, None);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn codex_says_what_every_model_has_beside_it() {
+        let read = |tier: Value, modes: Value| async move {
+            offered(DriverKind::Codex, move |asked: &Value| {
+                let id = &asked["id"];
+                let model = |model: &str, tiers: Value| {
+                    json!({
+                        "id":model,"model":model,"displayName":model,"isDefault":model == "quick",
+                        "defaultReasoningEffort":"high","supportedReasoningEfforts":[],
+                        "serviceTiers":tiers
+                    })
+                };
+                Some(match asked["method"].as_str()? {
+                    "initialize" => json!({"id":id,"result":{"userAgent":"codex"}}),
+                    "initialized" => return None,
+                    "model/list" => json!({"id":id,"result":{"data":[
+                        model("quick", json!([
+                            {"id":"priority","name":"Fast","description":"2x speed"}
+                        ])),
+                        model("plain", json!([])),
+                    ],"nextCursor":null}}),
+                    "config/read" => json!({"id":id,"result":{"config":{"service_tier":tier}}}),
+                    "collaborationMode/list" => json!({"id":id,"result":{"data":modes}}),
+                    other => panic!("{other}"),
+                })
+            })
+            .await
+            .expect("a list")
+        };
+        let both = json!([{"mode":"plan"},{"mode":"default"}]);
+        for (tier, shown) in [
+            (Value::Null, "standard"),
+            (json!("default"), "standard"),
+            // The person's own Codex settings have it on, so a new chat starts with it.
+            (json!("priority"), "priority"),
+            (json!("flex"), "flex"),
+            // Codex leaves out a tier the model does not have.
+            (json!("ultrafast"), "standard"),
+        ] {
+            let read = read(tier.clone(), both.clone()).await;
+            assert_eq!(
+                beside_of(&read, "quick"),
+                pairs(&[("effort", "default"), ("speed", shown)]),
+                "{tier}"
+            );
+            assert_eq!(beside_of(&read, "plain"), pairs(&[("effort", "default")]));
+            assert!(read.own_settings);
+            assert_eq!(read.controls[0].id, crate::controls::WORKFLOW);
+        }
+        // Without a Plan mode there is no choice of one.
+        let read = read(Value::Null, json!([{"mode":"default"}])).await;
+        assert!(read.controls.is_empty());
+    }
+
+    #[test]
+    fn the_access_of_an_agent_that_never_ran_is_what_its_driver_says_when_it_runs() {
+        use ghost_protocol::Autonomy;
+        let levels = crate::controls::access_levels;
+        let all = [Autonomy::FullAuto, Autonomy::AutoEdit, Autonomy::Ask];
+        assert_eq!(levels(DriverKind::Claude, "claude"), all);
+        assert_eq!(levels(DriverKind::Codex, "codex"), all);
+        assert_eq!(levels(DriverKind::Acp, "opencode"), all);
+        assert_eq!(levels(DriverKind::Acp, "omp"), [Autonomy::FullAuto]);
+        assert_eq!(
+            levels(DriverKind::Headless, "grok-stream"),
+            [Autonomy::FullAuto]
+        );
     }
 }

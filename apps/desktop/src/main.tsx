@@ -8,6 +8,7 @@ import "./diagnostics.css";
 import "./motion.css";
 import "./art.css";
 import { glideChosen } from "@ghost/ui/graphite";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
@@ -46,12 +47,15 @@ watchPresses();
 keepRingsForKeys();
 glideChosen();
 leaveLinesAsTyped();
-installProfileEvents();
+const quickWindow = inTauri() && getCurrentWebviewWindow().label === "quick";
+if (!quickWindow) installProfileEvents();
 const store = new StreamStore({ start: startDemoStream, cancel: cancelDemoStream });
 const chats = new AppStore(tauriTransport);
 const workspace = new WorkspaceStore(workspaceApi);
-installDraftQuit();
-installQuitQuestion();
+if (!quickWindow) {
+  installDraftQuit();
+  installQuitQuestion();
+}
 
 /** Whether this page is one of the previews the browser checks look at (`dev/`). */
 const isPreview = import.meta.env.DEV && new URLSearchParams(location.search).has("preview");
@@ -74,7 +78,7 @@ const container = document.getElementById("root");
 // it, read the sidebar this profile last showed (two small files, never the database), so the
 // first frame the window shows already holds the person's projects and chats.
 const appearanceReady =
-  inTauri() && !isPreview
+  inTauri() && !isPreview && !quickWindow
     ? installProfileEvents()
         .then(() => Promise.all([setupApi.snapshot().catch(() => null), readLaunchLists()]))
         .then(([setup, lists]) => {
@@ -96,6 +100,14 @@ const appearanceReady =
       : Promise.resolve(false);
 void appearanceReady.then((setUp) => {
   if (container) {
+    if (quickWindow) {
+      // A webview's first status subscription establishes its own page generation.
+      chats.start();
+      void import("./components/quick/QuickWindow").then(({ mountQuick }) =>
+        mountQuick(container, chats),
+      );
+      return;
+    }
     if (import.meta.env.DEV && isPreview) {
       const mode = new URLSearchParams(location.search).get("preview");
       // A preview stands for a copy that accepted the current Terms of Service and Privacy
@@ -111,7 +123,11 @@ void appearanceReady.then((setUp) => {
         void import("./dev/whatsNewPreview").then(({ mountWhatsNewPreview }) =>
           mountWhatsNewPreview(new URLSearchParams(location.search).get("whats-new") || "update"),
         );
-      if (mode === "project-chat")
+      if (mode === "quick")
+        void import("./dev/quickPreview").then(({ mountQuickPreview }) =>
+          mountQuickPreview(container),
+        );
+      else if (mode === "project-chat")
         void import("./dev/projectChatPreview").then(({ mountProjectChatPreview }) =>
           mountProjectChatPreview(container),
         );
@@ -157,6 +173,10 @@ void appearanceReady.then((setUp) => {
         void import("./dev/calmPreview").then(({ mountCalmPreview }) =>
           mountCalmPreview(container),
         );
+      else if (mode === "computers")
+        void import("./dev/computersPreview").then(({ mountComputersPreview }) =>
+          mountComputersPreview(container),
+        );
       else if (mode === "agent-windows")
         void import("./dev/agentWindowsPreview").then(({ mountAgentWindowsPreview }) =>
           mountAgentWindowsPreview(container),
@@ -196,6 +216,14 @@ void appearanceReady.then((setUp) => {
       else if (mode === "dashboard")
         void import("./dev/dashboardPreview").then(({ mountDashboardPreview }) =>
           mountDashboardPreview(container),
+        );
+      else if (mode === "pulls")
+        void import("./dev/pullsPreview").then(({ mountPullsPreview }) =>
+          mountPullsPreview(container),
+        );
+      else if (mode === "automations")
+        void import("./dev/automationsPreview").then(({ mountAutomationsPreview }) =>
+          mountAutomationsPreview(container),
         );
       else if (mode === "project" || mode === "project-settings")
         void import("./dev/projectPreview").then(({ mountProjectPreview }) =>

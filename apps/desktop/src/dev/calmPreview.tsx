@@ -23,6 +23,7 @@ import type {
 } from "../bindings";
 import { ChatsScreen } from "../components/chat/ChatsScreen";
 import { Kept } from "../components/Kept";
+import { PullsContext } from "../components/pulls/FromIssue";
 import { SettingsScreen } from "../components/settings/SettingsScreen";
 import type { ChangesTransport } from "../lib/changes";
 import { AppStore } from "../lib/chat/appStore";
@@ -40,10 +41,12 @@ import {
 } from "../lib/chat/testing";
 import type { EventEntry } from "../lib/chat/transcript";
 import { type WorkspaceApi, WorkspaceStore } from "../lib/workspace";
+import { worktreeChatApi } from "../lib/worktreeChat";
 import { worktreeRecoveryApi } from "../lib/worktreeRecovery";
 import { fixtureFolderMatches } from "./folderMatches";
 import { withPreviewContext } from "./previewContext";
 import { oneProfile } from "./profilesFixture";
+import { pullsFixture } from "./pullsFixture";
 import { createSetupFixture } from "./setupFixture";
 
 type Chat = "calm-empty" | "calm-full" | "calm-long";
@@ -89,6 +92,18 @@ const project: ProjectSummary = {
   created_at: 1,
   updated_at: 1,
 };
+const repos = new URLSearchParams(location.search).has("repos");
+if (repos) {
+  const primary = project.folders[0];
+  if (primary)
+    for (const name of ["service", "long-folder-name-for-the-shopping-website-design-system"])
+      project.folders.push({
+        ...primary,
+        id: name,
+        display_name: name,
+        path: ["C:/Projects", name].join("/"),
+      });
+}
 const claude: AgentEntry = {
   id: "claude",
   name: "Claude Code",
@@ -339,6 +354,9 @@ class Core {
   }
 }
 
+const pullApi = new URLSearchParams(location.search).has("pulls")
+  ? pullsFixture(null, null).api
+  : undefined;
 const asked = new URLSearchParams(location.search).get("chat");
 const cores = {
   "calm-empty": new Core(chat("calm-empty", "A chat with nothing in it", 1000), []),
@@ -349,12 +367,15 @@ const cores = {
 } as Record<Chat, Core>;
 if (asked === "calm-long") cores["calm-long"].summary.status = "running";
 const every = Object.values(cores);
+const several = new URLSearchParams(location.search).has("several");
+let showingGroup = several;
 const snapshot = (): WorkspaceSnapshot => ({
   projects: [project],
   chats: every.map(({ summary }) => ({
     chat: structuredClone(summary),
     project_id: "shop",
     folder_id: "shop-folder",
+    marks: showingGroup ? { group: "task" } : undefined,
     pinned: false,
     archived: false,
   })),
@@ -425,7 +446,48 @@ function window_() {
       return chat === "calm-empty" ? { ...found, files: [] } : found;
     },
   } satisfies Partial<ChangesTransport>);
+  const fixture = async () => ({
+    group_id: "task",
+    chats: every.map(({ summary }) => structuredClone(summary)),
+    refused: {},
+    comparison: Object.fromEntries(
+      await Promise.all(
+        every.map(async ({ summary }, i) => [
+          summary.id,
+          {
+            checks: i === 0 ? [] : ["Passed · 3 checks"],
+            answer: i === 0 ? null : "I fixed the totals and ran the tests.",
+            changes: await transport.changes.snapshot(summary.id, null),
+          },
+        ]),
+      ),
+    ),
+  });
   const api: WorkspaceApi = {
+    ...(repos
+      ? {
+          repos: {
+            create: unavailable,
+            inspect: unavailable,
+            select: unavailable,
+            read: unavailable,
+          },
+        }
+      : {}),
+    ...(several
+      ? {
+          createLoose: unavailable,
+          several: {
+            create: fixture,
+            act: async (_group, action) => {
+              if (action.type === "keep" || action.type === "keep_all") showingGroup = false;
+              if (action.type === "undo") showingGroup = true;
+              if (action.type === "send") for (const core of every) core.status("running");
+              return fixture();
+            },
+          },
+        }
+      : {}),
     snapshot: async () => snapshot(),
     createProject: unavailable,
     updateProject: unavailable,
@@ -435,10 +497,25 @@ function window_() {
     setRole: unavailable,
     archive: unavailable,
     move: unavailable,
-    preview: unavailable,
+    preview:
+      repos || pullApi
+        ? async (id) => {
+            const folder = project.folders.find((f) => f.id === id);
+            if (!folder) return unavailable();
+            return { folder, busy_chats: [] };
+          }
+        : unavailable,
     folderMatches: fixtureFolderMatches(snapshot),
     createChat: unavailable,
   };
+  if (pullApi) pullApi.preview = async (input) => worktreeChatApi.preview(input);
+  if (repos || pullApi)
+    worktreeChatApi.preview = async () => ({
+      type: "not_git_repository",
+      folder: "C:/Projects/storefront",
+      message: "The chat works in this folder.",
+      chip: { mode: "direct", starting_branch: null, branch: null, label: "This folder" },
+    });
   worktreeRecoveryApi.list = async () => [];
   const tell = (core: Core) => {
     for (const { onUpdate } of base.statusChannels)
@@ -486,21 +563,24 @@ function Calm() {
   return (
     <>
       <Kept away={settings} className="app-view">
-        <ChatsScreen
-          active={!settings}
-          app={fixture.app}
-          transport={fixture.transport}
-          workspace={fixture.workspace}
-          info={info}
-          setup={fixture.setup}
-          openChatRequest={open}
-          onSettings={() => setSettings(true)}
-          onDashboard={() => {}}
-          onAutomations={() => {}}
-          onCustomize={() => {}}
-          onDiagnostics={() => {}}
-          onRecoveryDismissed={() => {}}
-        />
+        <PullsContext.Provider value={pullApi ?? null}>
+          <ChatsScreen
+            pulls={pullApi}
+            active={!settings}
+            app={fixture.app}
+            transport={fixture.transport}
+            workspace={fixture.workspace}
+            info={info}
+            setup={fixture.setup}
+            openChatRequest={open}
+            onSettings={() => setSettings(true)}
+            onDashboard={() => {}}
+            onAutomations={() => {}}
+            onCustomize={() => {}}
+            onDiagnostics={() => {}}
+            onRecoveryDismissed={() => {}}
+          />
+        </PullsContext.Provider>
       </Kept>
       {settings ? (
         <SettingsScreen

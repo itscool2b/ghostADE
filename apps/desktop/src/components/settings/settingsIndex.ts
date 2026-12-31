@@ -21,6 +21,7 @@ export type Page =
   | "instructions"
   | "memory"
   | "experiments"
+  | "extensions"
   | "remote"
   | "privacy"
   | "about";
@@ -28,7 +29,7 @@ export type Page =
 export const PAGE_GROUPS: readonly (readonly Page[])[] = [
   ["general", "appearance", "chats", "voice", "shortcuts"],
   ["agents", "factory", "plugins", "instructions", "memory"],
-  ["browser", "mobile", "game", "terminal"],
+  ["browser", "mobile", "game", "terminal", "extensions"],
   ["remote"],
   ["experiments", "privacy", "about"],
 ];
@@ -46,6 +47,7 @@ export const PAGE_LABELS: Readonly<Record<Page, string>> = {
   mobile: "Mobile",
   game: "Game",
   terminal: "Terminal",
+  extensions: "Extensions",
   instructions: "Instructions",
   memory: "Project memory",
   experiments: "Experiments",
@@ -72,6 +74,7 @@ export const PAGE_LEADS: Readonly<Record<Page, string | null>> = {
   browser: "The browser beside your chats, and the tools agents use it with.",
   mobile: "The phone beside your chats, and the tools agents use it with.",
   game: "The game beside your chats, and the tools agents play it with.",
+  extensions: "Local programs that add commands and react to chat activity.",
   terminal: "The terminal agents run commands in, the tools they use it with, and its text.",
   remote: "Reach this computer's chats from your phone, your assistants and your automations.",
   experiments:
@@ -87,9 +90,17 @@ export interface SettingEntry {
   readonly page: Page;
   readonly title: string;
   readonly words?: string;
+  /** The row that makes this choice available while it is hidden. */
+  readonly fallback?: string;
 }
 
 export const SETTINGS_INDEX: readonly SettingEntry[] = [
+  {
+    page: "experiments",
+    title: "Extensions",
+    words: "programs commands add ons github automation local permissions activity install",
+  },
+  { page: "extensions", title: "Installed", words: "manage extensions remove command update" },
   {
     page: "experiments",
     title: "Software Factory",
@@ -101,10 +112,36 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
     title: "Software Factory rules",
     words: "who does what routing agents models thinking kinds of work",
   },
+  {
+    page: "general",
+    title: "Quick window",
+    words: "shortcut hotkey global start anywhere message screen capture",
+  },
+  {
+    page: "general",
+    title: "Start a chat from anywhere",
+    words: "quick window shortcut hotkey global message screen capture",
+  },
+  {
+    page: "general",
+    title: "Shortcut",
+    fallback: "Start a chat from anywhere",
+    words: "quick window keyboard keys hotkey global anywhere",
+  },
   { page: "general", title: "Agent", words: "default new chat harness" },
   { page: "general", title: "Model", words: "default new chat" },
+  {
+    page: "general",
+    title: "Speed",
+    fallback: "Model",
+    words: "fast ultrafast standard priority service tier default",
+  },
   { page: "general", title: "Thinking", words: "effort reasoning level default" },
-  { page: "general", title: "Autonomy", words: "permissions ask auto-edit full auto approve" },
+  {
+    page: "general",
+    title: "Autonomy",
+    words: "permissions access ask auto-edit allow edits full auto approve",
+  },
   { page: "general", title: "Notifications", words: "alerts background finished" },
   { page: "general", title: "Sounds", words: "audio chime tone finished needs you" },
   { page: "general", title: "Keep awake", words: "sleep power" },
@@ -135,13 +172,29 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   { page: "appearance", title: "Text size", words: "font density compact comfortable" },
   {
     page: "chats",
+    title: "Saved prompts",
+    words: "templates blanks import export markdown reuse slash",
+  },
+  {
+    page: "chats",
     title: "Open new chats in",
     words: "terminal tui gui interface claude code codex own cli new chat default",
   },
   {
     page: "chats",
+    title: "Project checks",
+    words:
+      "run tests build automatic commands send failures back project settings page pictures screenshots",
+  },
+  {
+    page: "chats",
     title: "Keep steps open",
     words: "worked for fold folding thinking tools interim messages",
+  },
+  {
+    page: "chats",
+    title: "Import chats",
+    words: "chat history bring in old conversations agents saved folders",
   },
   {
     page: "chats",
@@ -159,6 +212,11 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
     title: "Open files in",
     words: "editor cursor vs code visual studio zed jetbrains intellij line links",
   },
+  {
+    page: "chats",
+    title: "Where chats without a folder keep their files",
+    words: "no folder no project new chat home place path directory ghost scratch",
+  },
   { page: "voice", title: "Dictation", words: "speech voice talk parakeet transcribe" },
   {
     page: "voice",
@@ -171,8 +229,9 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   { page: "agents", title: "Agents", words: "install update claude code codex pi cursor harness" },
   {
     page: "agents",
-    title: "Continue on another account",
-    words: "usage limit rate limit accounts switch automatically auto continue out of usage",
+    title: "When a usage limit stops a chat",
+    words:
+      "usage limit rate limit reset wait go on resume later accounts another account switch automatically auto continue out of usage",
   },
   {
     page: "factory",
@@ -313,6 +372,16 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
     title: "Copy into new worktree chats",
     words: "worktree gitignored local instruction files",
   },
+  {
+    page: "instructions",
+    title: "Rules from your chats",
+    words: "look for repeat again habits preferences learn suggest propose messages last 30 days",
+  },
+  {
+    page: "instructions",
+    title: "Agent that reads your messages",
+    words: "read by rules model small haiku mini cost",
+  },
   { page: "memory", title: "Project memory", words: "context notes shared" },
   {
     page: "memory",
@@ -343,16 +412,81 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   {
     page: "remote",
     title: "Devices",
-    words: "paired phone browser remove unpair remote switch saved Claude accounts permissions",
+    words:
+      "paired phone browser remove unpair remote switch saved Claude accounts permissions test notifications",
   },
-  { page: "remote", title: "Link a bot", words: "grok bot mcp connector assistant remote" },
-  { page: "remote", title: "Bots", words: "linked bot remove level full control remote" },
+  {
+    page: "remote",
+    title: "Link a bot",
+    words: "grok bot muse instinct hermes openclaw poke dots claude mcp connector assistant remote",
+  },
+  {
+    page: "remote",
+    title: "Bots",
+    words:
+      "linked bot remove renew level full control remote daily brief morning webhook call back agents may ask it assistant question daily limit activity permissions projects pause resume shipping approve read only",
+  },
   {
     page: "remote",
     title: "New automation",
-    words: "automation webhook hook trigger ci github alert issue remote",
+    words: "automation webhook hook trigger ci github alert issue remote schedule timer cron daily",
   },
-  { page: "remote", title: "Automations", words: "automation webhook address remove renew remote" },
+  {
+    page: "remote",
+    title: "Automations",
+    words:
+      "automation webhook address remove renew remote schedule scheduled recurring every morning",
+  },
+  {
+    page: "remote",
+    title: "Add a computer",
+    words: "another other second machine server desktop laptop pair link connect remote",
+  },
+  {
+    page: "remote",
+    title: "Computers",
+    words: "another other machine server desktop laptop open remove paired sidebar remote",
+  },
+  {
+    page: "privacy",
+    title: "Chat storage",
+    words: "disk space database size measurements tools messages",
+  },
+  {
+    page: "privacy",
+    title: "Space from deleted chats",
+    words: "make room database file shrink compact",
+  },
+  { page: "privacy", title: "Agent logs", words: "clear logs delete diagnostic disk" },
+  {
+    page: "terminal",
+    title: "Use ghost in a terminal",
+    words: "command line cli shell path scripts acp",
+  },
+  {
+    page: "terminal",
+    title: "Agents in a chat may use it",
+    fallback: "Use ghost in a terminal",
+    words: "agents command line terminal acp",
+  },
+  {
+    page: "terminal",
+    title: "Command location",
+    fallback: "Use ghost in a terminal",
+    words: "ghost terminal cli copy path",
+  },
+  {
+    page: "terminal",
+    title: "Add the command to your shell",
+    fallback: "Use ghost in a terminal",
+    words: "ghost terminal cli shell path",
+  },
+  {
+    page: "terminal",
+    title: "Another command comes first",
+    fallback: "Use ghost in a terminal",
+    words: "ghost terminal shell path collision",
+  },
   { page: "privacy", title: "Data folder", words: "files location storage" },
   { page: "privacy", title: "What stays on this device", words: "privacy local audio" },
   {

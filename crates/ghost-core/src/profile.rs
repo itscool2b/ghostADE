@@ -42,7 +42,7 @@ use crate::time::now_millis;
 pub const LOCAL_PROFILE_ID: &str = "local";
 
 const PROFILE_FILE: &str = "profile.json";
-const DB_FILE: &str = "aura.db";
+pub(crate) const DB_FILE: &str = "aura.db";
 const ATTACHMENTS_DIR: &str = "attachments";
 const CHECKPOINTS_DIR: &str = "checkpoints";
 const LOGS_DIR: &str = "logs";
@@ -67,6 +67,14 @@ const DEFAULT_DISPLAY_NAME: &str = "Local";
 enum StoredKind {
     Local,
     Account,
+}
+
+/// Whether `dir` is a folder a removed Ghost account left: never opened, changed or deleted.
+pub(crate) fn left_by_an_account(dir: &Path) -> bool {
+    matches!(
+        fsutil::read_json::<StoredMeta>(&dir.join(PROFILE_FILE)),
+        JsonFile::Valid(meta) if meta.kind == StoredKind::Account
+    )
 }
 
 /// `profile.json` as stored, before its kind is checked.

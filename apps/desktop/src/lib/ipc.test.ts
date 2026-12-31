@@ -236,7 +236,7 @@ describe("the chat command wrappers", () => {
     // A command without arguments sends an empty object.
     expect(calls.map(({ cmd, payload }) => ({ cmd, payload: payload ?? {} }))).toEqual([
       { cmd: "chats_list", payload: {} },
-      { cmd: "chat_create", payload: { agentId: "mock", folder: "/code/app" } },
+      { cmd: "chat_create", payload: { agentId: "mock", folder: "/code/app", start: null } },
       { cmd: "chat_detach", payload: { subscriptionId: "sub-1" } },
       { cmd: "chat_history", payload: { chatId: "c1", beforeSeq: 40, maxBytes: null } },
       { cmd: "chat_lists", payload: { chatId: "c1" } },

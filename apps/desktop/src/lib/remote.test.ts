@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { RemoteDevice, RemoteStatus } from "../bindings";
-import { lightWords, linkTone } from "./remote";
+import type { RemoteDevice, RemotePlan, RemoteStatus } from "../bindings";
+import { lightWords, linkLabel, linkTone } from "./remote";
 
 const device = (id: string, name: string, connected: boolean): RemoteDevice => ({
   id,
@@ -34,6 +34,49 @@ describe("the remote access light", () => {
     expect(linkTone(away)).toBe("amber");
     expect(lightWords(status({ enabled: false, link: { state: "off" } }))).toBe(
       "Remote access is off",
+    );
+  });
+
+  it("does not say this computer can be reached while the account has no place for it", () => {
+    const plan: RemotePlan = {
+      required: false,
+      signed_in: true,
+      settled: true,
+      name: "free",
+      limit: 2,
+      computers: 2,
+      no_room: true,
+      paused: ["a"],
+      pairing_paused: false,
+    };
+    const refused = status({ plan });
+    expect(linkLabel(refused)).toBe(
+      "Not reachable right now: your plan has no room for this computer.",
+    );
+    expect(lightWords(refused)).toBe(
+      "Remote access: not reachable, your plan has no room for this computer",
+    );
+    expect(linkTone(refused)).toBe("amber");
+    const unchecked = status({ plan: { ...plan, computers: null } });
+    expect(linkLabel(unchecked)).toBe("Not reachable right now: Ghost could not check your plan.");
+    expect(lightWords(unchecked)).toBe(
+      "Remote access: not reachable, Ghost could not check your plan",
+    );
+    // In the last place, or with a relay that has not answered yet, it is as it always was.
+    for (const fine of [
+      { ...plan, no_room: false, paused: [] },
+      { ...plan, settled: false },
+      null,
+    ]) {
+      expect(linkTone(status({ plan: fine }))).toBe("green");
+      expect(linkLabel(status({ plan: fine }))).toBe(
+        "On. This computer can be reached by the devices and bots below.",
+      );
+    }
+    // Off is off, and a relay that is away is said to be away.
+    expect(linkLabel(status({ plan, enabled: false }))).toMatch(/^Off\./);
+    expect(lightWords(status({ plan, link: { state: "connecting" } }))).toBe(
+      "Remote access: connecting",
     );
   });
 

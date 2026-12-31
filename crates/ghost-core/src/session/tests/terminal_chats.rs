@@ -1,7 +1,7 @@
 //! Terminal chats: a chat opened in its agent's own interface, prepared as a start would be.
 use super::*;
 
-fn claude_rig() -> Rig {
+pub(super) fn claude_rig() -> Rig {
     claude_rig_with(Vec::new())
 }
 
@@ -15,7 +15,7 @@ fn claude_rig_with(drivers: Vec<ScriptedDriver>) -> Rig {
 }
 
 /// A home folder for the next rig built on this thread, where Claude Code's files go.
-fn with_home(build: impl FnOnce() -> Rig) -> (tempfile::TempDir, Rig) {
+pub(super) fn with_home(build: impl FnOnce() -> Rig) -> (tempfile::TempDir, Rig) {
     let home = tempfile::tempdir().unwrap();
     let variable = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
     RIG_ENV.with(|extra| {
@@ -40,7 +40,7 @@ fn session_arg<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
     args.iter().find_map(|a| a.strip_prefix(flag))
 }
 
-fn argv(opened: &TerminalOpened) -> Vec<String> {
+pub(super) fn argv(opened: &TerminalOpened) -> Vec<String> {
     opened
         .spec
         .launch
@@ -407,7 +407,7 @@ async fn a_grok_terminal_names_its_session_brings_its_turns_back_and_resumes_it_
 }
 
 /// The chat's user messages and answers, in order, from its saved history.
-async fn conversation(rig: &Rig, chat: &str) -> Vec<String> {
+pub(super) async fn conversation(rig: &Rig, chat: &str) -> Vec<String> {
     let page = rig.manager.history(chat, u32::MAX, None).await.unwrap();
     page.items
         .iter()
@@ -420,7 +420,7 @@ async fn conversation(rig: &Rig, chat: &str) -> Vec<String> {
 }
 
 /// Waits until the chat can open its terminal again: the last one has finished ending.
-async fn reopened(rig: &Rig, chat: &str) -> TerminalOpened {
+pub(super) async fn reopened(rig: &Rig, chat: &str) -> TerminalOpened {
     for _ in 0..2000 {
         if let Ok(opened) = rig.manager.open_terminal(chat).await {
             return opened;

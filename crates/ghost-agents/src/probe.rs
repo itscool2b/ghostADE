@@ -54,7 +54,7 @@ impl Detection {
         }
     }
 
-    fn broken(reason: String) -> Detection {
+    pub(crate) fn broken(reason: String) -> Detection {
         Detection {
             installation: None,
             availability: Availability::Broken { reason },
@@ -336,6 +336,28 @@ fn command_name(program: &Path) -> String {
     )
 }
 
+const GROK_ALIAS: &str = "This cursor-agent command starts Grok Build. Choose Grok Build instead.";
+
+pub(super) fn grok_alias(availability: &Availability) -> bool {
+    matches!(availability, Availability::Missing { reason } if reason == GROK_ALIAS)
+}
+
+/// The unified installer can link cursor-agent to agent-host or install the same binary under
+/// several names. A vendor version is evidence even for a copy with no link to follow.
+fn grok_identity(printed: &str, resolved: &Path, windows: bool) -> bool {
+    let first = printed.split_whitespace().next().unwrap_or_default();
+    if first.eq_ignore_ascii_case("grok") && parse_version(printed).is_some() {
+        return true;
+    }
+    let path = crate::candidates::key(resolved, windows).replace('\\', "/");
+    let Some((folder, file)) = path.rsplit_once('/') else {
+        return false;
+    };
+    (folder.ends_with("/.grok/downloads") && file.starts_with("agent-host-"))
+        || (folder.ends_with("/.grok/bin")
+            && matches!(file, "grok" | "grok.exe" | "agent-host" | "agent-host.exe"))
+}
+
 /// A reviewed candidate is probed directly, without rewriting PATH or its helper resolution.
 pub(crate) async fn detect_at(
     spec: &AgentSpec,
@@ -351,6 +373,27 @@ pub(crate) async fn detect_at(
         return Detection::missing("The selected executable is no longer available. Choose another installation or use the default.".into());
     }
     let mut detected = detect_inner(spec, env, registry, adapters_dir, candidate, own_node).await;
+    // Only a confirmed alias may be skipped on PATH. An explicit selection is never replaced.
+    if spec.id == "cursor" && candidate.is_none() && grok_alias(&detected.availability) {
+        let default = find_program("cursor-agent", &env.vars);
+        for alternative in crate::candidates::paths(spec, &env.vars, cfg!(windows)).0 {
+            if default.as_ref() == Some(&alternative.path) {
+                continue;
+            }
+            detected = detect_inner(
+                spec,
+                env,
+                registry,
+                adapters_dir,
+                Some(&alternative.path),
+                own_node,
+            )
+            .await;
+            if !grok_alias(&detected.availability) {
+                break;
+            }
+        }
+    }
     if let Availability::Ready {
         version: Some(version),
         path,
@@ -378,6 +421,8 @@ async fn detect_inner(
     own_node: bool,
 ) -> Detection {
     match &spec.recipe {
+        // The detector answers for these itself (`detect/added.rs`).
+        Recipe::Added => Detection::missing(crate::added::GONE.into()),
         Recipe::Builtin => Detection {
             installation: None,
             availability: Availability::Ready {
@@ -564,6 +609,20 @@ async fn detect_inner(
                 Ok(printed) => printed,
                 Err(reason) => return Detection::broken(reason),
             };
+            if spec.id == "cursor" {
+                let original = path.clone();
+                let resolved = tokio::task::spawn_blocking(move || std::fs::canonicalize(original))
+                    .await
+                    .ok()
+                    .and_then(Result::ok);
+                if grok_identity(
+                    &printed,
+                    resolved.as_deref().unwrap_or(&path),
+                    cfg!(windows),
+                ) {
+                    return Detection::missing(GROK_ALIAS.into());
+                }
+            }
             let version = match qualified_version(&printed, min_version, *major) {
                 Ok(version) => version,
                 Err(reason) => return Detection::broken(format!("{}: {reason}", spec.name)),
@@ -724,6 +783,42 @@ mod tests {
 
     use super::*;
     use crate::catalog::get;
+
+    #[test]
+    fn unified_version_precedes_compatibility_version_and_has_no_ceiling() {
+        for version in ["1.0.122", "2.0.31", "3.0.0"] {
+            let printed = format!("grok {version} (abcdef, public 1.0.122) [unified]");
+            assert_eq!(
+                qualified_version(&printed, "1.0.70", None).unwrap(),
+                version
+            );
+            for (path, windows) in [
+                ("/home/me/bin/cursor-agent", false),
+                (r"C:\bin\cursor-agent.exe", true),
+            ] {
+                assert!(grok_identity(&printed, Path::new(path), windows));
+                assert!(!grok_identity(
+                    "2026.11.27-a03b2f",
+                    Path::new(path),
+                    windows
+                ));
+            }
+        }
+        for (path, windows) in [
+            (
+                "/home/me/.grok/downloads/agent-host-2.0.31-linux-x86_64",
+                false,
+            ),
+            (r"C:\Users\me\.Grok\Bin\GROK.EXE", true),
+        ] {
+            assert!(grok_identity("2.0.31", Path::new(path), windows));
+        }
+        assert!(!grok_identity(
+            "2026.12.29",
+            Path::new("/home/me/.grok/bin/cursor-agent"),
+            false
+        ));
+    }
 
     fn claude_binary() -> UserBinary {
         match &get("claude-acp").expect("claude").recipe {

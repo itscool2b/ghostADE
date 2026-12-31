@@ -115,6 +115,81 @@ describe("the transcript reducer", () => {
     expect(initial.items.get("user:steer")).toMatchObject({ steering: { state: "pending" } });
   });
 
+  it("takes a message out of the turn that did not read it, once it stands somewhere else", () => {
+    const status = (
+      state: Extract<GhostEvent, { type: "steering_status" }>["state"],
+      step?: "waiting" | "moved",
+    ): GhostEvent => ({
+      type: "steering_status",
+      message_id: "steer",
+      state,
+      detail: step === "moved" ? "Claude Code answers this in a turn of its own." : null,
+      ...(step ? { step } : {}),
+    });
+    const sent = numbered([
+      [null, ev.turnStarted("first", "p1")],
+      [null, ev.user("first.u", "Run the checks")],
+      [null, ev.message("m1", "Running them.")],
+      [null, status("pending")],
+      [null, ev.user("steer", "Skip the slow ones")],
+      [null, status("pending", "waiting")],
+    ]);
+    const waiting = build(sent);
+    expect(waiting.items.get("user:steer")).toMatchObject({
+      text: "Skip the slow ones",
+      steering: { state: "pending", step: "waiting" },
+    });
+    // The turn ends before the agent read it. It opens a turn of its own, and stands only there.
+    const after = numbered(
+      [
+        [null, ev.turnEnded("first")],
+        [null, status("rejected", "moved")],
+        [null, ev.turnStarted("second", "p2")],
+        [null, ev.user("second.u", "Skip the slow ones")],
+        [null, ev.message("m2", "Skipped.")],
+      ],
+      sent.length,
+    );
+    const moved = applyEntries(waiting, after);
+    expect(moved.items.has("user:steer")).toBe(false);
+    expect(keysOf(moved)).toEqual([
+      ["user:first.u", "message:m1"],
+      ["user:second.u", "message:m2"],
+    ]);
+    // Read back from the store, whole or with the turn cut in two, it is the same.
+    expect(keysOf(build([...sent, ...after]))).toEqual(keysOf(moved));
+    expect(build(after).items.has("user:steer")).toBe(false);
+    // What was on screen before stays as it was: the reducer changes nothing it handed out.
+    expect(waiting.items.has("user:steer")).toBe(true);
+    expect(keysOf(waiting)[0]).toContain("user:steer");
+  });
+
+  it("drops only the message that moved on from between the others of its turn", () => {
+    const moved = (id: string): GhostEvent => ({
+      type: "steering_status",
+      message_id: id,
+      state: "rejected",
+      detail: "It is in the queue.",
+      step: "moved",
+    });
+    const steer = (id: string): [string | null, GhostEvent][] => [
+      [null, { type: "steering_status", message_id: id, state: "pending", detail: null }],
+      [null, ev.user(id, `words of ${id}`)],
+    ];
+    const model = build(
+      numbered([
+        [null, ev.turnStarted("t1")],
+        ...steer("a"),
+        [null, ev.message("m1", "At it.")],
+        ...steer("b"),
+        [null, moved("a")],
+        [null, ev.message("m2", "Still at it.")],
+        [null, moved("nobody")],
+      ]),
+    );
+    expect(keysOf(model)).toEqual([["message:m1", "user:b", "message:m2"]]);
+  });
+
   it("keeps project memory attached to a message apart from the person's words", () => {
     const heading = "\n\nProject memory (Aura reference context, revision r1)\n";
     const attached = `${heading}Use this as project background. The request takes precedence.\n\n# Notes\nKeep the index\n`;
@@ -221,6 +296,15 @@ describe("the transcript reducer", () => {
       expect(steeringState(item, false)).toBe(state);
       expect(steeringState(item, true)).toBe(state === "pending" ? "unconfirmed" : state);
     }
+    // One the agent has is said for certain a moment after its turn ends: no scare until then.
+    const waiting = {
+      kind: "user" as const,
+      key: "user:steer",
+      text: "Visible instruction",
+      steering: { state: "pending" as const, detail: null, step: "waiting" as const },
+    };
+    expect(steeringState(waiting, false)).toBe("pending");
+    expect(steeringState(waiting, true)).toBe("pending");
   });
 
   it("groups turns by position and keeps items in the order they first appeared", () => {
@@ -520,6 +604,19 @@ describe("the transcript reducer", () => {
     const model = build(numbered([["t9", ev.turnEnded("t9", "cancelled")]], 40));
     expect(model.segments[0]).toMatchObject({ key: "turn:t9", partial: true });
     expect(model.segments[0]?.end?.stopReason).toBe("cancelled");
+  });
+
+  it("keeps the speed a turn ran at, and says nothing of an ordinary one", () => {
+    const model = build(
+      numbered([
+        ["t1", ev.turnStarted("t1")],
+        ["t1", ev.turnEnded("t1", "end_turn", { speed: "Fast" })],
+        ["t2", ev.turnStarted("t2")],
+        ["t2", ev.turnEnded("t2")],
+      ]),
+    );
+    expect(model.segments[0]?.end?.speed).toBe("Fast");
+    expect(model.segments[1]?.end).not.toHaveProperty("speed");
   });
 
   it("marks where unsaved rows are missing", () => {

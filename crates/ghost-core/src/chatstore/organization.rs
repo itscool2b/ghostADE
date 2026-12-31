@@ -17,6 +17,14 @@ use crate::ids::new_id;
 #[derive(Debug, Clone)]
 pub(crate) enum OrganizationCommand {
     Snapshot(WorkspaceFilter),
+    Repos {
+        id: String,
+        folders: Vec<String>,
+    },
+    Group {
+        group: String,
+        op: super::several::Change,
+    },
     CreateProject {
         id: String,
         input: ProjectInput,
@@ -49,6 +57,16 @@ pub(crate) enum OrganizationCommand {
         id: String,
         archived: bool,
     },
+    /// Sets a chat aside until then, or without a time until it needs the person. The chat's actor
+    /// says whether it may be.
+    SnoozeChat {
+        id: String,
+        until: Option<Millis>,
+    },
+    /// Brings a chat back that was set aside.
+    WakeChat {
+        id: String,
+    },
     /// Sets or clears the model a chat names for one kind of work. Validated by the caller.
     SetChatRole {
         id: String,
@@ -62,6 +80,7 @@ pub(crate) enum OrganizationCommand {
         preserves_folder: bool,
     },
     CreateChat {
+        repos: Option<Vec<String>>,
         id: String,
         folder_id: String,
         agent_id: String,
@@ -76,11 +95,22 @@ pub(crate) enum OrganizationCommand {
         agent_id: String,
         title: Option<String>,
     },
+    /// Chats without a folder: made, made a project, moved into one.
+    Loose(super::loose_chats::Command),
 }
 
 impl OrganizationCommand {
     pub(crate) fn is_read(&self) -> bool {
         matches!(self, Self::Snapshot(_))
+    }
+
+    /// The chat goes to another project or folder, so its agent must not run meanwhile.
+    pub(crate) fn moves(&self) -> bool {
+        match self {
+            Self::MoveChat { .. } => true,
+            Self::Loose(command) => command.moves(),
+            _ => false,
+        }
     }
 
     pub(crate) fn bytes(&self) -> usize {
@@ -91,6 +121,10 @@ impl OrganizationCommand {
                 + input.default_model.as_ref().map_or(0, String::len)
         };
         256 + match self {
+            Self::Repos { id, folders } => {
+                id.len() + folders.iter().map(String::len).sum::<usize>()
+            }
+            Self::Group { group, .. } => group.len() + 512,
             Self::Snapshot(filter) => filter.project_id.as_ref().map_or(0, String::len),
             Self::CreateProject {
                 id,
@@ -119,7 +153,10 @@ impl OrganizationCommand {
                 expected_path,
                 identity,
             } => folder_id.len() + expected_path.as_os_str().len() + identity.bytes(),
-            Self::PinChat { id, .. } | Self::ArchiveChat { id, .. } => id.len(),
+            Self::PinChat { id, .. }
+            | Self::ArchiveChat { id, .. }
+            | Self::SnoozeChat { id, .. }
+            | Self::WakeChat { id } => id.len(),
             Self::SetChatRole { id, choice, .. } => {
                 id.len()
                     + choice.as_ref().map_or(0, |choice| {
@@ -135,10 +172,16 @@ impl OrganizationCommand {
                 ..
             } => id.len() + project_id.len() + folder_id.as_ref().map_or(0, String::len),
             Self::CreateChat {
+                repos,
                 id,
                 folder_id,
                 agent_id,
-            } => id.len() + folder_id.len() + agent_id.len(),
+            } => {
+                id.len()
+                    + folder_id.len()
+                    + agent_id.len()
+                    + repos.iter().flatten().map(String::len).sum::<usize>()
+            }
             Self::CreateWorktreeChat {
                 id,
                 source_folder_id,
@@ -153,6 +196,7 @@ impl OrganizationCommand {
                     + agent_id.len()
                     + title.as_ref().map_or(0, String::len)
             }
+            Self::Loose(command) => command.bytes(),
         }
     }
 }
@@ -166,6 +210,7 @@ pub(crate) struct OrganizedChat {
     pub(crate) archived: bool,
     pub(crate) auto_archived_at: Option<i64>,
     pub(crate) roles: ChatRoles,
+    pub(crate) marks: ghost_protocol::workspace::ChatMarks,
 }
 
 #[derive(Debug)]
@@ -173,6 +218,8 @@ pub(crate) struct Organization {
     pub(crate) projects: Vec<ProjectSummary>,
     pub(crate) chats: Vec<OrganizedChat>,
     pub(crate) affected_id: Option<String>,
+    /// The chat as its actor starts from it, after a change that gave it another folder to work in.
+    pub(crate) load: Option<Box<super::ChatLoad>>,
 }
 
 pub(crate) fn execute(
@@ -181,8 +228,25 @@ pub(crate) fn execute(
     now: Millis,
     command: OrganizationCommand,
 ) -> rusqlite::Result<Organization> {
+    let mut load = None;
     let affected_id = match command {
+        OrganizationCommand::Repos { id, folders } => {
+            super::repos::save(conn, device, &id, &folders)?;
+            id
+        }
+        OrganizationCommand::Group { group, op } => {
+            super::several::change(conn, &group, op, now)?;
+            group
+        }
         OrganizationCommand::Snapshot(filter) => return snapshot(conn, device, &filter),
+        OrganizationCommand::Loose(command) => {
+            let moves = command.moves();
+            let id = super::loose_chats::execute(conn, device, now, command)?;
+            if moves {
+                load = rows::load_chat(conn, device, &id, 0)?.map(Box::new);
+            }
+            id
+        }
         OrganizationCommand::CreateProject {
             id,
             input,
@@ -195,7 +259,7 @@ pub(crate) fn execute(
             id
         }
         OrganizationCommand::UpdateProject { id, input } => {
-            changed(conn.execute("UPDATE projects SET name=?2,color=?3,default_agent=?4,default_model=?5,updated_at=?6,device_id=?7 WHERE id=?1 AND deleted=0", params![id,input.name,input.color,input.default_agent,input.default_model,now,device])?)?;
+            changed(conn.execute("UPDATE projects SET name=?2,color=?3,default_agent=?4,default_model=?5,updated_at=?6,device_id=?7 WHERE id=?1 AND deleted=0 AND loose=0", params![id,input.name,input.color,input.default_agent,input.default_model,now,device])?)?;
             id
         }
         OrganizationCommand::AddFolder {
@@ -226,6 +290,10 @@ pub(crate) fn execute(
                 "UPDATE chats SET pinned=?2,updated_at=?3,device_id=?4 WHERE id=?1 AND deleted=0",
                 params![id, pinned, now, device],
             )?)?;
+            // A chat one pins or puts away is not set aside any more.
+            if pinned {
+                super::snooze::forget(conn, &id)?;
+            }
             id
         }
         OrganizationCommand::ArchiveChat { id, archived } => {
@@ -233,6 +301,15 @@ pub(crate) fn execute(
                 "UPDATE chats SET archived=?2,auto_archived_at=NULL,updated_at=?3,device_id=?4 WHERE id=?1 AND deleted=0",
                 params![id, archived, now, device],
             )?)?;
+            super::snooze::forget(conn, &id)?;
+            id
+        }
+        OrganizationCommand::SnoozeChat { id, until } => {
+            super::snooze::set(conn, &id, now, until)?;
+            id
+        }
+        OrganizationCommand::WakeChat { id } => {
+            super::snooze::end(conn, device, &id, now)?;
             id
         }
         OrganizationCommand::SetChatRole { id, role, choice } => {
@@ -281,7 +358,11 @@ pub(crate) fn execute(
                         |row| row.get(0),
                     )?;
                     let has_session: bool = conn.query_row(
-                        "SELECT EXISTS(SELECT 1 FROM agent_sessions WHERE chat_id=?1)",
+                        concat!(
+                            "SELECT EXISTS(SELECT 1 FROM agent_sessions s JOIN chats c ON c.id=s.chat_id WHERE c.id=?1 AND NOT ",
+                            super::import::untouched!(),
+                            ")"
+                        ),
                         [&id],
                         |row| row.get(0),
                     )?;
@@ -311,12 +392,17 @@ pub(crate) fn execute(
             id
         }
         OrganizationCommand::CreateChat {
+            repos,
             id,
             folder_id,
             agent_id,
         } => {
+            super::loose_chats::refuse_its_folder(conn, &folder_id)?;
             let project_id: String = conn.query_row("SELECT pf.project_id FROM project_folders pf JOIN projects p ON p.id=pf.project_id JOIN folder_locations fl ON fl.folder_id=pf.id AND fl.device_id=?2 WHERE pf.id=?1 AND pf.deleted=0 AND p.deleted=0", params![folder_id,device], |row| row.get(0))?;
             conn.execute("INSERT INTO chats (id,project_id,folder_id,active_agent,created_at,updated_at,device_id,agent_host) VALUES (?1,?2,?3,?4,?5,?5,?6,'{\"type\":\"native\"}')", params![id,project_id,folder_id,agent_id,now,device])?;
+            if let Some(folders) = repos {
+                super::repos::save(conn, device, &id, &folders)?;
+            }
             id
         }
         OrganizationCommand::CreateWorktreeChat {
@@ -327,6 +413,7 @@ pub(crate) fn execute(
             agent_id,
             title,
         } => {
+            super::loose_chats::refuse_its_folder(conn, &source_folder_id)?;
             let project_id: String = conn.query_row("SELECT pf.project_id FROM project_folders pf JOIN projects p ON p.id=pf.project_id JOIN folder_locations fl ON fl.folder_id=pf.id AND fl.device_id=?2 WHERE pf.id=?1 AND pf.deleted=0 AND p.deleted=0", params![source_folder_id,device], |row| row.get(0))?;
             let folder_id = add_folder(conn, device, now, &project_id, &path)?;
             conn.execute("INSERT INTO chats (id,project_id,folder_id,title,title_source,active_agent,created_at,updated_at,device_id,agent_host) VALUES (?1,?2,?3,?4,CASE WHEN ?4 IS NULL THEN NULL ELSE 'manual' END,?5,?6,?6,?7,'{\"type\":\"native\"}')", params![id,project_id,folder_id,title,agent_id,now,device])?;
@@ -348,6 +435,7 @@ pub(crate) fn execute(
         },
     )?;
     result.affected_id = Some(affected_id);
+    result.load = load;
     Ok(result)
 }
 
@@ -361,13 +449,13 @@ fn changed(count: usize) -> rusqlite::Result<()> {
 
 fn project_exists(conn: &Connection, id: &str) -> rusqlite::Result<()> {
     conn.query_row(
-        "SELECT 1 FROM projects WHERE id=?1 AND deleted=0",
+        "SELECT 1 FROM projects WHERE id=?1 AND deleted=0 AND loose=0",
         [id],
         |_| Ok(()),
     )
 }
 
-fn update_identity(
+pub(super) fn update_identity(
     conn: &Connection,
     device: &str,
     now: Millis,
@@ -422,7 +510,7 @@ fn snapshot(
     device: &str,
     filter: &WorkspaceFilter,
 ) -> rusqlite::Result<Organization> {
-    let mut statement = conn.prepare("SELECT id,name,color,default_agent,default_model,created_at,updated_at FROM projects WHERE deleted=0 ORDER BY sort_key,name,id")?;
+    let mut statement = conn.prepare("SELECT id,name,color,default_agent,default_model,created_at,updated_at,loose FROM projects WHERE deleted=0 ORDER BY sort_key,name,id")?;
     let mut projects = statement
         .query_map([], |row| {
             Ok(ProjectSummary {
@@ -437,6 +525,7 @@ fn snapshot(
                 created_at: row.get(5)?,
                 updated_at: row.get(6)?,
                 folders: Vec::new(),
+                loose: row.get(7)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -502,12 +591,14 @@ fn snapshot(
             archived,
             auto_archived_at,
             roles: chat_roles(&mut roles, &id)?,
+            marks: super::marks::read(conn, &id)?,
         });
     }
     Ok(Organization {
         projects,
         chats,
         affected_id: None,
+        load: None,
     })
 }
 

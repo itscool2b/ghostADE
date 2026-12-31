@@ -5,6 +5,8 @@
 #![cfg(test)]
 #![allow(dead_code)]
 
+pub mod accounts;
+
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -22,8 +24,8 @@ use ghost_core::session::{
 };
 use ghost_core::store::Store;
 use ghost_drivers::driver::{
-    AgentDriver, DriverContext, DriverError, DriverEvent, DriverExit, DriverFactory, ReadyInfo,
-    ResumeOutcome, SessionSetup,
+    AgentDriver, DriverContext, DriverError, DriverEvent, DriverExit, DriverFactory, LoggedCommand,
+    ReadyInfo, ResumeOutcome, SessionSetup,
 };
 use ghost_drivers::testing::{ScriptHandle, ScriptedDriver, Step};
 use ghost_process::testing::{FakeAgentEnd, FakeSpawner};
@@ -36,7 +38,7 @@ use ghost_protocol::session::{
 };
 use ghost_protocol::{
     Capabilities, EventBatch, GhostEvent, PermissionOption, PermissionOptionKind,
-    PermissionRequest, SessionStatus, ToolKind,
+    PermissionRequest, PromptPart, QueueWait, SessionStatus, StopReason, ToolKind,
 };
 use ghost_protocol::{DriverKind, ErrorKind};
 use tokio::runtime::Handle;
@@ -621,4 +623,76 @@ pub async fn command(
 /// The events of `kind` in order.
 pub fn kinds(events: &[GhostEvent]) -> Vec<&'static str> {
     events.iter().map(GhostEvent::kind).collect()
+}
+
+/// Ready with interrupt support, as every real driver reports it.
+pub fn ready_interruptible(native: &str) -> DriverEvent {
+    let mut info = ready_info(native);
+    info.capabilities = Capabilities {
+        interrupt: true,
+        ..Capabilities::default()
+    };
+    DriverEvent::Ready(info)
+}
+
+pub fn ended(turn_id: &str, stop_reason: StopReason) -> DriverEvent {
+    DriverEvent::TurnEnded {
+        turn_id: turn_id.to_owned(),
+        stop_reason,
+        usage: None,
+        error: None,
+    }
+}
+
+/// What a view that joins now is told about the queue's wait.
+pub async fn wait_now(h: &Harness, chat: &str) -> Option<QueueWait> {
+    let attach = h
+        .manager
+        .attach(chat, Sink::new("wait-probe"))
+        .await
+        .expect("attach");
+    h.manager.detach(&attach.subscription_id);
+    attach.snapshot.session.queue_wait
+}
+
+/// Waits until a live frame says the queue's wait is `wanted`.
+pub async fn live_wait(sink: &Arc<Sink>, wanted: Option<QueueWait>) {
+    let what = format!("a live header saying the queue waits for {wanted:?}");
+    sink.wait_for(
+        &what,
+        |event| matches!(event, GhostEvent::SessionUpdated(info) if info.queue_wait == wanted),
+    )
+    .await;
+}
+
+/// The words of every prompt the driver received, in order.
+pub fn prompts(handle: &ScriptHandle) -> Vec<String> {
+    handle
+        .commands()
+        .into_iter()
+        .filter_map(|command| match command {
+            LoggedCommand::Prompt { parts, .. } => match parts.as_slice() {
+                [PromptPart::Text { text }] => Some(text.clone()),
+                other => panic!("one text part, got {other:?}"),
+            },
+            _ => None,
+        })
+        .collect()
+}
+
+/// A chat whose driver has reported `Ready` (with `ready`), attached to a recording view.
+pub async fn ready_chat(
+    h: &Harness,
+    handle: &ScriptHandle,
+    ready: DriverEvent,
+) -> (String, Arc<Sink>) {
+    let chat = h.chat().await;
+    handle.emit(ready);
+    h.status(&chat.id, SessionStatus::Ready).await;
+    let sink = Sink::new("main");
+    h.manager
+        .attach(&chat.id, sink.clone())
+        .await
+        .expect("attach");
+    (chat.id, sink)
 }

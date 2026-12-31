@@ -438,7 +438,7 @@ async function checkBar(page, colour) {
     assert.ok(await product.evaluate((el) => el.matches(":focus")));
   }
   await product.press("Enter");
-  assert.equal(await main.locator(".nav-group[open] a").count(), 16);
+  assert.equal(await main.locator(".nav-group[open] a").count(), 18);
   assert.equal(await ground(page), `${colour} 1`, "the open menu matches the page");
   await page.keyboard.press("Escape");
   assert.equal(await main.locator("details[open]").count(), 0);
@@ -849,7 +849,7 @@ async function still({ open, base, name }) {
   assert.equal(await page.locator(".hero-actions a:visible").count(), 2);
   assert.equal(await page.locator(".hero-actions .btn-primary").getAttribute("href"), "/#download");
   assert.equal(await page.locator(".hero-actions .btn-quiet").getAttribute("href"), "/#tour");
-  assert.equal(await page.locator("#faq summary:visible").count(), 10);
+  assert.equal(await page.locator("#faq summary:visible").count(), 14);
   assert.deepEqual(await page.locator("#faq h3").allTextContents(), [
     "Getting started",
     "Working with agents",
@@ -1055,7 +1055,7 @@ async function phone({ open, base, name }) {
   );
   const product = menu.locator("summary").first();
   await product.click();
-  assert.equal(await menu.locator(".nav-group[open] .nav-products a").count(), 16);
+  assert.equal(await menu.locator(".nav-group[open] .nav-products a").count(), 18);
   await product.click();
   await page.waitForFunction(() =>
     document
@@ -1156,6 +1156,23 @@ async function pages({ open, base, name }) {
       await audit(page, `${what} in ${scheme}`);
     }
   };
+  for (const path of ["bots", "compare", "from/conductor"]) {
+    await page.goto(`${base}/${path}`);
+    await page.locator("main h1").waitFor();
+    await holds(`guide ${path}`);
+    for (const [width, height] of [
+      [844, 390],
+      [1366, 620],
+      [3840, 2160],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await settled(page);
+      assert.ok(await sideways(page), `${path} at ${width}`);
+      if (width === 1366 && name === "chromium")
+        await page.screenshot({ path: join(artifacts, `guide-${path.replace("/", "-")}.png`) });
+    }
+    await page.setViewportSize({ width: 320, height: 640 });
+  }
   // The changelog page is built from CHANGELOG.md: by month, newest first, every change with
   // a link to its pull request, and it holds at the narrowest width.
   await page.goto(base);
@@ -2012,12 +2029,17 @@ async function scriptless({ open, base }) {
     javaScriptEnabled: false,
     colorScheme: "dark",
   });
+  for (const path of ["bots", "compare", "from/conductor"]) {
+    await page.goto(`${base}/${path}`);
+    assert.ok(await page.locator("main h1").isVisible());
+    assert.ok(await sideways(page));
+  }
   await page.goto(base);
   await homeAppearance(page, DARK);
   await page.emulateMedia({ colorScheme: "light" });
   await homeAppearance(page, LIGHT);
   assert.equal(await page.locator(".footer-top").getAttribute("href"), "#main");
-  assert.equal(await page.locator("#faq summary:visible").count(), 10);
+  assert.equal(await page.locator("#faq summary:visible").count(), 14);
   assert.equal(await page.locator("details.faq-item[open]").count(), 1);
   await opened(page);
   await checkOpening(page);

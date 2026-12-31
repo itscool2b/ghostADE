@@ -35,6 +35,16 @@
       "kind": "linux_x64_rpm",
       "file": "Ghost-0.1.0-1.x86_64.rpm",
       "signature": "Ghost-0.1.0-1.x86_64.rpm.sig"
+    },
+    {
+      "kind": "linux_x64_server",
+      "file": "ghost-serve_0.1.0_linux_x64.tar.gz",
+      "signature": "ghost-serve_0.1.0_linux_x64.tar.gz.sig"
+    },
+    {
+      "kind": "linux_arm64_server",
+      "file": "ghost-serve_0.1.0_linux_arm64.tar.gz",
+      "signature": "ghost-serve_0.1.0_linux_arm64.tar.gz.sig"
     }
   ]
 }

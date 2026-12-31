@@ -22,6 +22,9 @@ public enum HoldCause: String, LenientEnum {
     case workspaceRemoved = "workspace_removed"
     /// The agent reached its usage limit.
     case usageLimit = "usage_limit"
+    /// A linked bot held what waits.
+    case bot
+    case unconfirmed
     public static let fallback = HoldCause.error
 }
 
@@ -114,18 +117,28 @@ public struct QueueWaitView: Sendable, Hashable, Codable {
     /// More about it, for the head's tooltip.
     public var detail: String?
     public var action: QueueAction?
+    public var again: Bool
+    public var sends: SendWay
+    public var sendTip: String?
+    public var sendLine: String?
     /// A failure the person has to clear (drawn red), rather than a wait that passes.
     public var failed: Bool
 }
 
+public enum SendWay: String, LenientEnum {
+    case next
+    case intoTurn = "into_turn"
+    case stopsTurn = "stops_turn"
+    public static let fallback = SendWay.next
+}
+
 public struct QueueWaitContext: Sendable, Hashable, Codable {
-    /// The agent can interrupt a running turn (its capabilities say so, or are not known yet).
-    public var canInterrupt: Bool
+    public var sends: SendWay
     /// The missing folder is this chat's own worktree, which Recreate folder can bring back.
     public var canRecreate: Bool
 
-    public init(canInterrupt: Bool, canRecreate: Bool) {
-        self.canInterrupt = canInterrupt
+    public init(sends: SendWay, canRecreate: Bool) {
+        self.sends = sends
         self.canRecreate = canRecreate
     }
 }
@@ -138,6 +151,8 @@ private func heldText(_ after: HoldCause, _ agent: String) -> String {
     case .signIn: "Held until you sign in to \(agent)"
     case .workspaceRemoved: "Held while this project or folder is removed"
     case .usageLimit: "Held at \(agent)'s usage limit"
+    case .bot: "Held by a bot"
+    case .unconfirmed: "Held because \(agent) may have read it already"
     }
 }
 
@@ -148,7 +163,26 @@ public func queueWaitView(_ wait: QueueWait?, agent: String, context: QueueWaitC
     func view(_ text: String, _ action: QueueAction? = nil, _ detail: String? = nil, _ failed: Bool = false)
         -> QueueWaitView
     {
-        QueueWaitView(reason: wait.reason, text: text, detail: detail, action: action, failed: failed)
+        let again = wait == .held(after: .unconfirmed)
+        var tip: String?
+        var line: String?
+        if wait.reason == "finishing_turn" {
+            tip = "Goes at once. Nothing stops."
+            line = "Sent now, it goes at once. Nothing stops."
+        } else if wait.reason == "working" || wait.reason == "held" {
+            switch context.sends {
+            case .next: break
+            case .intoTurn:
+                tip = "Goes into the running turn. Nothing stops."
+                line = "Sent now, it goes into the running turn. Nothing stops."
+            case .stopsTurn:
+                tip = "Stops the turn and what \(agent) runs in the background, then sends this message"
+                line = "Stop and send ends the turn and what \(agent) runs in the background."
+            }
+        }
+        return QueueWaitView(
+            reason: wait.reason, text: text, detail: detail, action: action, again: again,
+            sends: context.sends, sendTip: tip, sendLine: line, failed: failed)
     }
     switch wait {
     case .setup(let state, let detail):
@@ -165,10 +199,8 @@ public func queueWaitView(_ wait: QueueWait?, agent: String, context: QueueWaitC
     case .working:
         return view(
             "\(agent) is still working",
-            context.canInterrupt ? .sendNow : nil,
-            context.canInterrupt
-                ? "Send now stops the current turn and sends the next message."
-                : "Your message goes when this turn ends.")
+            context.sends == .next ? nil : .sendNow,
+            "The next message goes when this turn ends.")
     case .finishingTurn:
         return view(
             "Waiting for \(agent) to finish its turn",
@@ -203,7 +235,9 @@ public func queueWaitView(_ wait: QueueWait?, agent: String, context: QueueWaitC
         return view(
             heldText(after, agent),
             .sendHeld,
-            "A held message waits for you, and every message after it waits behind it. Send it now, or discard it.")
+            after == .unconfirmed
+                ? "\(agent) did not say whether it read this message, so Ghost does not send it twice by itself. Read its answer, then send the message again or discard it."
+                : "A held message waits for you, and every message after it waits behind it. Send it now, or discard it.")
     case .unknown:
         return nil
     }

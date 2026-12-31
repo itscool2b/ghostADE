@@ -92,6 +92,8 @@ export interface PanelSnapshot {
 export interface TerminalRuntime {
   /** Shows the terminal inside `container`; the first call opens the view and starts the shell. */
   attach(container: HTMLElement): void;
+  /** Start a requested Run even while a different chat is visible. */
+  startDetached?(): Promise<void>;
   /** Takes the view out of the page. The shell keeps running and its output keeps arriving. */
   detach(): void;
   focus(): void;
@@ -249,6 +251,21 @@ export class TerminalPanels {
       const tab = this.#tabs.get(id);
       return tab?.purpose === "agent" && tab.status.state === "running";
     });
+  }
+
+  /** The terminal of a particular check, while its tab still exists in this chat. */
+  commandTab(chatId: string, terminalId: string): string | null {
+    const tab = this.#agentTabs.get(terminalId);
+    return tab && this.#tabs.get(tab)?.chatId === chatId ? tab : null;
+  }
+
+  /** Only reveal an existing command. A closed tab must never start a fresh shell. */
+  showCommand(chatId: string, terminalId: string): boolean {
+    const tab = this.commandTab(chatId, terminalId);
+    if (!tab) return false;
+    this.select(chatId, tab, false);
+    this.show(chatId);
+    return true;
   }
 
   /** Stops an agent tab's command and everything it started; its output stays in the tab. */

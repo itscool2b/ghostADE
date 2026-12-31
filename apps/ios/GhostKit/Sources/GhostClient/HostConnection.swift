@@ -54,6 +54,7 @@ public enum HostEvent: Sendable {
     case step(SessionStep)
     /// A session opened: the computer proved it holds the key.
     case ready(Ready)
+    case botAsk(BotAsking)
     /// A pairing link became a device. Save it before anything else.
     case paired(DeviceCredential, features: [String])
     case chat(ChatStatusUpdate)
@@ -553,6 +554,7 @@ public actor HostConnection {
             Task { await self.begin(ready, generation: current) }
         case .reply(let re, let result):
             settle(re, result)
+        case .botAsk(let value): emit.yield(.botAsk(value))
         case .chat(let update): emit.yield(.chat(update))
         case .frame(let batch): emit.yield(.frame(batch))
         case .lost(let chatId): emit.yield(.lost(chatId: chatId))

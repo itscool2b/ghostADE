@@ -1,0 +1,6 @@
+.extension-card-text {
+  max-block-size: 18vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

@@ -99,7 +99,8 @@ jobs:
           persist-credentials: false
       - name: Test the watch's scripts
         run: |
-          node --test .github/scripts/fake-model.test.mjs .github/scripts/acp-contract.test.mjs \n            .github/scripts/hermes-commands.test.mjs .github/scripts/hermes-report.test.mjs
+          node --test .github/scripts/fake-model.test.mjs .github/scripts/acp-contract.test.mjs \
+            .github/scripts/hermes-commands.test.mjs .github/scripts/hermes-report.test.mjs
           shellcheck -x .github/scripts/hermes-watch.sh
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1

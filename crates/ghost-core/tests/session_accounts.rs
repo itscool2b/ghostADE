@@ -5,55 +5,24 @@
 
 mod support;
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use ghost_core::agent_accounts::{AgentAccountsStore, TokenVault};
 use ghost_drivers::driver::{
-    DriverError, DriverEvent, DriverExit, LoggedCommand, ReadyInfo, ResumeOutcome,
+    DriverError, DriverEvent, DriverExit, LoggedCommand, ReadyInfo, SteerResult,
 };
 use ghost_drivers::testing::{CommandMatch, ScriptedDriver, Step};
 use ghost_process::EnvKey;
 use ghost_protocol::{
-    AccountSwitch, ErrorKind, GhostEvent, HoldCause, LimitKind, LimitWindow, PromptOrigin,
-    QueueWait, SessionStatus, StopReason, UsageLimit,
+    AccountSwitch, Capabilities, ErrorKind, GhostEvent, HoldCause, LimitKind, LimitWindow,
+    PromptOrigin, QueueWait, SessionStatus, StopReason,
 };
+use support::accounts::*;
 use support::*;
 
 const TOKEN: &str =
     "sk-ant-oat01-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-AA";
 const API_KEY: &str = "sk-ant-api03-the-person-s-own-key-for-other-tools";
-
-#[derive(Default)]
-struct Vault(Mutex<HashMap<String, String>>);
-
-impl Vault {
-    fn tokens(&self) -> std::sync::MutexGuard<'_, HashMap<String, String>> {
-        self.0
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-}
-
-impl TokenVault for Vault {
-    fn load(&self, account: &str) -> Result<Option<String>, String> {
-        Ok(self.tokens().get(account).cloned())
-    }
-    fn save(&self, account: &str, token: &str) -> Result<(), String> {
-        self.tokens().insert(account.into(), token.into());
-        Ok(())
-    }
-    fn remove(&self, account: &str) -> Result<(), String> {
-        self.tokens().remove(account);
-        Ok(())
-    }
-}
-
-#[cfg(test)]
-fn claude() -> ghost_agents::FixedAgent {
-    let spec = ghost_agents::get("claude").expect("Claude Code").clone();
-    ghost_agents::FixedAgent::new(spec, ready(), Some(launch()))
-}
 
 fn variable(setup: &ghost_drivers::driver::SessionSetup, name: &str) -> Option<String> {
     let key = EnvKey::from(name);
@@ -73,73 +42,6 @@ fn variable(setup: &ghost_drivers::driver::SessionSetup, name: &str) -> Option<S
         })
 }
 
-/// A reset far ahead, so a limit read back after a restart still applies.
-const RESETS: i64 = 4_102_444_800_000;
-
-fn limit() -> UsageLimit {
-    UsageLimit {
-        message: "You've hit your 5-hour limit · resets 5:30pm (America/New_York)".into(),
-        resets_at: Some(RESETS),
-        kind: None,
-        model: None,
-    }
-}
-
-/// A ready agent that resumed the session it was asked to: it holds the stopped prompt.
-fn resumed(native: &str) -> DriverEvent {
-    DriverEvent::Ready(ReadyInfo {
-        resumed: ResumeOutcome::Resumed,
-        ..ready_info(native)
-    })
-}
-
-fn resumed_step(native: &str) -> Step {
-    Step::Emit(resumed(native))
-}
-
-/// The limit turn: the prompt, the account's windows full, the agent's limit report, the turn
-/// ended by the limit. The process stays.
-fn limit_turn() -> Vec<Step> {
-    vec![
-        Step::Expect(CommandMatch::Prompt),
-        Step::Emit(limits(100.0)),
-        Step::Emit(DriverEvent::UsageLimit(limit())),
-        limit_end(),
-    ]
-}
-
-fn limit_end() -> Step {
-    Step::EndTurn {
-        stop_reason: StopReason::Error,
-        usage: None,
-        error: Some(DriverError {
-            kind: ErrorKind::UsageLimit,
-            message: limit().message,
-            detail: None,
-        }),
-    }
-}
-
-/// A finished turn on the next account, which reports room.
-fn done_turn() -> Vec<Step> {
-    vec![
-        Step::Expect(CommandMatch::Prompt),
-        Step::Emit(limits(3.0)),
-        Step::EndTurn {
-            stop_reason: StopReason::EndTurn,
-            usage: None,
-            error: None,
-        },
-    ]
-}
-
-/// A driver's script: it starts, comes up with `ready`, then plays `turn`.
-fn script(ready: Step, turn: Vec<Step>) -> Vec<Step> {
-    let mut steps = vec![Step::Spawn(launch()), ready];
-    steps.extend(turn);
-    steps
-}
-
 fn options() -> Options {
     let mut options = Options {
         agents: vec![claude()],
@@ -150,49 +52,6 @@ fn options() -> Options {
         .insert(EnvKey::from("ANTHROPIC_API_KEY"), API_KEY.into());
     options
 }
-
-/// Gives the harness an accounts store on `vault` and adds Work; returns Work's id.
-#[cfg(test)]
-async fn with_work(h: &Harness, vault: &Arc<Vault>) -> String {
-    let shared: Arc<dyn TokenVault> = vault.clone();
-    h.manager
-        .set_agent_accounts(Some(Arc::new(AgentAccountsStore::open(
-            &h.profile.dir,
-            Ok(shared),
-        ))));
-    h.manager
-        .add_agent_account("claude", "Work".into(), TOKEN.into())
-        .await
-        .expect("add")
-        .accounts[0]
-        .id
-        .clone()
-}
-
-/// The snapshot once the usage limit holds the prompt.
-#[cfg(test)]
-async fn held(h: &Harness, chat: &str) -> ghost_protocol::session::ChatSnapshot {
-    loop {
-        let attach = h
-            .manager
-            .attach(chat, Sink::new("held"))
-            .await
-            .expect("attach");
-        if attach.snapshot.queue.iter().any(|row| row.held) {
-            return attach.snapshot;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    }
-}
-
-fn prompt_text(command: &LoggedCommand) -> String {
-    match command {
-        LoggedCommand::Prompt { parts, .. } => format!("{parts:?}"),
-        other => panic!("not a prompt: {other:?}"),
-    }
-}
-
-const CONTINUATION: &str = "Your usage limit stopped the last turn";
 
 #[tokio::test(start_paused = true)]
 async fn a_device_changes_only_one_chat_and_checks_its_account_before_stopping() {
@@ -784,6 +643,8 @@ async fn a_limit_of_the_models_own_week_names_the_model() {
             }],
         },
         pending: None,
+        note: None,
+        unavailable: None,
     };
     let (first, _) = ScriptedDriver::new(vec![
         Step::Spawn(launch()),
@@ -816,27 +677,6 @@ async fn a_limit_of_the_models_own_week_names_the_model() {
     assert_eq!(limit.model.as_deref(), Some("Fable"));
 }
 
-fn limits(used: f64) -> DriverEvent {
-    DriverEvent::Event {
-        turn: None,
-        event: ghost_protocol::GhostEvent::LimitsUpdated {
-            windows: vec![LimitWindow {
-                label: "5 hours".into(),
-                used_percent: used,
-                resets_at: Some(RESETS),
-                kind: LimitKind::Session,
-                model: None,
-                active: used >= 100.0,
-                severity: if used >= 100.0 {
-                    ghost_protocol::LimitSeverity::Critical
-                } else {
-                    ghost_protocol::LimitSeverity::Normal
-                },
-            }],
-        },
-    }
-}
-
 /// A refused token on an added account names the account and offers no vendor sign-in, which
 /// would sign in the agent's own account instead; the stopped chat still says which account it was.
 #[tokio::test(start_paused = true)]
@@ -847,6 +687,7 @@ async fn a_refused_account_token_names_the_account_and_offers_no_vendor_sign_in(
         Step::Expect(CommandMatch::Prompt),
         Step::Emit(DriverEvent::AuthRequired(
             ghost_protocol::session::AuthPrompt {
+                methods: Vec::new(),
                 message: "Claude Code needs you to sign in again.".into(),
                 commands: vec![ghost_protocol::session::AuthCommand {
                     label: "Sign in to Claude Code".into(),
@@ -1051,6 +892,100 @@ async fn send_after_a_limit_continues_where_it_stopped() {
     assert_eq!(after.snapshot.session.usage_limit, None);
     assert!(after.snapshot.queue.is_empty());
     assert_eq!(h.factory.setups().len(), 1, "nothing started again");
+}
+
+/// A message sent into a turn whose arrival nobody could confirm waits for the person, on the next
+/// account too: the switch sends the continuation by itself, and not what the agent may have read.
+#[tokio::test(start_paused = true)]
+async fn a_message_the_agent_may_have_read_stays_held_on_the_next_account() {
+    let steerable = DriverEvent::Ready(ReadyInfo {
+        capabilities: Capabilities {
+            steer: true,
+            interrupt: true,
+            ..Capabilities::default()
+        },
+        ..ready_info("n1")
+    });
+    let (first, first_handle) = ScriptedDriver::new(script(
+        Step::Emit(steerable),
+        vec![Step::Expect(CommandMatch::Prompt)],
+    ));
+    let (second, second_handle) = ScriptedDriver::new(script(resumed_step("n1"), done_turn()));
+    let h = Harness::with(vec![first, second], options());
+    let vault = Arc::new(Vault::default());
+    let work = with_work(&h, &vault).await;
+    let chat = h.chat_with("claude").await;
+    let sink = Sink::new("main");
+    h.manager
+        .attach(&chat.id, sink.clone())
+        .await
+        .expect("attach");
+    h.status(&chat.id, SessionStatus::Ready).await;
+    let hello = h.manager.send(&chat.id, "hello".into()).await;
+    let hello = hello.expect("send").prompt_id;
+    let turn = prompt_turn(&first_handle).await;
+    let aside = h.manager.send(&chat.id, "aside".into()).await;
+    let aside = aside.expect("queue").prompt_id;
+    first_handle.set_steer_reply(SteerResult::Unconfirmed {
+        message: "No answer came.".into(),
+    });
+    let sent = h.manager.send_now(&chat.id, &aside).await;
+    assert!(sent.is_err(), "nobody knows whether it was read: {sent:?}");
+
+    first_handle.emit(limits(100.0));
+    first_handle.emit(DriverEvent::UsageLimit(limit()));
+    first_handle.emit(DriverEvent::TurnEnded {
+        turn_id: turn,
+        stop_reason: StopReason::Error,
+        usage: None,
+        error: Some(DriverError {
+            kind: ErrorKind::UsageLimit,
+            message: limit().message,
+            detail: None,
+        }),
+    });
+    sink.wait_for("the stopped prompt listed", |event| {
+        matches!(event, GhostEvent::PromptLifecycle { prompt_id, held: Some(true), .. } if *prompt_id == hello)
+    })
+    .await;
+    h.manager
+        .switch_chat_account(&chat.id, "claude", Some(work))
+        .await
+        .expect("switch");
+    let sent = prompt_text(&command(&second_handle, CommandMatch::Prompt).await);
+    assert!(sent.contains(CONTINUATION), "{sent}");
+    sink.wait_for("the continuation's turn over", |event| {
+        matches!(
+            event,
+            GhostEvent::TurnEnded {
+                stop_reason: StopReason::EndTurn,
+                ..
+            }
+        )
+    })
+    .await;
+    // Room for a message that would go by itself.
+    tokio::time::sleep(std::time::Duration::from_mins(5)).await;
+    assert_eq!(prompts(&second_handle).len(), 1, "nothing went after it");
+    let queue = h.queue(&chat.id).await;
+    let waiting: Vec<(&str, bool)> = queue
+        .iter()
+        .map(|row| (row.prompt_id.as_str(), row.held))
+        .collect();
+    assert_eq!(waiting, [(aside.as_str(), true)], "it waits, still held");
+    assert_eq!(
+        wait_now(&h, &chat.id).await,
+        Some(QueueWait::Held {
+            after: HoldCause::Unconfirmed
+        })
+    );
+    // The person sends it again, and it goes.
+    h.manager
+        .send_now(&chat.id, &aside)
+        .await
+        .expect("send it again");
+    let again = prompt_text(&command(&second_handle, CommandMatch::Prompt).await);
+    assert!(again.contains("aside"), "{again}");
 }
 
 /// The snapshot once the agent reported the usage limit, its turn still under way.

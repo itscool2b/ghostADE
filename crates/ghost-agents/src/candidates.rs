@@ -15,7 +15,7 @@ pub(crate) struct Candidate {
 
 pub(crate) fn paths(spec: &AgentSpec, env: &EnvMap, windows: bool) -> (Vec<Candidate>, bool) {
     let (program, variable, direct) = match &spec.recipe {
-        Recipe::Builtin => return (Vec::new(), false),
+        Recipe::Builtin | Recipe::Added => return (Vec::new(), false),
         Recipe::NativeBinary { user_binary, .. } | Recipe::NpmAdapter { user_binary, .. } => {
             (user_binary.program, Some(user_binary.env), true)
         }
@@ -121,8 +121,10 @@ pub(crate) fn key(path: &Path, windows: bool) -> String {
 
 /// Detect additions/removals, in-place updates, symlink retargeting and reviewed npm bin changes.
 /// Only file metadata and package manifests already used by launch qualification are inspected.
+/// `programs` are the ones of agents the person added.
 pub(crate) fn fingerprint(
-    specs: &[AgentSpec],
+    specs: &[&AgentSpec],
+    programs: &[PathBuf],
     env: &EnvMap,
     selected: &std::collections::BTreeMap<String, PathBuf>,
 ) -> u64 {
@@ -139,6 +141,9 @@ pub(crate) fn fingerprint(
     };
     for dir in directories(env, cfg!(windows)).into_iter().take(MAX_DIRS) {
         observe(&dir);
+    }
+    for program in programs {
+        observe(program);
     }
     for spec in specs {
         let (mut candidates, _) = paths(spec, env, cfg!(windows));
@@ -234,8 +239,8 @@ mod tests {
         let mut env = EnvMap::new();
         env.insert(EnvKey::from("PATH"), dir.path().into());
         let selected = Default::default();
-        let specs = [crate::get("pi").unwrap().clone()];
-        let before = fingerprint(&specs, &env, &selected);
+        let specs = [crate::get("pi").unwrap()];
+        let before = fingerprint(&specs, &[], &env, &selected);
         let path = dir.path().join(if cfg!(windows) { "pi.exe" } else { "pi" });
         std::fs::write(&path, "one").unwrap();
         #[cfg(unix)]
@@ -243,10 +248,10 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
         }
-        let added = fingerprint(&specs, &env, &selected);
+        let added = fingerprint(&specs, &[], &env, &selected);
         assert_ne!(before, added);
         std::fs::write(path, "two with different length").unwrap();
-        assert_ne!(added, fingerprint(&specs, &env, &selected));
+        assert_ne!(added, fingerprint(&specs, &[], &env, &selected));
     }
 
     #[test]
@@ -281,11 +286,11 @@ mod tests {
         symlink(&first, &entry).unwrap();
         let mut env = EnvMap::new();
         env.insert(EnvKey::from("PATH"), dir.path().into());
-        let specs = [crate::get("pi").unwrap().clone()];
-        let before = fingerprint(&specs, &env, &Default::default());
+        let specs = [crate::get("pi").unwrap()];
+        let before = fingerprint(&specs, &[], &env, &Default::default());
         std::fs::remove_file(&entry).unwrap();
         symlink(second, &entry).unwrap();
-        assert_ne!(before, fingerprint(&specs, &env, &Default::default()));
-        assert_eq!(paths(&specs[0], &env, false).0[0].path, entry);
+        assert_ne!(before, fingerprint(&specs, &[], &env, &Default::default()));
+        assert_eq!(paths(specs[0], &env, false).0[0].path, entry);
     }
 }

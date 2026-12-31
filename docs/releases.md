@@ -33,11 +33,10 @@ preserved, while CI explicitly selects its ad-hoc identity.
 
 ## Published builds and in-app updates
 
-The owner tests the finished change locally and explicitly approves it before push, pull
-request, remote checks, CI, release builds, merge, deployment or publication (16 December 2026).
-Use an isolated preview or development app for this review. If changes are requested, repeat
-the local review. After approval, run the checks, merge and publish once for the whole change.
-The update includes everything merged since the last release.
+Use an isolated preview or development app for local review. Follow the project's current
+approval instructions before pushing or triggering remote checks. After approval, run the
+checks, merge and publish once for the whole change. The update includes everything merged
+since the last release.
 
 ### How main reaches people
 
@@ -55,11 +54,12 @@ The update includes everything merged since the last release.
    workspace version in `Cargo.toml` stays as it is. People see the number as it is, "Ghost 0.2.1".
    Until 23 November 2026 the number was `0.1.N`, N the count of commits on main (the last was
    0.1.1787); the first chosen version, 0.2.0, is newer than all of those.
-3. **Four targets build with their updater signatures** including the
+3. **Four desktop targets build with their updater signatures** including the
    universal macOS app and DMG, Windows x64 and ARM64 NSIS installers, and the Linux AppImage, deb
    and rpm. The Mac job signs with Developer ID and verifies notarization for both the disk
    image and the updater app. On Windows, Tauri calls the Azure signing hook on the app
    before packaging and on the installer before it generates the updater signature.
+   Two more jobs build and sign the [standalone Linux server](#standalone-linux-server).
 4. **`ghost-release prepare` and `verify` check every byte.** They refuse a missing or doubled
    package, a package without its signature, a signature that does not verify against the trusted
    public key or is bound to another version, and a package built as another version. They write
@@ -68,11 +68,15 @@ The update includes everything merged since the last release.
 5. **The files become the GitHub release `v<VERSION>`**, marked the latest. The workflow then fetches
    `releases/latest/download/latest.json`, the address compiled into the app, and requires it to
    be this version's manifest byte for byte.
-6. **The download page follows**: the workflow commits `downloads.json` as
-   `apps/web/app/release-catalog.json` to main, and the site redeploys. A push made with the
-   workflow's own token starts no workflow, so it cannot publish again.
+6. **The download page follows.** The workflow commits `downloads.json` as
+   `apps/web/app/release-catalog.json` and the two verified server checksums as
+   `apps/web/public/server-release.txt`. The site deploys from that commit on main.
+   The workflow also tries to refresh [package manager files](#package-managers). A warning
+   here means those files still offer the previous release. The workflow's own push cannot
+   start another release.
 7. **The newest fifteen versions are kept.** Older `v` releases and their tags are deleted; a copy
-   that old updates straight to the newest. Hand-made releases (`build-…`) are left alone.
+   that old updates straight to the newest. Hand-made releases (`build-…`) are left alone. What this
+   means for winget is [below](#winget).
 
 What is new in a version is taken from `CHANGELOG.md`: the headlines of the lines added since the
 last published version (`.github/scripts/release-notes.mjs`). The date people see is the day it
@@ -301,12 +305,125 @@ A build made with `GHOST_UPDATER_CHANNEL=staging` reads
 `releases/download/staging/latest.json` and accepts packages only from `staging-v…` releases; a
 stable build accepts only `v…` ones. Nothing publishes to staging today.
 
+Publish also checks the Windows x64 upgrade on a fresh Windows runner with read-only access. It verifies both installers' timestamped publisher signatures, installs the previous public release and applies the signed candidate with the updater's flags. It checks the program, Start menu, uninstall entry and preserved profile data. This exercises the installation step. Downloading an update from a running app is a separate check.
+
+## Package managers
+
+Homebrew, Scoop and winget install the files of the GitHub release. `Publish` writes what each of
+them reads, in the step that commits the download page's list of files, so nobody keeps it up by
+hand. `.github/scripts/package-manifests.mjs` makes it from that list
+(`apps/web/app/release-catalog.json`) and from what the app says about itself (`tauri.conf.json`),
+once the hashes agree with the release's `SHA256SUMS`.
+
+| For | It reads | It installs |
+|---|---|---|
+| Homebrew | `Casks/ghost-ade.rb` | The disk image on macOS, the AppImage on x64 Linux |
+| Scoop | `bucket/ghost-ade.json` | The Windows setup, x64 or ARM64 |
+| winget | `packaging/winget/` | The same setup, once [winget's own repository](#winget) has the files |
+
+- **The addresses are the release's own.** The site's links count a download, so they never go in
+  these files.
+- **A failure here is a warning.** The release is public before these files are made. When they
+  cannot be made, they go on offering the version before, which is still online. CI then fails on
+  the next pull request and names the command that writes them:
+  `node .github/scripts/package-manifests.mjs`.
+- **A release may hold more files.** The generator takes the four it knows and passes over the rest.
+
+### What to type
+
+```sh
+# Homebrew, on macOS or x64 Linux. The first line is needed once.
+brew tap itscool2b/ghost https://github.com/itscool2b/ghostADE
+brew install --cask itscool2b/ghost/ghost-ade
+
+# Scoop, on Windows
+scoop install https://raw.githubusercontent.com/itscool2b/ghostADE/main/bucket/ghost-ade.json
+
+# Debian and Ubuntu, in the folder with the downloaded file
+sudo apt install ./Ghost_<version>_amd64.deb
+
+# Fedora
+sudo dnf install https://github.com/itscool2b/ghostADE/releases/download/v<version>/Ghost-<version>-1.x86_64.rpm
+```
+
+- The tap is this whole repository, about 110 MB. Its address has to be given: without one,
+  Homebrew looks for a repository called `homebrew-ghost`.
+- With a Ghost in Applications already, `brew install` stops. Add `--adopt`, and Homebrew takes
+  that copy over as it is.
+- Homebrew knows macOS by its whole releases, so it asks for 13 where Ghost asks for 13.3.
+- There is no apt or rpm repository, on purpose. It would need a signing key of its own and an index
+  served with every version, and an installed deb or rpm updates itself.
+
+### Updates stay Ghost's own
+
+Ghost updates itself wherever it came from, and each of them is told so:
+
+- **Homebrew** (`auto_updates`). On a Mac, `brew upgrade` compares the Ghost in Applications with
+  the cask. One that has updated itself stays, and Homebrew notes its version. One that is behind
+  is replaced: an open Ghost is asked to quit first, which ends what its chats are doing as the
+  Dock's Quit does, and is opened again afterwards. On Linux, Homebrew leaves Ghost to its own
+  update unless you name it or add `--greedy`.
+- **Scoop.** `scoop update ghost-ade` downloads the new setup and runs it only when Ghost is behind
+  and closed. `scoop hold ghost-ade` saves the download.
+- **winget** (`RequireExplicitUpgrade`). `winget upgrade --all` passes over Ghost. Named, it runs the
+  setup, which closes an open Ghost without asking.
+
+What each of them takes along when it uninstalls Ghost is in
+[uninstall.md](uninstall.md#package-managers).
+
+### winget
+
+winget reads one place, [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs). Until
+Ghost's files are there, winget does not know Ghost, so the website and the README name it only once
+they are. Nothing else waits for it. A person has to send them, because the author of a pull request
+there accepts Microsoft's contributor agreement:
+
+1. After a release, on main, run `winget validate packaging/winget`.
+2. In a fork of that repository, put the three files into `manifests/g/Ghost/GhostADE/<version>/` and
+   open a pull request.
+
+A version there installs for as long as its release is online, and `Publish` keeps the newest
+fifteen. Send a newer one before fifteen newer ones are out, or winget offers a file that is gone. A
+Ghost that is installed notices none of this: it updates itself.
+
+### Checking the files
+
+`.github/scripts/package-manifests.test.mjs` runs on CI and holds the committed files to what the
+generator makes of the committed list. After a change to the generator, let the package managers
+check them too. CI does not:
+
+```sh
+brew style itscool2b/ghost/ghost-ade
+brew audit --cask --strict --os=all --arch=all itscool2b/ghost/ghost-ade
+winget validate packaging/winget
+```
+
+## Standalone Linux server
+
+Publish builds `ghost-serve_<version>_linux_x64.tar.gz` and
+`ghost-serve_<version>_linux_arm64.tar.gz` on native Linux runners. The musl targets link
+TLS statically. The desktop keeps using its system libraries. Each archive holds one executable
+named `ghost`. The packaging step checks the ELF architecture, rejects a dynamic loader,
+compares the reported version to `VERSION` and compares the archived bytes to the input.
+The [installer test](../.github/scripts/server-install.test.mjs) uses a private home and
+loopback HTTP fixture before any signing credential is provided. Tauri's signer binds the
+version to each archive. The release tool verifies both signatures with the trusted public key.
+
+The download page and the two server hashes in `apps/web/public/server-release.txt` are
+published together. The [installer](../apps/web/public/install.sh) accepts only the native
+archive whose bytes match both that list and GitHub's SHA256SUMS. The installed server's
+`ghost serve update` also checks the detached signature, the signed version and the candidate's
+reported version before replacing the executable. The public updater key is embedded at build
+time. An optional daily check never restarts the service. See the
+[server guide](server.md) for installation, pairing, updates and removal.
+
 ## The release tool
 
 `ghost-release` (`crates/ghost-release`) is offline and fail-closed: no network, no private key, no
-platform signing. It accepts an explicit plan and a directory containing exactly the seven named
+platform signing. It accepts an explicit plan and a directory containing exactly the nine named
 package roles: a universal DMG, a universal `.app.tar.gz` updater, Windows x64 NSIS, Windows ARM64
-NSIS, and the Linux x64 AppImage, deb and rpm. The six updater packages (all but the DMG) need
+NSIS, the Linux x64 AppImage, deb and rpm, plus the two Linux server archives.
+The eight signed packages (all but the DMG) need
 their Tauri `.sig` files. The tool cannot tell whether a file's declared architecture matches the
 executable inside it; installing each package remains a separate check.
 
@@ -329,10 +446,13 @@ version. It streams the exact verified bytes into the new stage. Missing or inva
   architecture entries including the NSIS-specific target keys, and Linux entries for the AppImage
   (`linux-x86_64-appimage` and the plain `linux-x86_64`, which the updater reads for an AppImage),
   the deb (`linux-x86_64-deb`) and the rpm (`linux-x86_64-rpm`).
-- `downloads.json`, the website's catalog: the version, notes, each installer's link, size and
-  hash, `signed` (updater signatures), `windows_signed` (both Windows targets), `macos_notarized`
-  (both Mac packages) and `publisher_signed` (all platforms). Earlier catalogs keep warnings
-  for any missing platform checks.
+  Separate linux-x86_64-serve and linux-aarch64-serve entries are reserved for server archives.
+- `downloads.json`, the website's catalog, lists the version, notes, links, sizes and hashes.
+  `signed` means the updater signatures verified. `windows_signed` records Authenticode checks
+  on both Windows architectures. `macos_notarized` records the Mac app and disk image checks.
+  `publisher_signed` covers **every platform**, including Linux. It stays false when only
+  Windows and macOS have publisher signatures. The download page uses the individual flags
+  for platform instructions. Regenerate the catalog from the verified packages.
 - `SHA256SUMS` and `releases/<version>/SHA256SUMS`, covering package and detached-signature bytes.
 - `releases/<version>/`, with copied packages and signatures: the files of the GitHub release.
 - `release-plan.json` and `COMPLETE`, local preparation records that are not public release objects.
@@ -427,12 +547,11 @@ notarization and stapling, then prepare the stage from those final bytes.
 | Release route | `releases/latest/download/latest.json` serves the newest version's manifest; stable and staging tags stay separate; each package's bytes match its published checksum |
 | Final visuals and power | Real Windows/macOS screenshots, accessibility and keyboard review against the chosen references; unlocked native visible/minimized/background power measurements and warm-launch timing |
 
-What still needs things outside this repository: the owner's backup of the updater key, a
-publisher's signing identities if the warnings are ever to go, Windows ARM64 and both Mac
-architectures to install on, and an unlocked visible desktop for manual performance and privacy
-checks. An update installed by a published build on a real machine, on each system, is still to be
-seen: the checks so far cover the app's side against a loopback server and the published files
-against their checksums.
+Native verification also requires access to the signing identities, Windows ARM64 and
+both Mac architectures, and an unlocked desktop for performance and privacy checks.
+Keep a backup of the updater key outside the repository. A loopback update and checksum
+checks alone cannot establish that an installed copy can update on each system. Record
+the outcome of each upgrade from an earlier published build.
 
 The M2-M5 audit's reviewed non-Git initialization, project terminal/editor controls and
 capability-qualified extra folder forwarding are implemented and have focused local verification.
@@ -440,9 +559,9 @@ Readable chat export and portable folder resolution are also implemented with fo
 verification; their final integrated Windows/macOS qualification remains pending. The account
 lifecycle that stood here (recovery, passphrase storage, reset sync, device removal, Keep as Local
 and Local import) was removed with Ghost's accounts on 16 November 2026.
-Exact older-message native truncation/fork and Pi steering remain unsupported where the recorded
-protocol cannot safely identify the requested boundary; the visible reviewed handoff keeps the source
-conversation intact.
+Exact older-message native truncation/fork remains unsupported where the recorded protocol cannot
+safely identify the requested boundary; the visible reviewed handoff keeps the source conversation
+intact.
 
 Source references checked for this implementation:
 [Tauri Windows installers](https://v2.tauri.app/distribute/windows-installer/),

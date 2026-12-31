@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import type { ChatFolderContext } from "../../bindings";
 import { errorMessage } from "../../lib/errors";
 import { chatFolderContext } from "../../lib/ipc";
+import { ChatFolders } from "./FolderLine";
 
 export function FolderContext({
   chatId,
@@ -11,11 +12,13 @@ export function FolderContext({
   readonly chatId: string;
   readonly status: string;
 }) {
+  const [revision, setRevision] = useState(0);
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState<ChatFolderContext | null>(null);
   const [error, setError] = useState<string | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: status invalidates a previous driver generation's folder list.
   useEffect(() => {
+    void revision;
     if (!open) return;
     let active = true;
     setValue(null);
@@ -31,7 +34,7 @@ export function FolderContext({
     return () => {
       active = false;
     };
-  }, [chatId, status, open]);
+  }, [chatId, status, open, revision]);
   return (
     <div className="chat-folder-context">
       <button
@@ -48,7 +51,10 @@ export function FolderContext({
             {error}
           </p>
         ) : value ? (
-          <FolderContextView value={value} />
+          <>
+            <FolderContextView value={value} />
+            <ChatFolders chatId={chatId} onChange={() => setRevision((n) => n + 1)} />
+          </>
         ) : (
           <p role="status" className="ui-muted g-slow">
             Checking project folders…

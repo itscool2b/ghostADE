@@ -240,6 +240,7 @@ struct Harness {
     events: EventReceiver,
     end: FakeAgentEnd,
     run: tokio::task::JoinHandle<DriverExit>,
+    spawner: Arc<FakeSpawner>,
 }
 impl Harness {
     async fn start_with(setup: SessionSetup) -> Self {
@@ -249,7 +250,7 @@ impl Harness {
         let run = tokio::spawn(Box::new(CodexDriver::new()).run(DriverContext {
             commands,
             events,
-            spawner: Arc::new(Quiet(spawner)),
+            spawner: Arc::new(Quiet(Arc::clone(&spawner))),
             setup,
         }));
         let end = timeout(Duration::from_secs(2), ends.recv())
@@ -261,6 +262,7 @@ impl Harness {
             events: rx,
             end,
             run,
+            spawner,
         }
     }
     async fn start() -> Self {
@@ -331,6 +333,7 @@ impl Harness {
                 parts: vec![PromptPart::Text {
                     text: "hello".into(),
                 }],
+                speed: Default::default(),
             })
             .unwrap();
     }
@@ -1187,8 +1190,11 @@ async fn an_unanswered_callback_is_cancelled_before_turn_completion() {
     h.stop().await;
 }
 
+#[path = "tests/asker.rs"]
+pub(crate) mod asker;
 #[path = "tests/model_recovery.rs"]
 mod model_recovery;
+mod speed;
 
 #[tokio::test(start_paused = true)]
 async fn native_plan_uses_advertised_collaboration_and_builtin_instructions() {

@@ -11,9 +11,8 @@
 // checked in the image afterwards, unless `--without-media` says otherwise
 // (scripts/appimage-media.mjs).
 //
-// `--app-version <x.y.z>` builds the app as that version instead of the workspace's: the Publish
-// workflow numbers every build (0.1.N, N the number of commits on main), because an installed copy
-// offers an update only when the published version is higher than its own.
+// Publish passes the release number from VERSION as `--app-version <x.y.z>`. The workspace
+// version stays separate. Ghost offers an update only when the published version is higher.
 
 import { spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
@@ -24,6 +23,7 @@ import { builtImages, checkImage, imageDir, prepareMedia } from "./appimage-medi
 import { appVersion, releaseBuildEnv, requireUpdaterSigning } from "./build-env.mjs";
 import { ensureModels } from "./dictation-models.mjs";
 import { tauri } from "./disk-image.mjs";
+import { stageCommand } from "./terminal-bundle.mjs";
 
 const signingScript = fileURLToPath(new URL("./macos-signing.sh", import.meta.url));
 const args = process.argv.slice(2);
@@ -108,6 +108,8 @@ if (process.platform === "darwin" && !env.APPLE_SIGNING_IDENTITY) {
     process.exit(lookup.status ?? 1);
   }
 }
+
+if (process.platform === "win32") stageCommand(args, env, repoRoot, windows >= 0);
 
 // Sound and video in a Linux AppImage: the plugins are staged now, before the long build.
 let media;

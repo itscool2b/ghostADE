@@ -1,4 +1,4 @@
-import type { ComposerAnnotation, ComposerAttachment, ComposerInput } from "../bindings";
+import type { ComposerAnnotation, ComposerAttachment, ComposerInput, IssuePick } from "../bindings";
 import type { ComposerTransport } from "./composer";
 import { settleDictation } from "./dictation";
 import { errorMessage } from "./errors";
@@ -7,6 +7,7 @@ interface DraftState {
   readonly text: string;
   readonly attachments: readonly ComposerAttachment[];
   readonly annotations: readonly ComposerAnnotation[];
+  readonly issues: readonly IssuePick[];
   readonly mentions: readonly string[];
   readonly ready: boolean;
   readonly error: string | null;
@@ -18,6 +19,7 @@ export class ComposerDraftStore {
     text: "",
     attachments: [],
     annotations: [],
+    issues: [],
     mentions: [],
     ready: false,
     error: null,
@@ -78,6 +80,7 @@ export class ComposerDraftStore {
       this.#emit({
         text,
         attachments: draft.files,
+        issues: draft.input.issues ?? [],
         mentions: draft.input.mentions,
         annotations: draft.input.annotations ?? [],
         ready: true,
@@ -90,7 +93,11 @@ export class ComposerDraftStore {
       });
     }
   }
-  update(change: Partial<Pick<DraftState, "text" | "attachments" | "mentions" | "annotations">>) {
+  update(
+    change: Partial<
+      Pick<DraftState, "text" | "attachments" | "mentions" | "annotations" | "issues">
+    >,
+  ) {
     if (!this.#state.ready) return;
     this.#emit({ ...this.#state, ...change });
     this.#save();
@@ -121,12 +128,16 @@ export class ComposerDraftStore {
     });
   }
   /** An initial send can fail while the editor is opening or the next message is being typed. */
-  recoverFirst(text: string, files: readonly ComposerAttachment[]) {
+  recoverFirst(
+    text: string,
+    files: readonly ComposerAttachment[],
+    issues: readonly IssuePick[] = [],
+  ) {
     if (!this.#state.ready) {
       const stop = this.subscribe(() => {
         if (!this.#state.ready) return;
         stop();
-        this.recoverFirst(text, files);
+        this.recoverFirst(text, files, issues);
       });
       return;
     }
@@ -134,6 +145,7 @@ export class ComposerDraftStore {
     this.update({
       text: [text, this.#state.text].filter(Boolean).join("\n\n"),
       attachments: [...items.values()],
+      issues: [...issues, ...this.#state.issues],
     });
     void this.flush();
   }
@@ -142,6 +154,7 @@ export class ComposerDraftStore {
       text: this.#state.text,
       attachments: this.#state.attachments.map((item) => item.id),
       mentions: [...this.#state.mentions],
+      ...(this.#state.issues.length ? { issues: [...this.#state.issues] } : {}),
       ...(this.#state.annotations.length ? { annotations: [...this.#state.annotations] } : {}),
     };
   }
@@ -150,6 +163,7 @@ export class ComposerDraftStore {
     if (onlyMatching && JSON.stringify(this.input()) !== JSON.stringify(sent)) return;
     this.update({
       text: this.#state.text === sent.text ? "" : this.#state.text,
+      issues: this.#state.issues.filter((item) => !sent.issues?.includes(item)),
       annotations: this.#state.annotations.filter((item) => !sent.annotations?.includes(item)),
       attachments: this.#state.attachments.filter((item) => !sent.attachments.includes(item.id)),
       mentions: this.#state.mentions.filter((path) => !sent.mentions.includes(path)),

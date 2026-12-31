@@ -11,18 +11,26 @@ publish.workspace = true
 
 [dependencies]
 ghost-protocol.workspace = true
+# What both ends of the door on this computer share.
+ghost-door.workspace = true
+# How a JSON-RPC line is read, for `ghost acp`: the drivers read theirs the same way.
+ghost-drivers.workspace = true
 # AES-256-GCM, because a browser's own WebCrypto seals with it and can hold its key unextractable.
 aes-gcm = { version = "0.11.1", default-features = false, features = ["alloc", "aes"] }
 base64 = "0.22.1"
 futures = { workspace = true, features = ["std"] }
 getrandom = "0.4.3"
 hkdf = "0.13.0"
+# A browser's notifications are sealed for a P-256 key (RFC 8291), which nothing else in the tree
+# does on every system.
+p256 = { version = "0.14.0", default-features = false, features = ["ecdh"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.11.0"
-subtle = "2.6.1"
 tempfile.workspace = true
 thiserror.workspace = true
+# RFC 3339 timestamps in MCP activity events.
+time = { version = "0.3.55", default-features = false, features = ["formatting"] }
 # The door on this computer listens on loopback (`net`, already in the tree through
 # tokio-tungstenite).
 tokio = { workspace = true, features = ["net"] }
@@ -34,6 +42,8 @@ tracing.workspace = true
 zeroize = "1.9.1"
 
 [dev-dependencies]
+# The protocol's own schema, for the tests only: what `ghost acp` says is read by it.
+agent-client-protocol-schema = { version = "=1.12.0", features = ["unstable"] }
 tokio = { workspace = true, features = ["test-util", "net"] }
 
 [lints]

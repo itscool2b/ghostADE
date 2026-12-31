@@ -1,4 +1,5 @@
 import {
+  CalendarOff,
   DatabaseBackup,
   HardDrive,
   Info,
@@ -14,6 +15,7 @@ import { PRIVACY_URL, TERMS_URL } from "../../lib/legal";
 import type { AgentEditState } from "../../lib/projectMemory";
 import { dismissRecovery } from "../RecoveryNotice";
 import type { NoticeItem } from "./Notifications";
+import { closePopover } from "./Popover";
 
 /** An agent's direct edit to project memory, as the window's toast shows it. */
 export interface MemoryEditBanner {
@@ -259,7 +261,8 @@ function LegalToast({ legal }: { readonly legal: LegalBanner }) {
 /**
  * Every notice for the notifications panel, in order: saving, the environment fallback with
  * Retry, the database repair notice (dismissable for good), startup notices (dismissable for this
- * run), agents' memory edits with Review and Undo, then agents' new releases (`updates`).
+ * run), the schedules Ghost switched off, agents' memory edits with Review and Undo, then agents'
+ * new releases (`updates`).
  */
 export function noticeItems({
   storage,
@@ -269,6 +272,7 @@ export function noticeItems({
   onRecoveryDismissed,
   notices,
   onDismissNotice,
+  schedules = [],
   memoryEdits = [],
   updates = [],
 }: {
@@ -279,6 +283,7 @@ export function noticeItems({
   readonly onRecoveryDismissed: () => void;
   readonly notices: readonly string[];
   readonly onDismissNotice: (notice: string) => void;
+  readonly schedules?: readonly StoppedSchedule[];
   readonly memoryEdits?: readonly MemoryEditBanner[];
   readonly updates?: readonly NoticeItem[];
 }): NoticeItem[] {
@@ -322,10 +327,56 @@ export function noticeItems({
         <Toast mark={<Info size={16} />} title={notice} onDismiss={() => onDismissNotice(notice)} />
       ),
     });
+  for (const schedule of schedules)
+    items.push({
+      key: `schedule:${schedule.id}`,
+      level: "warning",
+      node: <StoppedScheduleToast schedule={schedule} />,
+    });
   for (const edit of memoryEdits)
     items.push({ key: `memory:${edit.key}`, node: <MemoryEditBannerView edit={edit} lasting /> });
   items.push(...updates);
   return items;
+}
+
+/** A schedule Ghost switched off by itself (docs/automations.md): why, and the way to it. */
+export interface StoppedSchedule {
+  readonly id: string;
+  readonly name: string;
+  readonly text: string;
+  readonly onOpen?: () => void;
+  /** It has been seen, and goes from the panel for good. */
+  readonly onDismiss: () => void;
+}
+
+function StoppedScheduleToast({ schedule }: { readonly schedule: StoppedSchedule }) {
+  const { onOpen } = schedule;
+  return (
+    <Toast
+      level="warning"
+      testId="schedule-stopped"
+      mark={<CalendarOff size={16} />}
+      title={`Ghost switched off “${schedule.name}”`}
+      tooltip={schedule.name}
+      detail={schedule.text}
+      onDismiss={schedule.onDismiss}
+      actions={
+        onOpen ? (
+          <button
+            type="button"
+            className="g-button g-button-24"
+            onClick={(event) => {
+              // The page lies over the panel this stands in, and gives the keyboard to its bell.
+              closePopover(event.currentTarget);
+              onOpen();
+            }}
+          >
+            Open automations
+          </button>
+        ) : null
+      }
+    />
+  );
 }
 
 /**

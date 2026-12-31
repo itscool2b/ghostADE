@@ -31,12 +31,12 @@ use ghost_process::{
 use ghost_protocol::{
     AutoAnswer, Autonomy, AutonomyState, DriverKind, ErrorKind, StopReason, TokenUsage,
 };
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 
 use crate::driver::{
     AgentDriver, AgentSpawner, DriverCommand, DriverContext, DriverError, DriverEvent, DriverExit,
-    DriverFactory, EventSender, LoggedCommand, SessionSetup,
+    DriverFactory, EventSender, LoggedCommand, SessionSetup, SteerResult,
 };
 
 /// One step of a [`ScriptedDriver`].
@@ -146,10 +146,16 @@ struct Shared {
     /// How many commands arrived, so `wait_for` wakes on each.
     arrived: watch::Sender<usize>,
     option_reply: Mutex<Result<(), DriverError>>,
-    steer_reply: Mutex<crate::driver::SteerResult>,
+    steer_replies: Mutex<SteerReplies>,
     rewind_reply: Mutex<Result<crate::driver::FileRewindResult, DriverError>>,
     /// `None`: the requested level, no native mode, `Never`.
     autonomy_reply: Mutex<Option<Result<AutonomyState, DriverError>>>,
+}
+
+/// What `Steer` answers, and who waits for that while there is no answer.
+struct SteerReplies {
+    reply: Option<SteerResult>,
+    waiting: Vec<oneshot::Sender<SteerResult>>,
 }
 
 /// A command the driver received.
@@ -170,8 +176,11 @@ impl ScriptedDriver {
             commands: Mutex::new(Vec::new()),
             arrived: watch::Sender::new(0),
             option_reply: Mutex::new(Ok(())),
-            steer_reply: Mutex::new(crate::driver::SteerResult::Rejected {
-                message: "The scripted agent does not steer turns.".into(),
+            steer_replies: Mutex::new(SteerReplies {
+                reply: Some(SteerResult::Rejected {
+                    message: "The scripted agent does not steer turns.".into(),
+                }),
+                waiting: Vec::new(),
             }),
             rewind_reply: Mutex::new(Err(DriverError {
                 kind: ErrorKind::ProtocolError,
@@ -240,9 +249,23 @@ impl ScriptHandle {
     pub fn set_option_reply(&self, reply: Result<(), DriverError>) {
         *lock(&self.shared.option_reply) = reply;
     }
-    pub fn set_steer_reply(&self, reply: crate::driver::SteerResult) {
-        *lock(&self.shared.steer_reply) = reply;
+
+    /// What `Steer` answers from now on; by default the scripted agent refuses. Whoever still
+    /// waits ([`Self::hold_steer_replies`]) is answered too.
+    pub fn set_steer_reply(&self, reply: SteerResult) {
+        let mut replies = lock(&self.shared.steer_replies);
+        for waiting in replies.waiting.drain(..) {
+            let _ = waiting.send(reply.clone());
+        }
+        replies.reply = Some(reply);
     }
+
+    /// From now on `Steer` waits for its answer until [`Self::set_steer_reply`] gives one, as with
+    /// an agent that takes its time.
+    pub fn hold_steer_replies(&self) {
+        lock(&self.shared.steer_replies).reply = None;
+    }
+
     /// What `RewindFiles` answers from now on; by default the scripted agent refuses.
     pub fn set_rewind_reply(&self, reply: Result<crate::driver::FileRewindResult, DriverError>) {
         *lock(&self.shared.rewind_reply) = reply;
@@ -524,7 +547,11 @@ impl Runner {
                 crate::mcp::unsupported(reply, "The scripted agent does not connect MCP servers.")
             }
             DriverCommand::Steer { reply, .. } => {
-                let _ = reply.send(lock(&self.shared.steer_reply).clone());
+                let mut replies = lock(&self.shared.steer_replies);
+                match replies.reply.clone() {
+                    Some(answer) => drop(reply.send(answer)),
+                    None => replies.waiting.push(reply),
+                }
             }
             DriverCommand::Prompt { turn, .. } => self.current_turn = Some(turn.turn_id),
             DriverCommand::SetOption { reply, .. } => {
@@ -610,6 +637,7 @@ fn in_turn(event: DriverEvent, turn_id: String) -> DriverEvent {
             turn: Some(turn_id),
             request,
         },
+        DriverEvent::TurnSpeed { speed, .. } => DriverEvent::TurnSpeed { turn_id, speed },
         DriverEvent::TurnEnded {
             stop_reason,
             usage,
@@ -628,6 +656,7 @@ fn in_turn(event: DriverEvent, turn_id: String) -> DriverEvent {
         | DriverEvent::NativeSessionId(_)
         | DriverEvent::PermissionWithdrawn { .. }
         | DriverEvent::UiWithdrawn { .. }
+        | DriverEvent::Steered { .. }
         | DriverEvent::Commands(_)
         | DriverEvent::Loaded(_)
         | DriverEvent::Options(_)
@@ -907,6 +936,7 @@ mod tests {
                 turn_id: turn_id.into(),
             },
             parts: vec![PromptPart::Text { text: "hi".into() }],
+            speed: Default::default(),
         }
     }
 
@@ -948,7 +978,8 @@ mod tests {
             [
                 LoggedCommand::Prompt {
                     turn_id: "t1".into(),
-                    parts: vec![PromptPart::Text { text: "hi".into() }]
+                    parts: vec![PromptPart::Text { text: "hi".into() }],
+                    speed: Default::default(),
                 },
                 LoggedCommand::Shutdown
             ]
@@ -1183,7 +1214,8 @@ mod tests {
             first,
             LoggedCommand::Prompt {
                 turn_id: "t1".into(),
-                parts: vec![PromptPart::Text { text: "hi".into() }]
+                parts: vec![PromptPart::Text { text: "hi".into() }],
+                speed: Default::default(),
             },
             "a command that arrives while it waits"
         );

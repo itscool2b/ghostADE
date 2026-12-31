@@ -36,6 +36,8 @@ pub enum DataCleanupItemKind {
     Data,
     /// Window position, web caches, preferences.
     App,
+    /// What opens Ghost at sign-in: a file, or a value in Windows' registry.
+    Start,
     /// An entry Ghost made in a data folder it does not own by name.
     Entry,
     /// Update downloads and other leftovers in the temporary folder.
@@ -71,8 +73,8 @@ pub struct DataCleanupReview {
     pub scope: DataCleanupScope,
     pub items: Vec<DataCleanupItem>,
     pub worktrees: Vec<DataCleanupWorktree>,
-    /// Where the sign-in tokens of added agent accounts are: "Windows Credential Manager", "the
-    /// macOS keychain" or "the desktop keyring" (the Secret Service on Linux).
+    /// Where the sign-ins and keys Ghost keeps are: "Windows Credential Manager", "the macOS
+    /// keychain" or "the desktop keyring" (the Secret Service on Linux).
     pub secure_store: Option<String>,
     /// macOS: the app bundle "move Ghost to the Trash" would move; `None` where it cannot.
     pub app_bundle: Option<String>,
@@ -134,8 +136,11 @@ pub async fn data_cleanup_review(
 ) -> Result<DataCleanupReview, AppError> {
     let (scope, targets) = targets(&state)?;
     let root = targets.shared_roots.first().cloned();
-    let plan = tauri::async_runtime::spawn_blocking(move || {
-        uninstall::plan(&targets, &GitTool::from_path())
+    let (plan, starts) = tauri::async_runtime::spawn_blocking(move || {
+        (
+            uninstall::plan(&targets, &GitTool::from_path()),
+            crate::uninstall::registry_starts(targets.scope),
+        )
     })
     .await
     .map_err(|error| failed(format!("The review could not finish: {error}")))?;
@@ -162,12 +167,18 @@ pub async fn data_cleanup_review(
                 kind: match item.kind {
                     ItemKind::Data => DataCleanupItemKind::Data,
                     ItemKind::App => DataCleanupItemKind::App,
+                    ItemKind::Start => DataCleanupItemKind::Start,
                     ItemKind::Entry => DataCleanupItemKind::Entry,
                     ItemKind::Temporary => DataCleanupItemKind::Temporary,
                 },
                 path: display(&item.path),
                 bytes: item.bytes,
             })
+            .chain(starts.into_iter().map(|path| DataCleanupItem {
+                kind: DataCleanupItemKind::Start,
+                path,
+                bytes: None,
+            }))
             .collect(),
         secure_store: if cfg!(windows) {
             Some("Windows Credential Manager".into())

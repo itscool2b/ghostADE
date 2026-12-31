@@ -102,7 +102,6 @@ impl OpenLock {
         }
     }
 
-    #[cfg(test)]
     pub(super) fn hold(&self) -> Hold {
         self.hold
     }

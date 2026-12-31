@@ -323,6 +323,12 @@ final class ChatList {
             atEnd = now.left <= Self.near
             return
         }
+        // A check can give a finished turn its final height after the first scroll to the end.
+        // Correct only a measured gap that opened under a reader already at the very end.
+        if follows, !holds, !working, !byHand, !taken, now.total > before.total,
+           before.left <= Self.there, now.left > Self.there {
+            return toEnd()
+        }
         // The end's anchor follows the list's length and the screen's size, not what stands over its
         // foot. As that grows (a longer message, photos, the keyboard), an end in view stays in view.
         if follows, now.covered > before.covered {

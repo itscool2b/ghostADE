@@ -46,6 +46,15 @@ fn main() {
         ghost_core::terminal_service::run_helper();
         return;
     }
+    // The reading server of a side chat (docs/side-chat.md), started by its agent the same way. It
+    // reads the folders it is given and has no way to the app.
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| helper(&arg, "files"))
+    {
+        ghost_core::files_service::run_helper();
+        return;
+    }
     // Ghost's bot tools for an assistant on this computer (Hermes, OpenClaw): through the running
     // app's door on loopback, never the relay (bot_helper.rs).
     if std::env::args_os()
@@ -68,6 +77,19 @@ fn main() {
     #[cfg(windows)]
     if ghost_desktop::icons::run_from_args() {
         return;
+    }
+    #[cfg(unix)]
+    if let Some(code) = ghost_desktop::cli::run_from_args() {
+        std::process::exit(code);
+    }
+    #[cfg(windows)]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--forget-terminal-path")
+    {
+        std::process::exit(i32::from(
+            ghost_desktop::command_path::change(false).is_err(),
+        ));
     }
     // `ghost --uninstall-cleanup` deletes Ghost's data and exits; nothing else starts.
     if let Some(code) = ghost_desktop::uninstall::run_from_args() {

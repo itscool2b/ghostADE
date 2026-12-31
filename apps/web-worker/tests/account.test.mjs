@@ -116,7 +116,7 @@ async function stripeAnswer(request, url) {
   return Response.json({ error: { message: `no such route ${pathname}` } }, { status: 404 });
 }
 
-function options(bindings) {
+function options(bindings, { a_minute = 1000 } = {}) {
   return {
     ...convertV4MiniflareOptions({
       modules: [
@@ -139,7 +139,7 @@ function options(bindings) {
       d1Databases: { COUNTS: "counts-account-test", SITE: "site-account-test" },
       ratelimits: {
         ADMIN_LIMIT: { namespace_id: "4100", simple: { limit: 150, period: 60 } },
-        ACCOUNT_LIMIT: { namespace_id: "4110", simple: { limit: 1000, period: 60 } },
+        ACCOUNT_LIMIT: { namespace_id: "4110", simple: { limit: a_minute, period: 60 } },
       },
       bindings,
     }),
@@ -197,14 +197,17 @@ const call = (path, { body, token, headers = {}, method, host = SITE, on = runti
   });
 
 /** The code the mail service was last asked to send to an address. */
-function codeFor(email) {
+function codeFor(email, subject = /^(\d{6}) is your Ghost code$/) {
   const message = mail.sent.findLast((one) => one.to?.[0] === email);
   assert.ok(message, `a code was mailed to ${email}`);
-  const code = /^(\d{6}) is your Ghost code$/.exec(message.subject)?.[1];
+  const code = subject.exec(message.subject)?.[1];
   assert.ok(code, "the subject carries the code");
   assert.ok(message.text.includes(code));
   return code;
 }
+
+/** The code a person was last mailed for linking a bot. */
+const botCodeFor = (email) => codeFor(email, /^(\d{6}) is your code to link a bot to Ghost$/);
 
 /** Signs in an address and answers its session token and account. */
 async function signIn(email) {
@@ -244,13 +247,16 @@ const event = (type, object) => {
 
 const COMPUTER = "A".repeat(22);
 
-/** Checks an entitlement as the relay does (apps/relay/src/plan.ts) and answers its claims. */
-function claims(entitlement) {
+/**
+ * Checks an entitlement, or with `kind` a statement of whose code it was, as the relay does
+ * (apps/relay/src/plan.ts) and answers its claims.
+ */
+function claims(entitlement, kind = "v1") {
   const [version, payload, signature] = entitlement.split(".");
-  assert.equal(version, "v1");
+  assert.equal(version, kind);
   const key = createPublicKey(pair.privateKey);
   assert.equal(
-    verify(null, Buffer.from(`v1.${payload}`), key, Buffer.from(signature, "base64url")),
+    verify(null, Buffer.from(`${kind}.${payload}`), key, Buffer.from(signature, "base64url")),
     true,
     "the signature is the site's",
   );
@@ -435,7 +441,7 @@ test("a session is needed, and is exactly the token that was given", async () =>
   assert.equal((await call("me", { token: other.token })).status, 200);
 });
 
-test("an entitlement is what the relay checks, for up to five computers", async () => {
+test("an entitlement is what the relay checks, for one computer of an account", async () => {
   const { token, account } = await signIn("computers@example.com");
   for (const computer of [undefined, "short", `${"A".repeat(21)}!`, "A".repeat(23)])
     assert.equal(
@@ -468,22 +474,219 @@ test("an entitlement is what the relay checks, for up to five computers", async 
   assert.equal(body.expires, said.exp);
   // The same computer again is the same computer, renamed.
   await call("entitlement", { token, body: { computer: COMPUTER, name: "Desk\u0007top" } });
-  const tag = (letter) => letter.repeat(22);
-  for (const letter of ["B", "C", "D", "E"])
+  const listed = await (await call("me", { token })).json();
+  assert.deepEqual(
+    listed.computers.map((one) => [one.rid, one.name]),
+    [[COMPUTER, "Desktop"]],
+  );
+});
+
+test("an account signs in on as many computers as the largest plan serves", async () => {
+  const { token, account, maxComputers, limit } = await signIn("many-computers@example.com");
+  // How many can be reached at once is the relay's to say: a free account signs in on as many.
+  assert.deepEqual([limit, maxComputers], [2, 25]);
+  const tag = (number) => String(number).padStart(22, "0");
+  const asks = async (number) =>
+    call("entitlement", { token, body: { computer: tag(number), name: `Computer ${number}` } });
+  const listed = async () =>
+    (await (await call("me", { token })).json()).computers
+      .map((one) => Number(one.rid))
+      .sort((a, b) => a - b);
+  const heard = (number, ago) =>
+    site
+      .prepare("UPDATE account_computers SET last_seen = ?3 WHERE account_id = ?1 AND rid = ?2")
+      .bind(account.id, tag(number), now() - ago)
+      .run();
+  for (let number = 1; number <= 25; number += 1)
+    assert.equal((await asks(number)).status, 200, String(number));
+  const refused = await asks(26);
+  assert.equal(refused.status, 409);
+  assert.equal(
+    (await refused.json()).error,
+    "This account is signed in on 25 computers already. Remove one in Settings, Remote access, then try again.",
+  );
+  // Those that are on the list stay signed in, however full it is.
+  assert.equal((await asks(1)).status, 200);
+  assert.equal((await listed()).length, 25);
+  // Taking one off makes room, and so does one that was not heard from for thirty days. It is
+  // still listed, and it is refused nothing: with room it is simply there again.
+  assert.equal((await call("forget", { token, body: { computer: tag(2) } })).status, 200);
+  assert.equal((await asks(26)).status, 200);
+  await heard(3, 30 * 86400 - 60);
+  assert.equal((await asks(27)).status, 409);
+  await heard(3, 30 * 86400);
+  assert.equal((await asks(27)).status, 200);
+  assert.ok((await listed()).includes(3));
+  assert.equal((await listed()).length, 26);
+  assert.equal((await asks(3)).status, 200);
+  assert.equal((await asks(28)).status, 409);
+  // Not heard from for as long as a sign-in lasts, it is signed out by now, and leaves the list.
+  await heard(3, 90 * 86400 - 60);
+  assert.equal((await asks(28)).status, 409);
+  await heard(4, 90 * 86400);
+  await heard(5, 90 * 86400);
+  assert.equal((await asks(28)).status, 200);
+  const left = await listed();
+  assert.ok(left.includes(3) && left.includes(28));
+  assert.ok(!left.includes(4) && !left.includes(5));
+});
+
+test("signing out takes the computer off the list when the app names it", async () => {
+  const one = await signIn("signing-out@example.com");
+  const other = await signIn("signing-out@example.com");
+  const stranger = await signIn("somebody-else@example.com");
+  const laptop = "L".repeat(22);
+  const listed = async (token) =>
+    (await (await call("me", { token })).json()).computers.map((computer) => computer.rid).sort();
+  for (const [session, computer] of [
+    [one, COMPUTER],
+    [other, laptop],
+    [stranger, laptop],
+  ])
     assert.equal(
-      (await call("entitlement", { token, body: { computer: tag(letter) } })).status,
+      (await call("entitlement", { token: session.token, body: { computer } })).status,
       200,
     );
-  const sixth = await call("entitlement", { token, body: { computer: tag("F") } });
-  assert.equal(sixth.status, 409);
-  assert.match((await sixth.json()).error, /five computers/);
-  const listed = await (await call("me", { token })).json();
-  assert.equal(listed.computers.length, 5);
-  assert.ok(listed.computers.some((one) => one.rid === COMPUTER && one.name === "Desktop"));
-  // Taking one off frees its place.
-  const freed = await call("forget", { token, body: { computer: tag("B") } });
-  assert.equal((await freed.json()).computers.length, 4);
-  assert.equal((await call("entitlement", { token, body: { computer: tag("F") } })).status, 200);
+  assert.deepEqual(await listed(other.token), [COMPUTER, laptop].sort());
+  // Its place at the relay is free, so it is gone from the account's list, and from no other.
+  const out = await call("signout", { token: other.token, body: { computer: laptop } });
+  assert.equal(out.status, 200);
+  assert.deepEqual(await out.json(), { signedOut: true });
+  assert.equal((await call("me", { token: other.token })).status, 401);
+  assert.deepEqual(await listed(one.token), [COMPUTER]);
+  assert.deepEqual(await listed(stranger.token), [laptop]);
+  // An app that could not give the place back names nothing, and nothing odd is taken for a
+  // computer: signed out all the same, and still on the list, where it can be removed.
+  for (const body of [{}, { computer: "short" }, { computer: 7 }]) {
+    const { token } = await signIn("signing-out@example.com");
+    assert.equal((await call("signout", { token, body })).status, 200);
+    assert.equal((await call("me", { token })).status, 401);
+    assert.deepEqual(await listed(one.token), [COMPUTER], JSON.stringify(body));
+    // Three codes an hour is the rule, not this test's subject.
+    await site.prepare("DELETE FROM account_codes").run();
+  }
+});
+
+test("a code for a bot says whose computers it may ask, and opens nothing", async () => {
+  const email = "bots@example.com";
+  const { account } = await signIn(email);
+  const request = "R".repeat(43);
+  const sessions = async () =>
+    (await site.prepare("SELECT COUNT(*) AS n FROM account_sessions").first()).n;
+  const accounts = async () => (await site.prepare("SELECT COUNT(*) AS n FROM accounts").first()).n;
+  const before = [await sessions(), await accounts()];
+
+  // What a code is for is said when it is asked for, in one word.
+  const mailed = mail.sent.length;
+  for (const wrong of ["account", "", 1, null, true, ["bot"]])
+    assert.equal((await call("start", { body: { email, for: wrong } })).status, 400);
+  assert.equal(mail.sent.length, mailed);
+  assert.equal((await call("start", { body: { email, for: "bot" } })).status, 200);
+  const letter = mail.sent.at(-1);
+  // The letter says what the code does, and what to do about one nobody asked for.
+  assert.match(letter.text, /Type it into the page your bot opened/);
+  assert.match(letter.text, /nothing is linked before you approve it there/);
+  assert.match(letter.text, /tell nobody the code, and approve nothing in Ghost that you did not/);
+  assert.doesNotMatch(letter.text, /sign in/);
+  const code = botCodeFor(email);
+
+  // It signs nobody in. That costs it one of its five tries, as any wrong code does.
+  assert.equal((await call("verify", { body: { email, code } })).status, 401);
+  for (const body of [
+    { email, code },
+    { email, code, for: "R".repeat(42) },
+    { email, code, for: `${"R".repeat(42)}!` },
+    { email, code: "12345", for: request },
+    { code, for: request },
+  ])
+    assert.equal((await call("who", { body })).status, 400, JSON.stringify(body));
+  const wrong = code === "000000" ? "000001" : "000000";
+  assert.equal((await call("who", { body: { email, code: wrong, for: request } })).status, 401);
+  for (const headers of [{ Origin: SITE }, { Origin: "https://example.com" }]) {
+    const answer = await call("who", { body: { email, code, for: request }, headers });
+    assert.equal(answer.status, 403);
+  }
+  const answer = await call("who", { body: { email, code, for: request } });
+  assert.equal(answer.status, 200);
+  const body = await answer.json();
+  assert.deepEqual(Object.keys(body), ["who"]);
+  const said = claims(body.who, "w1");
+  assert.deepEqual(
+    { ...said, iat: 0, exp: 0 },
+    { env: "test", kid: "k1", aid: account.id, use: "bot", for: request, iat: 0, exp: 0 },
+  );
+  assert.equal(said.exp - said.iat, 600);
+  assert.ok(Math.abs(said.iat - now()) < 60);
+  // Used up, and no session was opened by any of it.
+  assert.equal((await call("who", { body: { email, code, for: request } })).status, 401);
+  assert.deepEqual([await sessions(), await accounts()], before);
+
+  // Nor does a code for signing in say whose computers a bot may ask.
+  assert.equal((await call("start", { body: { email } })).status, 200);
+  const other = { email, code: codeFor(email), for: request };
+  assert.equal((await call("who", { body: other })).status, 401);
+  // The hour's three are three of both kinds together.
+  assert.equal((await call("start", { body: { email, for: "bot" } })).status, 200);
+  assert.equal((await call("start", { body: { email } })).status, 200);
+  assert.equal((await call("start", { body: { email, for: "bot" } })).status, 429);
+});
+
+test("an address without an account is told so only by its own code, and gets none", async () => {
+  const email = "unknown@example.com";
+  const request = "R".repeat(43);
+  assert.equal((await call("start", { body: { email, for: "bot" } })).status, 200);
+  const code = botCodeFor(email);
+  const wrong = code === "000000" ? "000001" : "000000";
+  // Whoever guesses learns nothing about the address.
+  assert.equal((await call("who", { body: { email, code: wrong, for: request } })).status, 401);
+  const answer = await call("who", { body: { email, code, for: request } });
+  assert.equal(answer.status, 403);
+  assert.match((await answer.json()).error, /That address has no Ghost account\./);
+  const made = await site
+    .prepare("SELECT COUNT(*) AS n FROM accounts WHERE email = ?1")
+    .bind(email)
+    .first();
+  assert.equal(made.n, 0);
+  // Five tries void a code for a bot as they do any other.
+  const tried = "tried@example.com";
+  assert.equal((await call("start", { body: { email: tried, for: "bot" } })).status, 200);
+  const right = botCodeFor(tried);
+  const miss = right === "111111" ? "222222" : "111111";
+  for (let attempt = 0; attempt < 5; attempt += 1)
+    assert.equal(
+      (await call("who", { body: { email: tried, code: miss, for: request } })).status,
+      401,
+    );
+  assert.equal(
+    (await call("who", { body: { email: tried, code: right, for: request } })).status,
+    401,
+  );
+});
+
+test("a code for a bot deletes no account", async () => {
+  const email = "kept@example.com";
+  const { token } = await signIn(email);
+  assert.equal((await call("start", { body: { email, for: "bot" } })).status, 200);
+  const answer = await call("delete", { token, body: { code: botCodeFor(email) } });
+  assert.equal(answer.status, 401);
+  assert.equal((await call("me", { token })).status, 200);
+});
+
+test("requests are counted by the address Cloudflare wrote, whatever else is said", async () => {
+  const few = new Miniflare(options(BINDINGS, { a_minute: 3 }));
+  const asks = async (headers) =>
+    (await call("start", { body: { email: "nobody" }, headers, on: few })).status;
+  try {
+    // From the Internet: another `Ghost-From` each time buys nothing.
+    const from = { "CF-Connecting-IP": "203.0.113.7" };
+    for (let one = 0; one < 3; one += 1)
+      assert.equal(await asks({ ...from, "Ghost-From": `198.51.100.${one}` }), 400);
+    assert.equal(await asks({ ...from, "Ghost-From": "198.51.100.9" }), 429);
+    // And nobody else pays for it.
+    assert.equal(await asks({ "CF-Connecting-IP": "203.0.113.8" }), 400);
+  } finally {
+    await few.dispose();
+  }
 });
 
 test("Checkout opens for an account's own Stripe customer, as Stripe takes it", async () => {

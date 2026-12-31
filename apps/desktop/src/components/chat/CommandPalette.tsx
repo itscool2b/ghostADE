@@ -7,6 +7,7 @@ import { composerDraft } from "../../lib/composerDraft";
 import { composing } from "../../lib/composing";
 import { errorMessage } from "../../lib/errors";
 import { holdsWords } from "../../lib/typed";
+import { promptPalette } from "../prompts/usePromptBox";
 import { Modal } from "./Modal";
 
 export interface PaletteCommand {
@@ -167,7 +168,7 @@ export function CommandPalette({
           )
       : []),
     ...(scope === "All" || scope === "Commands"
-      ? commands
+      ? [...commands, ...promptPalette()]
           .filter((command) => commandMatches(command, query))
           .map(
             (command): Result => ({

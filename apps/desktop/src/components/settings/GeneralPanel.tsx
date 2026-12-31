@@ -8,32 +8,51 @@ import type {
   ConfigChoice,
   DetectedEditors,
   ProjectEditor,
+  ProjectSummary,
 } from "../../bindings";
 import { DEFAULT_TEXT_SIZE } from "../../lib/appearance";
 import { AUTONOMIES, autonomyLabel, levelName } from "../../lib/chat/present";
+import { chatImports } from "../../lib/chatImport";
 import { chatInterfaces } from "../../lib/chatInterface";
 import { useResolvedAppearance } from "../../lib/hooks";
-import { useModelChoices } from "../../lib/modelChoices";
+import { useModelChoices, useSpeedChoices } from "../../lib/modelChoices";
 import { editorName } from "../../lib/projectTools";
 import { DEFAULT_GENERAL, type GeneralApi } from "../../lib/setup";
 import { playNotice } from "../../lib/sounds";
+import { speedLine } from "../../lib/speed";
 import { Modal } from "../chat/Modal";
+import { ImportDialog } from "../import/ImportDialog";
+import { ChecksSetting } from "../project/ProjectChecks";
+import { PromptLibrary } from "../prompts/PromptLibrary";
+import { QuickSettings } from "../quick/QuickSettings";
 import { Select } from "../Select";
 import { useWhole } from "../whole";
 import { AppearanceModes } from "./AppearanceModes";
+import { LoosePlaceRow } from "./LoosePlace";
 import type { Preferences } from "./preferences";
 import { Card, Notice, Row, Section, Switch } from "./SettingsRow";
 
-/** One line under Autonomy for the level chosen. */
-export function autonomyDetail(autonomy: Autonomy): string {
-  switch (autonomy) {
-    case "full_auto":
-      return "Agents work without asking, within their own rules.";
-    case "auto_edit":
-      return "Each agent applies it within its own rules and asks for the rest.";
-    case "ask":
-      return "Agents check with you before they act.";
-  }
+/** Whether the person has added an agent Ghost does not know itself (docs/more-agents.md). */
+const addsAgents = (agents: readonly AgentEntry[] | null) =>
+  agents?.some((agent) => agent.added != null) ?? false;
+
+const LEVEL_DETAIL: Readonly<Record<Autonomy, string>> = {
+  full_auto: "Agents work without asking, within their own rules.",
+  auto_edit: "Each agent applies it within its own rules and asks for the rest.",
+  ask: "Agents check with you before they act.",
+};
+
+/**
+ * One line under Autonomy for the level chosen. Until one is, a chat without a folder starts on
+ * another (startingAccess in lib/looseChats.ts), which the line says.
+ */
+export function autonomyDetail(autonomy: Autonomy, chosen = true, added = false): string {
+  const detail = chosen
+    ? LEVEL_DETAIL[autonomy]
+    : `${LEVEL_DETAIL[autonomy]} Chats without a folder start on ${autonomyLabel(
+        "auto_edit",
+      )} until you choose a level here.`;
+  return added && autonomy !== "ask" ? `${detail} An agent you added starts at Ask.` : detail;
 }
 
 /**
@@ -124,8 +143,14 @@ export function GeneralPage({
     agentId,
     general.default_model,
   );
+  const speed = useSpeedChoices(lists, agentId, general.default_model);
+  const savedSpeed = general.default_speed;
   useWhole(
-    (prefs.saved !== null || prefs.error !== null) && agents !== null && modelsKnown && levelsKnown,
+    speed !== undefined &&
+      (prefs.saved !== null || prefs.error !== null) &&
+      agents !== null &&
+      modelsKnown &&
+      levelsKnown,
   );
   // Only loading disables a control: a save in flight never takes keyboard focus away.
   const disabled = !prefs.saved;
@@ -239,7 +264,51 @@ export function GeneralPage({
               ) : null}
             </Row>
           ) : null}
-          <Row title="Autonomy" detail={autonomyDetail(general.default_autonomy)}>
+          {agentId && (speed || savedSpeed) ? (
+            <Row
+              title="Speed"
+              detail={
+                speed
+                  ? (speedLine(speed) ?? "Faster answers may use more of your allowance.")
+                  : "This speed is no longer listed for the model."
+              }
+            >
+              <Select
+                className="g-select settings-control settings-select"
+                aria-label="Default speed"
+                data-testid="settings-default-speed"
+                value={savedSpeed ?? ""}
+                disabled={disabled || speed === undefined}
+                onChange={(event) =>
+                  prefs.change({ type: "default_speed", speed: event.currentTarget.value || null })
+                }
+              >
+                <option value="">The model's default</option>
+                {savedSpeed && !speed?.choices.some((choice) => choice.key === savedSpeed) ? (
+                  <option value={savedSpeed} disabled>
+                    {savedSpeed}
+                  </option>
+                ) : null}
+                {speed?.choices.map((choice) => (
+                  <option
+                    key={choice.key}
+                    value={choice.key}
+                    disabled={choice.faster && !!speed.unavailable}
+                  >
+                    {choice.name}
+                  </option>
+                ))}
+              </Select>
+            </Row>
+          ) : null}
+          <Row
+            title="Autonomy"
+            detail={autonomyDetail(
+              general.default_autonomy,
+              general.default_autonomy_chosen,
+              addsAgents(agents),
+            )}
+          >
             <fieldset className="g-segmented settings-control" disabled={disabled}>
               <legend className="sr-only">Autonomy</legend>
               {[...AUTONOMIES].reverse().map((value) => (
@@ -250,6 +319,11 @@ export function GeneralPage({
                     value={value}
                     checked={general.default_autonomy === value}
                     onChange={() => prefs.change({ type: "default_autonomy", value })}
+                    // The level that stands unchosen can be chosen as well, and says no change.
+                    onClick={() => {
+                      if (!general.default_autonomy_chosen && general.default_autonomy === value)
+                        prefs.change({ type: "default_autonomy", value });
+                    }}
                   />
                   {autonomyLabel(value)}
                 </label>
@@ -258,6 +332,7 @@ export function GeneralPage({
           </Row>
         </Card>
       </Section>
+      <QuickSettings prefs={prefs} mac={info.os === "macos"} />
       <Section title="While agents work" id="settings-background">
         <Card>
           <Row
@@ -434,19 +509,25 @@ export function AppearancePage({ prefs }: { readonly prefs: Preferences }) {
 }
 
 /**
- * Settings' Chats page: where a new chat and a chat's files open, then what each turn keeps (its
- * steps on the face, a checkpoint before each message).
+ * Settings' Chats page: where a new chat and a chat's files open and where a chat without a folder
+ * keeps its own, then what each turn keeps (its steps on the face, a checkpoint before each message).
  */
 export function ChatsPage({
+  projects,
   prefs,
   editors,
+  pickFolder,
 }: {
   readonly prefs: Preferences;
+  readonly projects?: readonly ProjectSummary[];
   /** The installed editors; without it the page has no editor row. */
   readonly editors?: () => Promise<DetectedEditors>;
+  /** The computer's folder picker, for where chats without a folder keep their files. */
+  readonly pickFolder?: () => Promise<string | null>;
 }) {
   const general = prefs.shown?.general ?? DEFAULT_GENERAL;
   const disabled = !prefs.saved;
+  const [importing, setImporting] = useState(false);
   const [deleteDays, reviewDelete] = useState<number | null>(null);
   const [installed, setInstalled] = useState<readonly ProjectEditor[] | null>(null);
   // New chats' interface is this device's choice (lib/chatInterface.ts), not a saved preference.
@@ -535,6 +616,7 @@ export function ChatsPage({
               ) : null}
             </Row>
           ) : null}
+          <LoosePlaceRow prefs={prefs} pickFolder={pickFolder} />
         </Card>
       </Section>
       <Section
@@ -558,6 +640,7 @@ export function ChatsPage({
               onChange={(enabled) => prefs.change({ type: "keep_steps_open", enabled })}
             />
           </Row>
+          <ChecksSetting projects={projects} />
           <Row
             title="Automatic checkpoints"
             detail={
@@ -581,6 +664,20 @@ export function ChatsPage({
         note="Ghost skips pinned and open chats, drafts and work in progress."
       >
         <Card>
+          <Row
+            title="Import chats"
+            detail="Choose conversations your agents saved on this computer."
+          >
+            <button
+              type="button"
+              className="g-button g-button-outline g-button-28"
+              disabled={disabled}
+              data-testid="settings-import-chats"
+              onClick={() => setImporting(true)}
+            >
+              Choose chats
+            </button>
+          </Row>
           <Row
             title="Auto-archive"
             detail="Move inactive chats to Archived. Restore them from the sidebar."
@@ -630,6 +727,8 @@ export function ChatsPage({
           </Row>
         </Card>
       </Section>
+      {importing ? <ImportDialog store={chatImports} onClose={() => setImporting(false)} /> : null}
+      <PromptLibrary />
       {deleteDays !== null ? (
         <Modal title="Delete old chats automatically?" onClose={() => reviewDelete(null)}>
           <p>

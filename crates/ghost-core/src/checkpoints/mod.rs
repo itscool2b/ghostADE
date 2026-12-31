@@ -38,6 +38,11 @@ pub enum CheckpointError {
     Message(String),
     #[error("Checkpoint file operation failed: {0}")]
     Io(#[from] std::io::Error),
+    /// Checkpoints are kept with the folder they were taken in, and the chat has moved since.
+    #[error(
+        "This chat worked in another folder then. What it changed is still there, and can only be undone there."
+    )]
+    Elsewhere,
 }
 
 pub struct Checkpoints {
@@ -518,6 +523,21 @@ impl Checkpoints {
         checkpoint_id: &str,
         path: &str,
     ) -> Result<ChangeDiff> {
+        self.diff_masked(chat_id, folder_id, folder, checkpoint_id, path, None)
+            .await
+    }
+
+    /// The same file and limits for a reader, hiding values in the full file before the
+    /// per-side byte limit is applied. The ordinary editor still sees the original bytes.
+    pub(crate) async fn diff_masked(
+        &self,
+        chat_id: &str,
+        folder_id: &str,
+        folder: &Path,
+        checkpoint_id: &str,
+        path: &str,
+        masker: Option<&crate::project_env::Masker>,
+    ) -> Result<ChangeDiff> {
         scan::validate(path)?;
         let (_owner, manifest, operation) = self
             .checkpoint_operation(chat_id, folder_id, folder, checkpoint_id)
@@ -552,17 +572,21 @@ impl Checkpoints {
             .into_iter()
             .chain(after.as_ref())
             .any(|bytes| bytes.contains(&0) || std::str::from_utf8(bytes).is_err());
-        let truncated = before
+        let mut truncated = before
             .as_ref()
             .into_iter()
             .chain(after.as_ref())
             .any(|bytes| bytes.len() > DIFF_TEXT_LIMIT);
-        let text = |bytes: Option<Vec<u8>>| -> Option<String> {
+        let mut text = |bytes: Option<Vec<u8>>| -> Option<String> {
             if binary {
                 return None;
             }
             bytes.map(|bytes| {
-                let mut value = String::from_utf8_lossy(&bytes).into_owned();
+                let original = String::from_utf8_lossy(&bytes);
+                let mut value = masker
+                    .and_then(|m| m.mask_for_reader(&original))
+                    .unwrap_or_else(|| original.into_owned());
+                truncated |= value.len() > DIFF_TEXT_LIMIT;
                 let mut end = value.len().min(DIFF_TEXT_LIMIT);
                 while !value.is_char_boundary(end) {
                     end -= 1;
@@ -793,7 +817,10 @@ impl Checkpoints {
         let path = self
             .root
             .join(format!("{folder_id}.git/auracode/{checkpoint_id}.json"));
-        let file = std::fs::File::open(path)?;
+        let file = std::fs::File::open(path).map_err(|error| match error.kind() {
+            std::io::ErrorKind::NotFound => CheckpointError::Elsewhere,
+            _ => CheckpointError::Io(error),
+        })?;
         use std::io::Read;
         let mut bytes = Vec::new();
         file.take(16 * 1024 * 1024 + 1).read_to_end(&mut bytes)?;

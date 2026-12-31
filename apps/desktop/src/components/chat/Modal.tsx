@@ -10,6 +10,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { markEdges } from "../../lib/edges";
+import { focusLeft } from "../../lib/focusReturn";
 import { bringIntoView } from "../../lib/hooks";
 import { Hold, useHeld } from "../whole";
 import { DialogPlace } from "./dialogPlace";
@@ -42,8 +43,17 @@ if (typeof window !== "undefined") {
 export function showDialog(node: HTMLDialogElement, byItself = false): void {
   const quiet = byItself || !byKey;
   node.toggleAttribute("data-quiet", quiet);
-  node.showModal();
-  node.querySelector<HTMLElement>("[data-autofocus]:not(:disabled)")?.focus();
+  // On WebKit a dialog that is reopened in the same tick can put focus back
+  // on Close after .focus(). Give its native focus step the same destination.
+  const first = node.querySelector<HTMLElement>("[data-autofocus]:not(:disabled)");
+  const set = first && !first.autofocus;
+  if (set) first.autofocus = true;
+  try {
+    node.showModal();
+  } finally {
+    if (set) first.autofocus = false;
+  }
+  if (first && document.activeElement !== first) first.focus();
   if (quiet)
     window.addEventListener("keydown", () => node.removeAttribute("data-quiet"), {
       capture: true,
@@ -128,7 +138,10 @@ export function Modal({
       node?.close();
       const now = document.activeElement;
       const lost = now === null || now === document.body || (node?.contains(now) ?? false);
-      if (lost && opener?.isConnected) opener.focus({ preventScroll: true });
+      if (!lost) return;
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+      // What it did took the control it opened from away: a chat's row, for one.
+      else focusLeft();
     };
   }, [place, placed, byItself]);
   return createPortal(

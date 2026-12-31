@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import type { ChatSnapshot } from "../../desktop/src/bindings.ts";
 import { Channel, decode, encode, importSecret, randomBytes } from "../app/remote/channel.ts";
-import { takePairingLink } from "../app/remote/link.ts";
+import { chatShortcut, takePairingLink } from "../app/remote/link.ts";
 import {
   draftFor,
   previewUrl,
@@ -255,6 +255,30 @@ test("identical queued messages keep distinct ids through holds and turn starts"
   assert.equal(snapshot.queue.length, 0);
 });
 
+test("a message that came back from the agent waits where the computer says", () => {
+  let snapshot = { queue: [] } as unknown as ChatSnapshot;
+  const queued = (id: string, place?: number, held = false) => {
+    snapshot = updateQueue(snapshot, {
+      type: "prompt_lifecycle",
+      state: "queued",
+      prompt_id: id,
+      preview: id,
+      held,
+      ...(place === undefined ? {} : { place }),
+    });
+    return snapshot.queue.map((row) => row.prompt_id);
+  };
+  queued("first");
+  assert.deepEqual(queued("second"), ["first", "second"]);
+  // The turn did not read it: it goes next, before what was written after it.
+  assert.deepEqual(queued("back", 0), ["back", "first", "second"]);
+  assert.deepEqual(queued("second", 1, true), ["back", "second", "first"]);
+  assert.equal(snapshot.queue[1]?.held, true);
+  // An edit says no place, and an older Ghost none at all: nothing moves.
+  assert.deepEqual(queued("second"), ["back", "second", "first"]);
+  assert.deepEqual(queued("third"), ["back", "second", "first", "third"]);
+});
+
 test("step images recognize canonical saved Markdown and never load a file path or URL", () => {
   const hash = "f".repeat(64);
   const inline = `![Page](<aura-image:${hash}>)`;
@@ -273,4 +297,17 @@ test("step images recognize canonical saved Markdown and never load a file path 
   );
   assert.equal(many.pictures.length, 8);
   assert.doesNotMatch(many.body, /aura-image/);
+});
+
+test("a chat shortcut holds no credential and is distinct from a pairing link", () => {
+  const computer = "abcdef1234567890_-XYZW";
+  assert.deepEqual(chatShortcut(`#chat=${computer}.chat_42`), { computer, chat: "chat_42" });
+  for (const value of [
+    "#aaaa.bbbb.cccc",
+    "#chat=abc.x",
+    `#chat=${computer}.x.secret`,
+    `#chat=${computer}.../file`,
+  ]) {
+    assert.equal(chatShortcut(value), null);
+  }
 });

@@ -5,7 +5,8 @@ import type { Transport } from "../../lib/chat/transport";
 import { busyElsewhere, moveChat } from "../../lib/chatMove";
 import { errorMessage } from "../../lib/errors";
 import { blockersFromChats, type FolderBusyApi } from "../../lib/folderBusy";
-import { deletionDate, type WorkspaceStore } from "../../lib/workspace";
+import { asideText } from "../../lib/snooze";
+import { deletionDate, isLoose, listedProjects, type WorkspaceStore } from "../../lib/workspace";
 import { Select } from "../Select";
 import { FolderBusy } from "./FolderBusy";
 import { Modal } from "./Modal";
@@ -62,6 +63,8 @@ export function ChatActionsDialog({
   store,
   transport,
   onChanged,
+  onSetAside,
+  onBeside,
   onClose,
 }: {
   readonly entry: WorkspaceChat;
@@ -71,6 +74,9 @@ export function ChatActionsDialog({
   readonly store: WorkspaceStore;
   readonly transport: Transport;
   readonly onChanged: (chat: ChatSummary) => void;
+  /** Asks until when the chat is set aside, in a dialog of its own (SetAside.tsx). */
+  readonly onBeside?: () => void;
+  readonly onSetAside?: () => void;
   readonly onClose: () => void;
 }) {
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
@@ -87,6 +93,8 @@ export function ChatActionsDialog({
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const live = hasProcess(chat.status);
+  // A chat without a folder moves in a dialog of its own (LooseChatDialogs.tsx), from its menu.
+  const loose = isLoose(entry);
   const folders =
     state.data?.projects
       .find((project) => project.id === projectId)
@@ -160,6 +168,7 @@ export function ChatActionsDialog({
       },
     );
   };
+  const wake = store.api.wake;
   const remove = store.api.deleteArchived;
   const auto = entry.auto_archived_at;
   const deletion = deletionDate(entry, autoDeleteDays);
@@ -172,7 +181,9 @@ export function ChatActionsDialog({
       <Modal key="delete" title="Delete this chat?" onClose={cancel} closeDisabled={saving}>
         <p>
           Permanently remove {chat.title || "this chat"}, its messages and unshared attachments from
-          this profile. Project files stay on disk. You cannot undo this.
+          this profile.{" "}
+          {loose ? `Its files stay in ${chat.folder}.` : "Project files stay on disk."} You cannot
+          undo this.
         </p>
         {error ? (
           <p role="alert" className="ui-error">
@@ -243,6 +254,26 @@ export function ChatActionsDialog({
           >
             {entry.pinned ? "Unpin chat" : "Pin chat"}
           </button>
+          {onBeside && !entry.archived ? (
+            <button type="button" className="g-button" disabled={saving} onClick={onBeside}>
+              Open beside
+            </button>
+          ) : null}
+          {chat.snoozed && wake ? (
+            <button
+              type="button"
+              className="g-button"
+              disabled={saving}
+              onClick={() => save(() => wake(chat.id))}
+            >
+              Bring back
+            </button>
+          ) : null}
+          {onSetAside && !entry.archived ? (
+            <button type="button" className="g-button" disabled={saving} onClick={onSetAside}>
+              Set aside…
+            </button>
+          ) : null}
           <button
             type="button"
             className="g-button"
@@ -265,90 +296,94 @@ export function ChatActionsDialog({
             </button>
           ) : null}
           <p>
-            {entry.pinned
-              ? "Pinned chats are protected from cleanup."
-              : deletion
-                ? `Automatically archived. Eligible for deletion on ${deletion.toLocaleDateString()}. Restore or pin to keep it.`
-                : auto != null
-                  ? "Automatically archived. Automatic deletion is off."
-                  : "Chats you archive yourself stay saved until you delete them."}
+            {chat.snoozed
+              ? `${asideText(chat.snoozed, Date.now())}.`
+              : entry.pinned
+                ? "Pinned chats are protected from cleanup."
+                : deletion
+                  ? `Automatically archived. Eligible for deletion on ${deletion.toLocaleDateString()}. Restore or pin to keep it.`
+                  : auto != null
+                    ? "Automatically archived. Automatic deletion is off."
+                    : "Chats you archive yourself stay saved until you delete them."}
           </p>
         </div>
-        <div className="dialog-section">
-          <label className="ui-field">
-            Move to project
-            <Select
-              className="g-select"
-              value={projectId}
-              onChange={(event) => {
-                setProjectId(event.currentTarget.value);
-                setFolderId("");
-              }}
-            >
-              {state.data?.projects.map((project) => (
-                <option key={project.id} value={project.id}>
-                  {project.name}
-                </option>
-              ))}
-            </Select>
-          </label>
-          {folders.length > 0 ? (
+        {loose ? null : (
+          <div className="dialog-section">
             <label className="ui-field">
-              Folder
+              Move to project
               <Select
                 className="g-select"
-                data-testid="move-folder"
-                value={folderId}
-                onChange={(event) => setFolderId(event.currentTarget.value)}
+                value={projectId}
+                onChange={(event) => {
+                  setProjectId(event.currentTarget.value);
+                  setFolderId("");
+                }}
               >
-                <option value="">Its current folder</option>
-                {folders.map((folder) => (
-                  <option key={folder.id} value={folder.id}>
-                    {folder.display_name} ({folder.path})
+                {listedProjects(state.data).map((project) => (
+                  <option key={project.id} value={project.id}>
+                    {project.name}
                   </option>
                 ))}
               </Select>
             </label>
-          ) : null}
-          <p>
-            {folderId
-              ? "The chat works in this folder from its next turn. Files are not moved."
-              : "The chat keeps its working folder. Files stay where they are."}
-          </p>
-          <MoveBusyWarning
-            busy={busy}
-            acknowledged={acknowledged}
-            onAcknowledge={setAcknowledged}
-            projectOf={projectOf}
-            onStopped={() => setRecheck((value) => value + 1)}
-          />
-          {checkError ? (
-            <p role="alert" className="ui-error">
-              {checkError}
+            {folders.length > 0 ? (
+              <label className="ui-field">
+                Folder
+                <Select
+                  className="g-select"
+                  data-testid="move-folder"
+                  value={folderId}
+                  onChange={(event) => setFolderId(event.currentTarget.value)}
+                >
+                  <option value="">Its current folder</option>
+                  {folders.map((folder) => (
+                    <option key={folder.id} value={folder.id}>
+                      {folder.display_name} ({folder.path})
+                    </option>
+                  ))}
+                </Select>
+              </label>
+            ) : null}
+            <p>
+              {folderId
+                ? "The chat works in this folder from its next turn. Files are not moved."
+                : "The chat keeps its working folder. Files stay where they are."}
             </p>
-          ) : null}
-          {live ? (
-            <>
-              <p>Stop the session before moving this chat.</p>
-              <button
-                type="button"
-                className="g-button"
-                disabled={stopping || chat.status === "stopping"}
-                onClick={stop}
-              >
-                Stop session
-              </button>
-            </>
-          ) : null}
-          <button
-            type="button"
-            className="g-button"
-            disabled={saving || live || unchanged || (busy.length > 0 && !acknowledged)}
-            onClick={move}
-          >
-            Move chat
-          </button>
-        </div>
+            <MoveBusyWarning
+              busy={busy}
+              acknowledged={acknowledged}
+              onAcknowledge={setAcknowledged}
+              projectOf={projectOf}
+              onStopped={() => setRecheck((value) => value + 1)}
+            />
+            {checkError ? (
+              <p role="alert" className="ui-error">
+                {checkError}
+              </p>
+            ) : null}
+            {live ? (
+              <>
+                <p>Stop the session before moving this chat.</p>
+                <button
+                  type="button"
+                  className="g-button"
+                  disabled={stopping || chat.status === "stopping"}
+                  onClick={stop}
+                >
+                  Stop session
+                </button>
+              </>
+            ) : null}
+            <button
+              type="button"
+              className="g-button"
+              disabled={saving || live || unchanged || (busy.length > 0 && !acknowledged)}
+              onClick={move}
+            >
+              Move chat
+            </button>
+          </div>
+        )}
         {error ? (
           <p role="alert" className="ui-error">
             {error}

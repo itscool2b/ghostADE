@@ -97,7 +97,8 @@ fn open_source(path: &Path) -> Result<Connection> {
     Ok(conn)
 }
 
-fn vacuum_into(source: &Connection, out: &Path) -> rusqlite::Result<()> {
+/// Writes everything the database uses into a new file, and nothing that is free.
+pub(super) fn vacuum_into(source: &Connection, out: &Path) -> rusqlite::Result<()> {
     // Absolute, so a relative name can never be taken for a "file:" URI.
     let invalid = || rusqlite::Error::InvalidPath(out.to_path_buf());
     let target = std::path::absolute(out).map_err(|_| invalid())?;

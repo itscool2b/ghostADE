@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AgentEntry, ProjectFolder, ProjectSummary, WorkspaceSnapshot } from "../../bindings";
 import {
   chosenMatch,
+  commandFolder,
   newChatAgent,
   projectChatContext,
   projectSourceFolder,
@@ -165,4 +166,37 @@ describe("project new-chat context", () => {
     );
     expect(newChatAgent(context, "codex", [agent("claude")], "hermes")).toBeNull();
   });
+  it("chooses an agent where nobody named one: the last one used, else the first that can run", () => {
+    const missing = {
+      ...agent("claude"),
+      availability: { state: "missing", reason: "Not installed." },
+    } as AgentEntry;
+    const all = [missing, agent("codex"), agent("pi"), agent("mock")];
+    const none = { defaultAgent: null };
+    expect(newChatAgent(null, null, all, null, "pi")).toBe("pi");
+    expect(newChatAgent(none, null, all, null, "pi")).toBe("pi");
+    expect(newChatAgent(null, null, all, null)).toBe("codex");
+    // The last one is gone, or was the demo: the first real one that can run.
+    expect(newChatAgent(null, null, all, null, "claude")).toBe("codex");
+    expect(newChatAgent(null, null, all, null, "mock")).toBe("codex");
+    // One still looked for is waited for, and only while it stands first.
+    expect(newChatAgent(null, null, [agent("claude", true), agent("codex")], null)).toBe("wait");
+    expect(newChatAgent(null, null, [agent("claude", true), agent("codex")], null, "codex")).toBe(
+      "codex",
+    );
+    expect(newChatAgent(null, null, null, null, "pi")).toBe("wait");
+    // Nothing real can run, or the person chose: nothing is chosen for them.
+    expect(newChatAgent(null, null, [missing, agent("mock")], null)).toBeNull();
+    expect(newChatAgent(null, null, all, "pi", "codex")).toBeNull();
+    // A default that cannot run leaves the choice to the person, as it did.
+    expect(newChatAgent(null, "claude", all, null, "pi")).toBeNull();
+  });
+});
+
+it("opens the exact command folder and respects native path casing", () => {
+  const p = project([folder("one"), folder("two"), { ...folder("win"), path: "D:\\Source\\Code" }]);
+  expect(commandFolder([p], "/code/two/")?.folderId).toBe("two");
+  expect(commandFolder([p], "/code/Two")).toBeNull();
+  expect(commandFolder([p], "d:/source/code")?.folderId).toBe("win");
+  expect(commandFolder([p], "/code/unknown")).toBeNull();
 });

@@ -37,15 +37,22 @@
 //!    `checkpoint_fullfsync` makes each checkpoint end with one F_FULLFSYNC (cheap: checkpoints are
 //!    rare next to commits); elsewhere it does nothing.
 //! 6. An existing database is copied with SQLite's online backup API to
-//!    `backups/aura.db.v<from>-<millis>.bak`, synced, before it is migrated, keeping the five newest
-//!    backups and never the one just made. No backup, no migration.
+//!    `backups/aura.db.v<from>-<millis>.bak`, synced and read back, before it is migrated. No copy, no
+//!    migration: `migrate` takes the proof that there is one. The old copies the rule no longer keeps
+//!    go first, never the last good one, and where the new one does not fit all the same, nothing
+//!    is touched and the error says how much room is missing (`store/copies.rs`).
 //! 7. All pending migrations run in one `BEGIN IMMEDIATE` transaction with foreign keys off and a
 //!    `foreign_key_check` before commit; any failure rolls everything back, `user_version` included.
+//! 8. The room deleted chats left in the file is given back only when the person asks for it: a
+//!    smaller copy, read back whole, takes the place of the database, or nothing changes
+//!    (`store/shrink.rs`).
 
+mod copies;
 mod encrypted;
 mod lock;
 mod recovery;
 mod salvage;
+mod shrink;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -57,26 +64,25 @@ use rusqlite_migration::{M, Migrations};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, InUseReason, Result};
-use crate::fsutil::{self, PARTIAL_SUFFIX, SQLITE_SIDECARS};
+use crate::fsutil::{self, SQLITE_SIDECARS};
 use crate::profile::Profile;
 use crate::time::now_millis;
 
+pub use copies::Copies;
+use copies::{Rules, Safe};
 use lock::OpenLock;
 use recovery::Recovery;
+pub use shrink::{Fullness, NotShrunk, Shrinking, Shrunk};
+pub(crate) use shrink::{Means, Smaller, fullness, make as make_smaller};
 
 /// The schema version this build reads and writes; equals the number of migrations.
-pub const SCHEMA_VERSION: u32 = 26;
-
-/// Pre-migration backups kept per database. Enough to step back through several upgrades without
-/// letting a long-lived install fill the disk with copies.
-pub const BACKUPS_TO_KEEP: usize = 5;
+pub const SCHEMA_VERSION: u32 = 27;
 
 /// How long a statement waits for another connection (the CLI, a second window) to release a lock
 /// before failing with "database is locked", and how long an open waits for another process to
 /// finish opening the same database.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
-const BACKUP_SUFFIX: &str = ".bak";
 const DEFAULT_DB_NAME: &str = "aura.db";
 
 /// Every schema change, in order: entry `i` takes the database from version `i` to `i + 1`. The array
@@ -123,10 +129,30 @@ static MIGRATIONS: std::sync::LazyLock<[M<'static>; SCHEMA_VERSION as usize]> =
             M::up(include_str!("../migrations/0024_drop_shared_mcp.sql")).foreign_key_check(),
             M::up(include_str!("../migrations/0025_factory.sql")).foreign_key_check(),
             M::up(include_str!("../migrations/0026_chat_retention.sql")).foreign_key_check(),
+            // One release, one migration (a migration copies the whole database first), in a file per part.
+            M::up(concat!(
+                include_str!("../migrations/0027/bots.sql"),
+                include_str!("../migrations/0027/computers.sql"),
+                include_str!("../migrations/0027/disk.sql"),
+                include_str!("../migrations/0027/import.sql"),
+                include_str!("../migrations/0027/issues.sql"),
+                include_str!("../migrations/0027/no_folder.sql"),
+                include_str!("../migrations/0027/plugins.sql"),
+                include_str!("../migrations/0027/proof.sql"),
+                include_str!("../migrations/0027/repos.sql"),
+                include_str!("../migrations/0027/rules.sql"),
+                include_str!("../migrations/0027/schedules.sql"),
+                include_str!("../migrations/0027/several.sql"),
+                include_str!("../migrations/0027/side_chat.sql"),
+                include_str!("../migrations/0027/snooze.sql"),
+                include_str!("../migrations/0027/speed.sql"),
+                include_str!("../migrations/0027/starters.sql"),
+            ))
+            .foreign_key_check(),
         ]
     });
 
-fn migrations() -> &'static [M<'static>] {
+pub(crate) fn migrations() -> &'static [M<'static>] {
     &*MIGRATIONS
 }
 
@@ -306,6 +332,23 @@ impl Store {
     }
 }
 
+/// The copies of the database at `db_path` in its backups folder, and how much of them is old.
+pub fn copies(db_path: &Path, backups_dir: &Path) -> Copies {
+    copies::count(backups_dir, &db_file_name(db_path), SCHEMA_VERSION)
+}
+
+/// Removes every copy of the database but the newest good one, and says what went. Works beside an
+/// open store. Fails only while a Ghost process is just opening the database, which may be making a
+/// copy: holding the lock keeps any other from starting to.
+pub fn remove_old_copies(db_path: &Path, backups_dir: &Path) -> Result<Copies> {
+    let _held = OpenLock::acquire(db_path, BUSY_TIMEOUT)?;
+    Ok(copies::remove_old(
+        backups_dir,
+        &db_file_name(db_path),
+        SCHEMA_VERSION,
+    ))
+}
+
 /// Runs `PRAGMA quick_check` on a separate read-only connection and records any damage it finds, so
 /// the next [`Store::open`] repairs the database. It reads every page (about 2 ms per MB), so call
 /// it from a background thread; in WAL mode it doesn't block the store, which keeps writing.
@@ -385,6 +428,26 @@ fn open_inner(
     busy_timeout: Duration,
     locking: Locking,
 ) -> Result<(Store, StoreInfo)> {
+    let rules = Rules::REAL;
+    open_ruled(
+        db_path,
+        backups_dir,
+        migrations,
+        busy_timeout,
+        locking,
+        &rules,
+    )
+}
+
+/// [`open_inner`] with what the copies go by, so tests can scale it down.
+fn open_ruled(
+    db_path: &Path,
+    backups_dir: &Path,
+    migrations: &[M<'_>],
+    busy_timeout: Duration,
+    locking: Locking,
+    rules: &Rules<'_>,
+) -> Result<(Store, StoreInfo)> {
     encrypted::require_plain(db_path)?;
     let supported = u32::try_from(migrations.len()).map_err(|_| {
         CoreError::Migration(format!(
@@ -407,6 +470,7 @@ fn open_inner(
         supported,
         busy_timeout,
         may_change: lock.as_ref().is_none_or(OpenLock::may_change),
+        rules,
     };
     let (conn, info) = open_locked(&ctx)?;
     let hold = lock.and_then(|lock| lock.into_store_hold(busy_timeout));
@@ -431,6 +495,8 @@ struct Ctx<'a, 'm> {
     /// This open holds the lock exclusively (or locking doesn't work here), so it may repair and
     /// migrate. False when another Ghost process has the database open.
     may_change: bool,
+    /// What the copies before a migration go by.
+    rules: &'a Rules<'a>,
 }
 
 /// Why a step of an open failed: damage, which a repair can fix, or anything else.
@@ -465,16 +531,24 @@ struct Opened {
 }
 
 fn open_locked(ctx: &Ctx<'_, '_>) -> Result<(Connection, StoreInfo)> {
+    if ctx.may_change {
+        shrink::put_back_missing(ctx.db_path);
+    }
     // Before anything opens the file, since an open connection keeps a -wal around.
     let unclean_shutdown = ctx.may_change && left_unclean(ctx.db_path);
     let mut repair = None;
     if ctx.may_change {
-        remove_stale_backup_partials(ctx.backups_dir, &db_file_name(ctx.db_path));
+        copies::remove_cut_off(ctx.backups_dir, &db_file_name(ctx.db_path));
         repair = recovery::resume(ctx.db_path, ctx.backups_dir)?;
     }
     loop {
         let failure = match attempt(ctx) {
-            Ok(opened) => return Ok(finish(ctx, opened, repair, unclean_shutdown)),
+            Ok(opened) => {
+                if ctx.may_change {
+                    shrink::tidy(ctx, repair.is_some());
+                }
+                return Ok(finish(ctx, opened, repair, unclean_shutdown));
+            }
             Err(failure) => failure,
         };
         match (failure, &repair) {
@@ -620,7 +694,7 @@ fn is_busy(error: &rusqlite::Error) -> bool {
     )
 }
 
-/// Backs up, then migrates. The loop only repeats when a process that ignores the open lock
+/// Copies the database, then migrates it. The loop only repeats when a process that ignores the open lock
 /// migrated the database between this open's version read and its migration transaction: the
 /// migration then fails on work already done, and continues from where the other one got to.
 fn upgrade(
@@ -630,13 +704,9 @@ fn upgrade(
 ) -> std::result::Result<Option<PathBuf>, Failure> {
     let mut current = from;
     loop {
-        let backup = if current > 0 {
-            Some(backup_database(conn, ctx, current)?)
-        } else {
-            None
-        };
-        let failure = match migrate(conn, ctx.migrations, current, ctx.supported) {
-            Ok(()) => return Ok(backup),
+        let safe = copies::before_update(conn, ctx, current)?;
+        let failure = match migrate(conn, ctx.migrations, current, ctx.supported, &safe) {
+            Ok(()) => return Ok(safe.into_copy()),
             Err(failure) => failure,
         };
         let now = version(conn)?;
@@ -649,18 +719,20 @@ fn upgrade(
             "another process upgraded the database meanwhile"
         );
         if now == ctx.supported {
-            return Ok(backup);
+            return Ok(safe.into_copy());
         }
         current = now;
     }
 }
 
-/// Runs every pending migration in one transaction (rusqlite_migration's `to_latest`).
+/// Runs every pending migration in one transaction (rusqlite_migration's `to_latest`). It takes the
+/// proof that a copy from before exists, so no caller can migrate without one.
 fn migrate(
     conn: &mut Connection,
     migrations: &[M<'_>],
     from: u32,
     to: u32,
+    _copied: &Safe,
 ) -> std::result::Result<(), Failure> {
     // PRAGMA foreign_keys is a no-op inside a transaction, so it is switched here, around the migration
     // transaction. With enforcement on, rebuilding a referenced table (create, copy, drop, rename; the
@@ -840,154 +912,10 @@ fn db_file_name(db_path: &Path) -> String {
     }
 }
 
-/// Copies the database with the online backup API (a consistent snapshot even with a WAL) into a
-/// `.partial` file, syncs it, then renames it, so an interrupted backup never looks like a complete
-/// one and a power loss can't leave a complete-looking name over missing bytes.
-fn backup_database(
-    conn: &Connection,
-    ctx: &Ctx<'_, '_>,
-    from: u32,
-) -> std::result::Result<PathBuf, Failure> {
-    fsutil::create_private_dir_all(ctx.backups_dir)?;
-    let db_name = db_file_name(ctx.db_path);
-    let base = format!("{db_name}.v{from}-{}", now_millis());
-    let target = fsutil::free_path(ctx.backups_dir, &base, BACKUP_SUFFIX);
-    let partial = fsutil::with_suffix(&target, PARTIAL_SUFFIX);
-    let backup = {
-        conn.backup(rusqlite::MAIN_DB, &partial, None)
-            .map_err(CoreError::from)
-    };
-    if let Err(error) = backup {
-        remove_with_sidecars(&partial);
-        let CoreError::Sqlite(source) = error else {
-            return Err(error.into());
-        };
-        if is_damage(&source) {
-            return Err(Failure::Damage(source.to_string()));
-        }
-        return Err(CoreError::Backup {
-            path: target,
-            source,
-        }
-        .into());
-    }
-    if let Err(source) = fsutil::sync_file(&partial).and_then(|()| fs::rename(&partial, &target)) {
-        remove_with_sidecars(&partial);
-        return Err(CoreError::Io {
-            path: target,
-            source,
-        }
-        .into());
-    }
-    fsutil::sync_dir(ctx.backups_dir);
-    tracing::info!(backup = %target.display(), from, "backed up the database before migrating");
-    prune_backups(ctx.backups_dir, &db_name, BACKUPS_TO_KEEP, &target);
-    Ok(target)
-}
-
 fn remove_with_sidecars(path: &Path) {
     let _ = fs::remove_file(path);
     for suffix in SQLITE_SIDECARS {
         let _ = fs::remove_file(fsutil::with_suffix(path, suffix));
-    }
-}
-
-/// Deletes the `.partial` files (and any sidecars next to them) that interrupted backups left: a
-/// finished backup is renamed away from its `.partial` name, so one is never a valid backup, and
-/// without this every interruption, likely for a large database since the backup runs before the
-/// window appears, would leak a copy as big as the database. Only called while holding the open
-/// lock exclusively, so no other Ghost process is writing one.
-fn remove_stale_backup_partials(dir: &Path, db_name: &str) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let Ok(name) = entry.file_name().into_string() else {
-            continue;
-        };
-        let base = SQLITE_SIDECARS
-            .iter()
-            .find_map(|suffix| name.strip_suffix(suffix))
-            .unwrap_or(&name);
-        let is_partial_backup = base
-            .strip_suffix(PARTIAL_SUFFIX)
-            .is_some_and(|backup| parse_backup_name(backup, db_name).is_some());
-        if !is_partial_backup {
-            continue;
-        }
-        match fs::remove_file(entry.path()) {
-            Ok(()) => {
-                tracing::info!(file = %entry.path().display(), "removed what an interrupted backup left")
-            }
-            Err(error) => {
-                tracing::warn!(file = %entry.path().display(), %error, "could not remove what an interrupted backup left")
-            }
-        }
-    }
-}
-
-/// Sort key of a backup file name; newer backups compare greater.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-struct BackupKey {
-    millis: i64,
-    /// Breaks millisecond ties: within one run, versions only go up.
-    from: u32,
-    /// The `.<n>` collision counter from `fsutil::free_path`.
-    counter: u32,
-}
-
-/// Parses `<db_name>.v<from>-<millis>[.<n>].bak`. Anything else, including files a user put in the
-/// folder, yields `None` and is never deleted by pruning.
-fn parse_backup_name(name: &str, db_name: &str) -> Option<BackupKey> {
-    let rest = name
-        .strip_prefix(db_name)?
-        .strip_prefix(".v")?
-        .strip_suffix(BACKUP_SUFFIX)?;
-    let (from, rest) = rest.split_once('-')?;
-    let (millis, counter) = match rest.split_once('.') {
-        Some((millis, counter)) => (millis, counter.parse().ok()?),
-        None => (rest, 0),
-    };
-    Some(BackupKey {
-        millis: millis.parse().ok()?,
-        from: from.parse().ok()?,
-        counter,
-    })
-}
-
-/// Keeps `keep` backups of `db_name`: `protect` (the one just made) and the newest others, deleting
-/// the rest (and any sidecars left by opening them). The new backup is protected by path, not by its
-/// timestamp: after the clock was set back, older backups can carry later timestamps, and sorting
-/// would make the new one look oldest and delete it, leaving a migration without its backup.
-/// Failures are logged: a leftover backup costs disk space, not correctness.
-fn prune_backups(dir: &Path, db_name: &str, keep: usize, protect: &Path) {
-    let entries = match fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(error) => {
-            tracing::warn!(dir = %dir.display(), %error, "could not list backups to prune");
-            return;
-        }
-    };
-    let mut others: Vec<(BackupKey, PathBuf)> = entries
-        .flatten()
-        .filter(|entry| entry.path() != protect)
-        .filter_map(|entry| {
-            let key = parse_backup_name(entry.file_name().to_str()?, db_name)?;
-            Some((key, entry.path()))
-        })
-        .collect();
-    others.sort_by_key(|(key, _)| std::cmp::Reverse(*key));
-    for (_, path) in others.into_iter().skip(keep.saturating_sub(1)) {
-        match fs::remove_file(&path) {
-            Ok(()) => {
-                for suffix in SQLITE_SIDECARS {
-                    let _ = fs::remove_file(fsutil::with_suffix(&path, suffix));
-                }
-            }
-            Err(error) => {
-                tracing::warn!(backup = %path.display(), %error, "could not delete an old backup")
-            }
-        }
     }
 }
 
@@ -2315,7 +2243,7 @@ mod tests {
             name.starts_with(&format!("aura.db.v{SCHEMA_VERSION}-")) && name.ends_with(".bak"),
             "{name}"
         );
-        assert!(!fsutil::with_suffix(&backup, PARTIAL_SUFFIX).exists());
+        assert!(!fsutil::with_suffix(&backup, fsutil::PARTIAL_SUFFIX).exists());
         let old = Connection::open(&backup).expect("open backup");
         assert_eq!(read_user_version(&old).expect("version"), CURRENT);
         assert_eq!(project_names(&old), vec!["Alpha"]);
@@ -2774,8 +2702,8 @@ mod tests {
         // pruned.
         let kept: BTreeSet<u32> = files_in(&p.backups)
             .iter()
-            .filter_map(|name| parse_backup_name(name, "aura.db"))
-            .map(|key| key.from)
+            .filter_map(|name| name.strip_prefix("aura.db.v")?.split_once('-'))
+            .map(|(from, _)| from.parse().expect("a version"))
             .collect();
         assert_eq!(kept, (SCHEMA_VERSION + 2..SCHEMA_VERSION + 7).collect());
         let bak_files = files_in(&p.backups)
@@ -2783,94 +2711,6 @@ mod tests {
             .filter(|name| name.ends_with(".bak"))
             .count();
         assert_eq!(bak_files, 5);
-    }
-
-    /// Finding: after the clock was set back, existing backups could carry later timestamps than the
-    /// new one, so pruning by timestamp deleted the backup just taken and the migration ran without
-    /// one, reporting a path that didn't exist.
-    #[test]
-    fn the_backup_just_taken_survives_pruning_even_with_backups_dated_in_the_future() {
-        let p = paths();
-        {
-            let (store, _) = open(&p);
-            insert_project(store.conn(), "p1", "Alpha");
-        }
-        fs::create_dir_all(&p.backups).expect("mkdir");
-        let future = now_millis() + 10 * 365 * 24 * 3600 * 1000;
-        for n in 0..5 {
-            fs::write(
-                p.backups.join(format!("aura.db.v1-{}.bak", future + n)),
-                b"from when the clock was ahead",
-            )
-            .expect("future backup");
-        }
-        let later = with_current(&[M::up("CREATE TABLE later (x);")]);
-        let (_, info) = open_with(&p.db, &p.backups, &later).expect("migrate");
-        let OpenOutcome::Migrated {
-            backup: Some(backup),
-            ..
-        } = &info.outcome
-        else {
-            panic!("expected Migrated, got {:?}", info.outcome);
-        };
-        let backup = PathBuf::from(backup);
-        assert!(backup.is_file(), "the reported backup exists");
-        assert_eq!(
-            project_names(&Connection::open(&backup).expect("backup")),
-            vec!["Alpha"]
-        );
-        let bak: BTreeSet<String> = files_in(&p.backups)
-            .into_iter()
-            .filter(|name| name.ends_with(".bak"))
-            .collect();
-        assert_eq!(bak.len(), BACKUPS_TO_KEEP, "{bak:?}");
-        assert!(
-            !bak.contains(&format!("aura.db.v1-{future}.bak")),
-            "the oldest of the others went: {bak:?}"
-        );
-    }
-
-    #[test]
-    fn pruning_orders_by_time_protects_the_new_backup_and_never_touches_unknown_files() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let names = [
-            "aura.db.v1-100.bak",
-            "aura.db.v1-300.bak",
-            "aura.db.v2-200.bak",
-            "aura.db.v2-200.1.bak",
-            "aura.db.v3-50.bak",
-            "aura.db.v3-400.bak",
-            "aura.db.v3-400.bak-wal",
-            "aura.db.vX-1.bak",
-            "aura.db.corrupt-1",
-            "other.db.v1-1.bak",
-            "notes.txt",
-        ];
-        for name in names {
-            fs::write(dir.path().join(name), b"x").expect("write");
-        }
-        // The protected one has the oldest timestamp; it still counts as one of the three kept.
-        prune_backups(
-            dir.path(),
-            "aura.db",
-            3,
-            &dir.path().join("aura.db.v3-50.bak"),
-        );
-        let left = files_in(dir.path());
-        let expected: BTreeSet<String> = [
-            "aura.db.v3-50.bak",
-            "aura.db.v3-400.bak",
-            "aura.db.v3-400.bak-wal",
-            "aura.db.v1-300.bak",
-            "aura.db.vX-1.bak",
-            "aura.db.corrupt-1",
-            "other.db.v1-1.bak",
-            "notes.txt",
-        ]
-        .iter()
-        .map(|name| name.to_string())
-        .collect();
-        assert_eq!(left, expected);
     }
 
     /// Finding: a backup interrupted mid-copy left a `.bak.partial` as big as the database that
@@ -2902,31 +2742,6 @@ mod tests {
         for name in unrelated {
             assert!(left.contains(name), "{name} should stay: {left:?}");
         }
-    }
-
-    #[test]
-    fn backup_names_parse() {
-        let key = |name: &str| parse_backup_name(name, "aura.db");
-        assert_eq!(
-            key("aura.db.v1-1700.bak"),
-            Some(BackupKey {
-                millis: 1700,
-                from: 1,
-                counter: 0
-            })
-        );
-        assert_eq!(
-            key("aura.db.v12-1700.3.bak"),
-            Some(BackupKey {
-                millis: 1700,
-                from: 12,
-                counter: 3
-            })
-        );
-        assert_eq!(key("aura.db.v1-1700.bak.partial"), None);
-        assert_eq!(key("aura.db.v1-abc.bak"), None);
-        assert_eq!(key("aura.db.corrupt-1700"), None);
-        assert_eq!(key("aura.dbx.v1-1700.bak"), None);
     }
 
     #[test]

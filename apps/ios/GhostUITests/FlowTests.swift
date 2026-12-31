@@ -16,6 +16,44 @@ final class FlowTests: XCTestCase {
         return app
     }
 
+    func testPhoneCanDeclineTheCurrentSignInAndTurnOffASchedule() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-GhostBackend", "mock", "-GhostMockPaired", "-GhostMockControls"]
+        app.launch()
+        let number = app.staticTexts["Sign-in number 48"]
+        XCTAssertTrue(number.waitForExistence(timeout: 12))
+        XCTAssertTrue(app.buttons["Approve"].firstMatch.exists)
+        app.buttons["Deny"].firstMatch.tap()
+        XCTAssertTrue(number.waitForNonExistence(timeout: 5))
+        app.buttons["Projects"].firstMatch.tap()
+        let project = app.buttons.containing(NSPredicate(format: "label BEGINSWITH 'Ghost,'")).firstMatch
+        XCTAssertTrue(project.waitForExistence(timeout: 10))
+        project.tap()
+        XCTAssertTrue(app.buttons["Schedules"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["Schedules"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Daily checks"].waitForExistence(timeout: 5))
+        let run = app.buttons["Run now"].firstMatch
+        let off = app.buttons["Turn off"].firstMatch
+        XCTAssertTrue(run.isHittable && off.isHittable)
+        XCTAssertFalse(run.frame.intersects(off.frame))
+        off.tap()
+        XCTAssertTrue(app.staticTexts["Off"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Turn off"].firstMatch.exists)
+    }
+
+    func testFailedChecksShowTheTailBeforeSending() {
+        let app = launch(paired: true)
+        let row = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Fix the login form'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        app.swipeUp()
+        row.tap()
+        let strip = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Checks failed'")).firstMatch
+        XCTAssertTrue(strip.waitForExistence(timeout: 10))
+        strip.tap()
+        XCTAssertTrue(app.staticTexts["The login form accepted an empty email."].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Send to the agent"].firstMatch.exists)
+    }
+
     func testPairingWithTheDemoComputerAsksFirstThenPairs() {
         let app = launch(paired: false)
         XCTAssertTrue(app.staticTexts["Ghost on your iPhone"].waitForExistence(timeout: 10))
@@ -162,6 +200,7 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         let last = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Done in 3 min'")).firstMatch
         let pill = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Model and agent:'")).firstMatch
+        let check = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Checks failed'")).firstMatch
         var covered: [String] = []
         func look(_ when: String) {
             // The pill's button reaches 8 points above its glass, for the finger.
@@ -171,6 +210,7 @@ final class FlowTests: XCTestCase {
         for opening in 1...6 {
             row.tap()
             XCTAssertTrue(last.waitForExistence(timeout: 10))
+            XCTAssertTrue(check.waitForExistence(timeout: 5))
             XCTAssertTrue(pill.waitForExistence(timeout: 5))
             sleep(1)
             look("opening \(opening)")
@@ -592,8 +632,9 @@ final class FlowTests: XCTestCase {
             if place.minY >= top, place.maxY <= foot { return }
             let middle = (top + foot) / 2, most = foot - top - 40
             let far = max(-most, min(most, middle - place.midY))
+            // A flick runs past the field in both directions when the keyboard leaves little room.
             finger(app, middle - far / 2)
-                .press(forDuration: 0.05, thenDragTo: finger(app, middle + far / 2), withVelocity: .default, thenHoldForDuration: 0.1)
+                .press(forDuration: 0.05, thenDragTo: finger(app, middle + far / 2), withVelocity: .slow, thenHoldForDuration: 0.35)
         }
         XCTFail("\(one) is out of reach", line: row)
     }

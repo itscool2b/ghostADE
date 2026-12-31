@@ -173,6 +173,7 @@
       );
   }
 
+  .chat-main:has(.side-chat-panel:not([data-full])) > .chat-view,
   .chat-main:has(.device-panel:not([data-full])) > .chat-view {
     grid-template-columns: minmax(360px, 1fr) minmax(320px, 440px);
   }
@@ -315,11 +316,12 @@
  * Native checkboxes and radios, drawn square; checked, they are ink with the check or the dot in the
  * colour of words on it, which stands up as it is chosen and folds away again.
  * Switches (`.g-switch`, role="switch") keep Graphite's own drawing.
- * They are drawn in the chat, in every dialog, and in a choice card (.g-choice) wherever it stands,
- * so a page of Settings never shows the system's blue radio. A segment's radio (.g-segment) lies
- * unseen over its segment, which draws the choice, so it is left alone.
+ * They are drawn in the chat, in every dialog, and in a choice card (.g-choice) or beside a sentence
+ * (.settings-check) wherever these stand, so a page of Settings never shows the system's blue ones.
+ * A segment's radio (.g-segment) lies unseen over its segment, which draws the choice, so it is
+ * left alone.
  */
-:is(.chat-app, .g-dialog, .g-choice)
+:is(.chat-app, .g-dialog, .g-choice, .settings-check)
   :is(input[type="checkbox"]:not([role="switch"]), input[type="radio"]):not(
     :where(.g-segment > *)
   ) {
@@ -340,17 +342,18 @@
 }
 
 /* With no weight of its own, so a label can stand its mark on the middle of its first line. */
-:where(.chat-app, .g-dialog, .g-choice) :where(input[type="checkbox"], input[type="radio"]) {
+:where(.chat-app, .g-dialog, .g-choice, .settings-check)
+  :where(input[type="checkbox"], input[type="radio"]) {
   margin: 0;
 }
 
 /* Radios repeat the shared selector's weight (the :not() included) so their own rules win. */
-:is(.chat-app, .g-dialog, .g-choice)
+:is(.chat-app, .g-dialog, .g-choice, .settings-check)
   input[type="radio"]:not([role="switch"]):not(:where(.g-segment > *)) {
   border-radius: var(--g-radius-pill);
 }
 
-:is(.chat-app, .g-dialog, .g-choice)
+:is(.chat-app, .g-dialog, .g-choice, .settings-check)
   :is(input[type="checkbox"]:not([role="switch"]), input[type="radio"]):not(
     :where(.g-segment > *)
   ):checked {
@@ -359,7 +362,7 @@
 }
 
 /* The check is a mask in the colour of words on ink; a radio's is a dot. */
-:is(.chat-app, .g-dialog, .g-choice)
+:is(.chat-app, .g-dialog, .g-choice, .settings-check)
   :is(input[type="checkbox"]:not([role="switch"]), input[type="radio"]):not(
     :where(.g-segment > *)
   )::before {
@@ -373,7 +376,7 @@
   transition: scale var(--g-dur-base) var(--g-ease-spring);
 }
 
-:is(.chat-app, .g-dialog, .g-choice)
+:is(.chat-app, .g-dialog, .g-choice, .settings-check)
   input[type="radio"]:not([role="switch"]):not(:where(.g-segment > *))::before {
   width: 6px;
   height: 6px;
@@ -382,14 +385,14 @@
   mask: none;
 }
 
-:is(.chat-app, .g-dialog, .g-choice)
+:is(.chat-app, .g-dialog, .g-choice, .settings-check)
   :is(input[type="checkbox"]:not([role="switch"]), input[type="radio"]):not(
     :where(.g-segment > *)
   ):checked::before {
   scale: 1;
 }
 
-:is(.chat-app, .g-dialog, .g-choice)
+:is(.chat-app, .g-dialog, .g-choice, .settings-check)
   :is(input[type="checkbox"]:not([role="switch"]), input[type="radio"]):not(
     :where(.g-segment > *)
   ):disabled {
@@ -1525,6 +1528,24 @@ details.setup-install-review[open] > summary::before {
   padding-left: calc(var(--g-space-24) + var(--g-space-12));
 }
 
+/* Without a folder there is no such column: the chat's name starts under the heading. */
+.chat-loose {
+  margin-top: 0;
+}
+
+.chat-loose .chat-row {
+  padding-left: var(--g-space-8);
+}
+
+.chat-loose .chat-row-mark {
+  display: none;
+}
+
+/* In the archive the projects follow under the same heading, as far from them as from each other. */
+.chat-loose + .chat-projects {
+  margin-top: calc(var(--g-space-12) - var(--g-space-2));
+}
+
 /* A quick sweep over the list leaves it quiet. Pause to see one agent without shifting titles. */
 .chat-row-mark {
   position: absolute;
@@ -1613,7 +1634,8 @@ details.setup-install-review[open] > summary::before {
   }
 }
 
-.chat-row-container:is(:hover, :focus-within) > .chat-row-menu {
+/* While its menu is open the hand and the keyboard are in the menu, and the row still answers. */
+.chat-row-container:is(:hover, :focus-within, :has(> [aria-expanded="true"])) > .chat-row-menu {
   opacity: 1;
 }
 
@@ -1626,8 +1648,18 @@ details.setup-install-review[open] > summary::before {
  * The fills are see-through steps of ink, so the menu cannot hide the words under it; while it
  * shows, the title ends before it instead.
  */
-.chat-row-container:is(:hover, :focus-within):has(> .chat-row-menu) > .chat-row {
+.chat-row-container:is(:hover, :focus-within, :has(> [aria-expanded="true"])):has(> .chat-row-menu)
+  > .chat-row {
   padding-right: var(--g-space-40);
+}
+
+/* A chat that is set aside has a second action there, to bring it back, before its menu. */
+.chat-row-wake {
+  right: calc(var(--g-space-4) + var(--g-space-24));
+}
+
+.chat-row-container:is(:hover, :focus-within):has(> .chat-row-wake) > .chat-row {
+  padding-right: var(--g-space-64);
 }
 
 .chat-row-status {
@@ -1637,6 +1669,12 @@ details.setup-install-review[open] > summary::before {
   justify-content: center;
   min-width: var(--g-space-16);
   height: 12px;
+}
+
+/* A chat that goes on by itself after its usage limit: a clock, as quiet as the time beside it. */
+.chat-goes-on {
+  flex: none;
+  color: var(--g-fg-3);
 }
 
 /* How long ago the chat last moved, where a status would be: quiet figures at the row's end. */
@@ -1655,7 +1693,7 @@ details.setup-install-review[open] > summary::before {
 }
 
 /* What trails the row gives way to its menu (6.2). */
-.chat-row-container:is(:hover, :focus-within):has(> .chat-row-menu)
+.chat-row-container:is(:hover, :focus-within, :has(> [aria-expanded="true"])):has(> .chat-row-menu)
   :is(.chat-row-status, .chat-row-time, .chat-pin-mark) {
   display: none;
 }
@@ -1665,6 +1703,16 @@ details.setup-install-review[open] > summary::before {
   gap: var(--g-space-12);
   color: var(--g-fg-3);
   font-size: var(--g-text-meta);
+}
+
+.chat-see-all + .chat-see-all {
+  margin-top: var(--g-space-2);
+}
+
+/* How many are there, in the column of the rows' ages. */
+.chat-see-all-count {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
 }
 
 /* ---------- Footer (6.2) ---------- */
@@ -1736,14 +1784,6 @@ details.setup-install-review[open] > summary::before {
 }
 
 /* ---------- Notifications (Notifications.tsx) ---------- */
-
-/* The bell: an icon button like Settings beside it. */
-.chat-popover.chat-inbox > summary {
-  justify-content: center;
-  width: 28px;
-  padding: 0;
-  color: var(--g-fg-3);
-}
 
 .chat-inbox-bell {
   position: relative;
@@ -1842,6 +1882,7 @@ details.setup-install-review[open] > summary::before {
 }
 
 .chat-popover > summary[data-tip]::after,
+.chat-speed-button[data-tip]::after,
 .chat-sidebar-settings[data-tip]::after,
 .chat-remote-light[data-tip]::after,
 .chat-nav-search[data-tip]::after,
@@ -1873,6 +1914,7 @@ details.setup-install-review[open] > summary::before {
 
 @media (hover: hover) {
   .chat-popover:not([open]) > summary[data-tip]:hover::after,
+  .chat-speed-button[data-tip]:hover::after,
   .chat-sidebar-settings[data-tip]:hover::after,
   .chat-remote-light[data-tip]:hover::after,
   .chat-nav-search[data-tip]:hover::after,
@@ -2001,11 +2043,14 @@ details.setup-install-review[open] > summary::before {
     .chat-remote-light,
     .chat-popover > summary
   )[data-tip]::after {
-  top: 50%;
+  /* WebKit counts the tip before a transform in the window's scroll height. Centre it in layout. */
+  top: 0;
   right: auto;
-  bottom: auto;
+  bottom: 0;
   left: calc(100% + var(--g-space-8));
-  transform: translateY(-50%);
+  height: max-content;
+  margin-block: auto;
+  transform: none;
 }
 
 .chat-app[data-sidebar-collapsed="true"]
@@ -2141,7 +2186,7 @@ details.setup-install-review[open] > summary::before {
   box-shadow: 0 0 0 2px var(--g-window);
 }
 
-.chat-rail-mark > .g-loader {
+.chat-rail-mark > :is(.g-loader, .chat-goes-on) {
   position: absolute;
   top: -6px;
   right: -7px;
@@ -2438,15 +2483,6 @@ details.setup-install-review[open] > summary::before {
   color: var(--g-fg-1);
 }
 
-/* The menu trigger matches the round ghost icon button beside it. */
-.chat-popover.chat-header-menu > summary {
-  justify-content: center;
-  width: 28px;
-  padding: 0;
-  border-radius: var(--g-radius-pill);
-  color: var(--g-fg-3);
-}
-
 .chat-header-menu > summary[data-tip]::after {
   top: calc(100% + 6px);
   right: 0;
@@ -2574,7 +2610,6 @@ details.setup-install-review[open] > summary::before {
   align-items: center;
   gap: var(--g-space-6);
   height: var(--g-control);
-  padding: 0 var(--g-space-12);
   border-radius: var(--g-radius-pill);
   color: var(--g-fg-2);
   list-style: none;
@@ -2585,6 +2620,21 @@ details.setup-install-review[open] > summary::before {
     background-color var(--g-dur-micro) var(--g-ease),
     box-shadow var(--g-dur-micro) var(--g-ease),
     color var(--g-dur-micro) var(--g-ease);
+}
+
+/* A pill of words has room at its ends. */
+.chat-popover:where(:not([data-round])) > summary {
+  padding: 0 var(--g-space-12);
+}
+
+/*
+ * A round one has none: its glyph stands in the middle of it, and the same room would push it out to
+ * one side. It looks like the round icon buttons beside it.
+ */
+.chat-popover:where([data-round]) > summary {
+  justify-content: center;
+  width: var(--g-control);
+  color: var(--g-fg-3);
 }
 
 .chat-popover > summary::-webkit-details-marker {
@@ -3881,6 +3931,10 @@ details.setup-install-review[open] > summary::before {
     .agent-row-output > pre,
     .agent-terminal-view,
     .annotation-card,
+    .bot-glyph,
+    .bot-message,
+    .bot-number,
+    .bot-pick,
     .browser-address,
     .browser-history-search,
     .browser-note,
@@ -3962,8 +4016,6 @@ details.setup-install-review[open] > summary::before {
     .project-panel-card,
     .project-panel-stats,
     .project-tools-card,
-    .remote-bot-pick,
-    .remote-called,
     .remote-kind,
     .remote-qr,
     .settings-badge,
@@ -4021,6 +4073,7 @@ details.setup-install-review[open] > summary::before {
       .chat-kv,
       .chat-other-options,
       .chat-picker-roles,
+      .chat-picker-speed,
       .chat-picker-thinking,
       .chat-plan-beside,
       .chat-plan-foot,
@@ -4096,6 +4149,11 @@ details.setup-install-review[open] > summary::before {
 
   :root .chat-permission-dock[data-held][data-below] .chat-answers {
     border-top-color: var(--g-line);
+  }
+
+  .prompt-blanks span,
+  .prompt-ghost mark {
+    outline: 1px solid CanvasText;
   }
 
   /* An open chat's fill starts where its words do, clear of its agent's mark and the branch. */

@@ -239,3 +239,20 @@ it("keeps selections out of text and restores them across a draft reload", async
   expect(restored.input().text).toBe("");
   await restored.flush();
 });
+
+it("preserves a failed issue send in the draft and consumes only the sent selection", async () => {
+  const issue = { source: "github", key: "fixture/ui#12", title: "Read the test" };
+  const store = new ComposerDraftStore(undefined, undefined);
+  store.recoverFirst("Review only", [], [issue]);
+  expect(store.input()).toEqual({
+    text: "Review only",
+    attachments: [],
+    mentions: [],
+    issues: [issue],
+  });
+  const sent = store.input();
+  const later = { ...issue, key: "fixture/ui#14" };
+  store.update({ issues: [issue, later] });
+  store.consume(sent);
+  expect(store.input().issues).toEqual([later]);
+});

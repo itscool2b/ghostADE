@@ -54,8 +54,9 @@
  *   code set in a line, passes);
  * - a weight that is not 400, 500 or the statements' own, var(--s-heavy).
  *
- * Those, and mock.css, scenes.css, phone.css and night-scenes.css (the app drawn on the page, at the
- * desktop's own measures), fail, outside base.css's palettes, on a raw colour (rgb() of a palette's
+ * The remote page follows the app's Graphite tokens and touch measurements. All sheets,
+ * including mock.css, scenes.css and phone.css (the app drawn at its own measures),
+ * fail, outside base.css's palettes, on a raw colour (rgb() of a palette's
  * channels at an alpha passes), and everywhere on what blurs or glows: a blur or drop-shadow
  * filter, a backdrop filter, a soft shadow. One motion is allowed (owner, 8 December 2026, after
  * Venice): what arrives may sharpen out of a blur, so a blur filter inside @keyframes passes.
@@ -641,30 +642,42 @@ function allowedBy(allowlist, file, text) {
 
 /** The website's stylesheets, from the repository's root. */
 const SITE_STYLES = "apps/web/app/styles";
-/** The sheets on the site's scales: spacing, radius, type and weight. */
-const SITE_SCALED = new Set([
-  "admin.css",
-  "agents.css",
-  "base.css",
-  "chrome.css",
-  "close.css",
-  "faq.css",
-  "features.css",
-  "film.css",
-  "footer.css",
-  "home.css",
-  "night.css",
-  "pages.css",
-  "stories.css",
+/** Only the illustrations reproduce the desktop at a different scale. */
+const SITE_DRAWINGS = new Set(["mock.css", "phone.css", "scenes.css"]);
+
+/** Remote uses the desktop type scale, with a 16px input to keep mobile Safari from zooming.
+ * Keep its existing touch insets and safe-area calculations on the same scale. */
+const REMOTE_SPACE = new Set([
+  0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 28, 36, 48, 96,
 ]);
-/** The sheets held to the palettes and to nothing that blurs or glows. */
-const SITE_SHEETS = [
-  ...SITE_SCALED,
-  "mock.css",
-  "night-scenes.css",
-  "phone.css",
-  "scenes.css",
-].sort();
+function remoteScaleProblems(property, value) {
+  const plain = value.trim();
+  if (SPACING.test(property)) {
+    const problems = [];
+    for (const [, number, unit] of withoutVars(value).matchAll(LENGTH)) {
+      if (unit !== "px" || !REMOTE_SPACE.has(Math.abs(Number(number))))
+        problems.push(`${number}${unit} in ${property}; use a --g-space-* step`);
+    }
+    return problems;
+  }
+  if (property === "font-size")
+    return /^(?:inherit|var\(--(?:g-text-[\w-]+|remote-text)\)|\d*\.?\d+em|(?:12|13|14|16)px)$/.test(
+      plain,
+    )
+      ? []
+      : [`font-size ${plain}; use a --g-text-* size`];
+  if (property === "line-height")
+    return /^(?:inherit|normal|var\(--(?:g-leading-[\w-]+|remote-leading)\)|(?:16|18|20|21|22|24)px)$/.test(
+      plain,
+    )
+      ? []
+      : [`line-height ${plain}; use a --g-leading-* height`];
+  if (property === "font-weight")
+    return /^(?:inherit|var\(--g-weight-(?:regular|medium|semibold)\))$/.test(plain)
+      ? []
+      : [`font-weight ${plain}; use a --g-weight-* token`];
+  return siteScaleProblems(property, value);
+}
 /** Where the site's palettes are defined: raw colours belong here and nowhere else. */
 const SITE_TOKEN_FILE = "base.css";
 /** A palette's channels at an alpha: rgb(var(--s-k) / 0.5). */
@@ -745,6 +758,7 @@ export function sitePaletteProblems(property, value, tokens = false, moving = fa
 /** The problems in one of the website's sheets, `name` being its file name in the styles folder. */
 export function lintSiteSheet(css, name, allowlist = ALLOWLIST) {
   const file = `${SITE_STYLES}/${name}`;
+  const scale = name === "remote.css" ? remoteScaleProblems : siteScaleProblems;
   const text = stripComments(css);
   const blocks = blocksOf(text);
   const found = [];
@@ -754,9 +768,7 @@ export function lintSiteSheet(css, name, allowlist = ALLOWLIST) {
     const [declaration, rawProperty, value] = match;
     const property = rawProperty.toLowerCase();
     const problems = [
-      ...(SITE_SCALED.has(name) && !property.startsWith("--")
-        ? siteScaleProblems(property, value)
-        : []),
+      ...(!SITE_DRAWINGS.has(name) && !property.startsWith("--") ? scale(property, value) : []),
       ...sitePaletteProblems(
         property,
         value,
@@ -779,9 +791,12 @@ export function lintSiteSheet(css, name, allowlist = ALLOWLIST) {
 
 /** Every problem in the website's sheets. */
 export function lintSite(root) {
-  return SITE_SHEETS.filter((name) => existsSync(resolve(root, SITE_STYLES, name))).flatMap(
-    (name) => lintSiteSheet(readFileSync(resolve(root, SITE_STYLES, name), "utf8"), name),
-  );
+  const directory = resolve(root, SITE_STYLES);
+  if (!existsSync(directory)) return [];
+  return readdirSync(directory)
+    .filter((name) => name.endsWith(".css"))
+    .sort()
+    .flatMap((name) => lintSiteSheet(readFileSync(resolve(directory, name), "utf8"), name));
 }
 
 /** The entries that covered something, so a stale one can be reported. */
@@ -1249,10 +1264,7 @@ const DRAWN = new Set([
   "apps/desktop/src/components/settings/theme-window.css",
   "apps/desktop/src/components/tour/scenes/scenes.css",
   "apps/desktop/src/components/whatsNew/new-look.css",
-  "apps/web/app/styles/mock.css",
-  "apps/web/app/styles/night-scenes.css",
-  "apps/web/app/styles/phone.css",
-  "apps/web/app/styles/scenes.css",
+  ...Array.from(SITE_DRAWINGS, (name) => `${SITE_STYLES}/${name}`),
 ]);
 /** A layer of a shadow that is an edge: a ring, or a line along one side. */
 const EDGE = /^(?:inset )?(?:0 0 0 [\d.]+px|(?:0 -?[\d.]+px|-?[\d.]+px 0)(?: 0){0,2}) (?!-?[\d.])/;

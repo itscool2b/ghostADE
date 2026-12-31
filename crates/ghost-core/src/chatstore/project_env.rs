@@ -13,6 +13,11 @@ pub(crate) enum Command {
     ForChat(String),
     /// The chats of a project, to tell them of a change.
     Chats(String),
+    /// What text from these projects must not show (from each there is, when none are named): their
+    /// secrets, and those of every other project that has one of their folders too.
+    Secrets {
+        projects: Option<Vec<String>>,
+    },
     /// Adds or replaces variables: all of them, or none when one would break a limit.
     Set {
         project_id: String,
@@ -31,14 +36,30 @@ pub(crate) enum Reply {
         vars: Vec<SealedVar>,
     },
     Chats(Vec<String>),
+    /// The projects asked for that are here, by id and name, and the secrets of each.
+    Secrets {
+        projects: Vec<(String, String)>,
+        secrets: Vec<SecretOf>,
+    },
     /// The write was refused, and why, said as it can be shown.
     Refused(String),
     Done,
 }
 
+/// A secret, and the project whose text must not show it.
+pub(crate) struct SecretOf {
+    pub(crate) hidden_in: String,
+    /// The project it belongs to, which it is sealed for: another one when both have a folder.
+    pub(crate) project_id: String,
+    pub(crate) var: SealedVar,
+}
+
 impl Command {
     pub(crate) fn read_only(&self) -> bool {
-        matches!(self, Self::List(_) | Self::ForChat(_) | Self::Chats(_))
+        matches!(
+            self,
+            Self::List(_) | Self::ForChat(_) | Self::Chats(_) | Self::Secrets { .. }
+        )
     }
 
     pub(crate) fn bytes(&self) -> usize {
@@ -47,6 +68,7 @@ impl Command {
                 .iter()
                 .map(|var| var.name.len() + var.nonce.len() + var.sealed.len())
                 .sum(),
+            Self::Secrets { projects } => projects.iter().flatten().map(String::len).sum(),
             _ => 0,
         }
     }
@@ -79,6 +101,7 @@ pub(crate) fn execute(conn: &Connection, command: Command) -> rusqlite::Result<R
                 .collect::<rusqlite::Result<Vec<String>>>()?;
             Ok(Reply::Chats(chats))
         }
+        Command::Secrets { projects } => secrets(conn, projects),
         Command::Set {
             project_id,
             vars: new,
@@ -133,13 +156,9 @@ pub(crate) fn execute(conn: &Connection, command: Command) -> rusqlite::Result<R
 }
 
 /// A project that is here: one removed to Removed projects keeps its variables, sealed, for when
-/// it is restored, but takes no new ones.
+/// it is restored, but takes no new ones. A chat without a folder has none to keep.
 fn exists(conn: &Connection, project_id: &str) -> rusqlite::Result<bool> {
-    Ok(conn
-        .prepare_cached("SELECT 1 FROM projects WHERE id = ?1 AND deleted = 0")?
-        .query_row(params![project_id], |_| Ok(()))
-        .optional()?
-        .is_some())
+    super::loose_chats::listed(conn, project_id)
 }
 
 fn vars(conn: &Connection, project_id: &str) -> rusqlite::Result<Vec<SealedVar>> {
@@ -160,6 +179,57 @@ fn vars(conn: &Connection, project_id: &str) -> rusqlite::Result<Vec<SealedVar>>
         .collect()
 }
 
+fn secrets(conn: &Connection, projects: Option<Vec<String>>) -> rusqlite::Result<Reply> {
+    let asked = projects.map(|projects| serde_json::json!(projects).to_string());
+    let known = conn
+        .prepare_cached(
+            "SELECT id, name FROM projects WHERE deleted = 0 \
+             AND (?1 IS NULL OR id IN (SELECT value FROM json_each(?1)))",
+        )?
+        .query_map(params![asked], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<Vec<(String, String)>>>()?;
+    // One folder can be in two projects (a chat that moves takes its folder along): what one of
+    // them calls a secret is one in the other's files too.
+    let found = conn
+        .prepare_cached(
+            "WITH hidden(hidden_in, project_id) AS (\
+               SELECT id, id FROM projects \
+               UNION \
+               SELECT mine.project_id, other.project_id FROM project_folders mine \
+               JOIN folder_locations here ON here.folder_id = mine.id \
+               JOIN folder_locations there \
+                 ON there.path = here.path AND there.device_id = here.device_id \
+               JOIN project_folders other ON other.id = there.folder_id \
+               WHERE mine.deleted = 0 AND other.deleted = 0) \
+             SELECT hidden.hidden_in, hidden.project_id, e.name, e.secret, e.nonce, e.sealed, \
+               e.updated_at \
+             FROM hidden \
+             JOIN project_env e ON e.project_id = hidden.project_id AND e.secret = 1 \
+             JOIN projects p ON p.id = hidden.project_id AND p.deleted = 0 \
+             JOIN projects shown ON shown.id = hidden.hidden_in AND shown.deleted = 0 \
+             WHERE ?1 IS NULL OR hidden.hidden_in IN (SELECT value FROM json_each(?1)) \
+             ORDER BY hidden.hidden_in, hidden.project_id, e.name",
+        )?
+        .query_map(params![asked], |row| {
+            Ok(SecretOf {
+                hidden_in: row.get(0)?,
+                project_id: row.get(1)?,
+                var: SealedVar {
+                    name: row.get(2)?,
+                    secret: row.get(3)?,
+                    nonce: row.get(4)?,
+                    sealed: row.get(5)?,
+                    updated_at: row.get::<_, Millis>(6)?,
+                },
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<SecretOf>>>()?;
+    Ok(Reply::Secrets {
+        projects: known,
+        secrets: found,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -169,7 +239,12 @@ mod tests {
         let conn = Connection::open_in_memory().expect("open");
         conn.execute_batch(
             "PRAGMA foreign_keys = ON;
-             CREATE TABLE projects (id TEXT PRIMARY KEY, deleted INTEGER NOT NULL DEFAULT 0);
+             CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '',
+               deleted INTEGER NOT NULL DEFAULT 0, loose INTEGER NOT NULL DEFAULT 0);
+             CREATE TABLE project_folders (id TEXT PRIMARY KEY, project_id TEXT NOT NULL,
+               deleted INTEGER NOT NULL DEFAULT 0);
+             CREATE TABLE folder_locations (folder_id TEXT NOT NULL, device_id TEXT NOT NULL,
+               path TEXT NOT NULL);
              CREATE TABLE chats (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects (id),
                deleted INTEGER NOT NULL DEFAULT 0);
              CREATE TABLE line_edits (turn_id TEXT NOT NULL, chat_id TEXT NOT NULL,
@@ -256,6 +331,65 @@ mod tests {
         )
         .expect("set");
         assert!(matches!(big, Reply::Refused(_)));
+    }
+
+    #[test]
+    fn a_folder_in_two_projects_hides_the_secrets_of_both() {
+        let conn = db();
+        let secret = |name: &str| SealedVar {
+            secret: true,
+            ..var(name, 9)
+        };
+        for (project, vars) in [
+            ("p", vec![secret("P_KEY"), var("PLAIN", 9)]),
+            ("q", vec![secret("Q_KEY")]),
+        ] {
+            execute(
+                &conn,
+                Command::Set {
+                    project_id: project.into(),
+                    vars,
+                },
+            )
+            .expect("set");
+        }
+        let hidden = |projects: Option<&[&str]>| {
+            let projects = projects.map(|ids| ids.iter().map(|id| (*id).into()).collect());
+            match execute(&conn, Command::Secrets { projects }).expect("secrets") {
+                Reply::Secrets { projects, secrets } => (
+                    projects.into_iter().map(|(id, _)| id).collect::<Vec<_>>(),
+                    secrets
+                        .into_iter()
+                        .map(|of| (of.hidden_in, of.project_id, of.var.name))
+                        .collect::<Vec<_>>(),
+                ),
+                _ => panic!("not secrets"),
+            }
+        };
+        let own = |project: &str, of: &str, name: &str| -> (String, String, String) {
+            (project.into(), of.into(), name.into())
+        };
+        assert_eq!(
+            hidden(Some(&["p", "gone"])),
+            (vec!["p".into()], vec![own("p", "p", "P_KEY")]),
+            "a variable that is no secret is not one, and a project that is gone is not named"
+        );
+        conn.execute_batch(
+            "INSERT INTO project_folders (id, project_id) VALUES ('f', 'p'), ('g', 'q');
+             INSERT INTO folder_locations VALUES ('f', 'here', '/work'), ('g', 'here', '/work');",
+        )
+        .expect("one folder in both");
+        assert_eq!(
+            hidden(Some(&["p"])).1,
+            [own("p", "p", "P_KEY"), own("p", "q", "Q_KEY")]
+        );
+        assert_eq!(hidden(None).1.len(), 4);
+        conn.execute_batch("UPDATE projects SET deleted = 1 WHERE id = 'q';")
+            .expect("removed");
+        assert_eq!(
+            hidden(None),
+            (vec!["p".into()], vec![own("p", "p", "P_KEY")])
+        );
     }
 
     #[test]

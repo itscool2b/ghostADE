@@ -30,8 +30,8 @@ including in the tray.
      devices, a closed link), and offers the way back to the computer the page was with.
    - Ghost for iPhone pairs from the same code or link, scanned or pasted in the app. It asks
      first, as the page does, and nothing is sent before the tap.
-3. **Use it.** Open a chat to follow it live, send a message (it queues behind a running turn, as
-   in the app), stop a turn, answer a permission request or a question, start a chat in a
+3. **Use it.** Open a chat to follow it live, send a message (it queues behind a running turn, and
+   stops nothing), stop a turn, answer a permission request or a question, start a chat in a
    project's folder. Use **Model and agent** to change a model or thinking level. The computer
    confirms each change. Switching agents takes a separate tap and waits for the chat to be idle.
    Ghost follows the chat the computer returns, which can be the same chat.
@@ -53,59 +53,59 @@ including in the tray.
    the page. Either ends every session of that device at once.
 
 While remote access is on, a light stands beside the bell at the sidebar's foot: green while this
-computer can be reached, amber while it connects or tries again, the glyph in ink while a device
-is connected, and its tip names that device ("Remote access is on, iPhone connected") or counts
-several. A press opens Settings > Remote access. It reads only what this computer already knows
-(the status Settings reads, and its change event), so it adds no request to the relay; with remote
-access off it is not drawn at all.
+computer can be reached, amber while it connects, tries again or has no place in its account's
+plan ("Plans" below), the glyph in ink while a device is connected, and its tip names that device
+("Remote access is on, iPhone connected") or counts several. A press opens Settings > Remote
+access. It reads only what this computer already knows (the status Settings reads, and its change
+event), so it adds no request to the relay; with remote access off it is not drawn at all.
 
-For a bot: **Settings > Remote access** names four assistants (Grok Bot, Muse, Hermes and
-OpenClaw) where its list of bots is empty, and **Link a bot** asks which one, what it can do and
-its name, then shows one MCP address, once, the way that assistant takes it:
+### Signing a bot in
 
-| Assistant | What is copied | Where it goes |
-|---|---|---|
-| Grok Bot | the address | in the Grok Bot app: Connect apps > Add a custom connector > Remote HTTPS, as the Server URL, then Add plugin |
-| Muse | the address | Muse is asked to add a custom connector, and takes it as the server's URL |
-| Hermes, on this computer | one command, `hermes mcp add ghost --command "<Ghost's program>" --args --ghost-bot-helper --link-file "<the link's file>"` | a terminal on this computer; Hermes lists the tools and asks which to turn on (Enter for all). See "On this computer" below |
-| Hermes, on another computer | four lines of YAML (`mcp_servers: ghost: url, timeout: 300`) | `~/.hermes/config.yaml`, then `/reload-mcp` |
-| OpenClaw | `openclaw mcp add ghost --url ... --transport streamable-http --timeout 300` | a terminal on the computer OpenClaw runs on |
-| Another | the address | wherever it takes a remote MCP server (streamable HTTP) |
+In **Settings > Remote access > Link a bot**, choose Grok Bot, Muse, Instinct,
+Hermes, OpenClaw or another MCP client. Choose what it can do, then copy the
+message on its card into the assistant. Keep Ghost open. Check the client and
+the computer in the sign-in request before approving. Check the link's activity
+for its first successful call. A name supplied by an app is a claim. A verified
+client has published matching details at its HTTPS address.
 
-Setup offers the same four on a page of its own (docs/onboarding.md). Hermes' and OpenClaw's
-entries set a five minute tool timeout, so a call may wait for an agent's turn (below) whatever
-their defaults are (Hermes documents 300 seconds; OpenClaw's default is not published). The Hermes and OpenClaw steps come from their
-published documentation and Grok Bot's from xAI's (read again on 23 November 2026); Muse's come from secondary sources, and none of
-the four has been tried with the real assistant, with one exception: Hermes' command is run every day against the newest Hermes by the
-Hermes watch (docs/hermes.md), with a stand-in for Ghost's helper of the same shape, and what Hermes then keeps in its settings is
-checked to be the program and its arguments unchanged. A real Hermes calling a real Ghost through the door has not been run.
+The general server is `https://onghost.dev/mcp`. Each card also has its own
+`/mcp/<code>` address. It selects a computer and grants no rights by itself.
+The relay exposes protected resource and authorization server metadata for
+each issuer. It supports authorization code with PKCE and a device flow for a
+client that cannot take a redirect. The computer approves the request. The
+relay issues access and refresh credentials for that link. An old refresh key
+cannot stand in for a new one. Closing the card prevents a new sign-in with its
+code. Removing a link ends access, including for a client that kept its keys.
 
-Once the link is made, its dialog says "Waiting for <name>'s first call" and changes to
-"Connected" when that call arrives, so the person knows the assistant reached this computer
-before closing it. Each link's row then shows when it was last used and how many calls it has
-made and how many of them failed. Those counts stay on this computer (`remote.json`); nothing
-about a link's use is sent anywhere.
+For Hermes or OpenClaw on this computer, the card offers a local helper.
+Keep its link file private. This route works with remote access off and does
+not register that local credential with the relay. See [Hermes](hermes.md)
+for setup and reload instructions. An existing remote address with a key in
+it remains usable. Treat it like a password and renew it if exposed.
 
-What a link may do is chosen when it is made and never changed after (a wider link is a new
-link). The computer checks it on every call, whatever the relay listed (`bot::Rights`):
+### What a link may do
 
-- **Read only** (five tools): `inbox`, `chats`, `projects`, `read`, `wait`. It sends,
-  answers, stops and changes nothing.
-- **Chats** (nine tools): those, and `task`, `send`, `answer`, `stop`.
-- **Full control** (those, and five more): `set`, `changes`, `look`, `memory`,
-  `new_project`, and in `send` the model, thinking level and access a chat runs with. This is
-  what a person does with chats and projects in the app's window.
+Change a bot's rights, projects and daily starts on its page. Pause a link to
+stop calls without deleting it. The computer checks its current rights on every
+operation, including a retry or a call from an older client. Activity records
+the kind of operation and its outcome. Tool descriptions and schemas live in
+`apps/relay/src/tools.json`. Older computers still get their own tool lists.
 
-Two more choices are off unless the person turns them on for the link (23 November 2026):
-
-- **Answer what agents ask.** A permission request (run this command, edit that file) or a
-  question. Without it a bot may only decline what an agent asks, and loosen no chat's access
-  past `ask`: its person answers, in Ghost or on their phone, and the call-back says so. Any answer
-  may approve something (a yes, an "Allow" picked from a list, words that say go ahead), and an
-  automated security review of #187 and #188 found every list of such words could be dodged,
-  so there is no word list: no answer at all. The bot reads what agents write, and what it reads
-  must not be able to approve what an agent does unless its person chose that.
-- **Full access in a chat** (full control only): switching a chat to `full_auto`.
+- **Read only** allows `inbox`, `chats`, `projects`, `read`, `wait`, `find`, `usage` and `checks`.
+- **Chats** adds `task`, `send`, `answer`, `stop`, `ask`, `queue`, `plan` and `wake_me`.
+  A normal message queues behind work. Set `now` to steer. Supply `once`
+  where the tool offers it to retry without starting the same work twice.
+- **Full control** adds `set`, `changes`, `look`, `memory`, `new_project`
+  `history`, `run`, `factory` and `automation`. It lets a bot choose a model and thinking level when starting a chat.
+- **Ship** allows a bot to prepare a commit, push or pull request. Ghost asks
+  before publishing unless the owner also chose to let that link ship on its own.
+  The confirmation is tied to the repository, branch and revision being published.
+- **Answer for you** allows the assistant itself to answer questions and
+  permissions. Without it an assistant can only decline. An assistant that
+  can approve also reads untrusted output from agents. Give this right only
+  to an assistant you trust with that decision.
+- **Full access** requires full control and permission to answer. It allows
+  the bot to run a chat without asking first.
 
 A chat a link starts (`send` to a folder, `task`, work queued for tonight, the first set's
 `start_chat`) may approve no more than the link may: a new chat takes its project's default
@@ -117,26 +117,64 @@ An automated security review of #195 found this for automations, whose tasks alw
 chat that reviews a task is held the same way before its brief is sent (a later review, #199):
 the brief carries the task's goal, and an automation's goal carries what a service sent.
 
-Links made before then approve nothing until they are made again. A link unused for 90 days
+A link unused for 90 days
 stops working (a call is told it expired); **Renew** in its row gives it a new address, shown
 once, and the old address stops working at once, with what the link may do unchanged.
 
-No link has a tool for Settings, accounts or sign-in, installing or updating software, remote
-access itself, deleting data, a raw terminal, or reading a file by its path. The tools are
-described to bots in `apps/relay/src/tools.json` and run in `crates/ghost-remote/src/bot/lean.rs`.
+No link can change Settings, create a sign-in, install software, grant itself
+rights, delete projects, type into a raw terminal or read a file by path.
+The computer enforces the permissions in `crates/ghost-remote/src/bot/rules.rs`
+even when a client ignores its advertised tool list.
+
+### Using project controls
+
+Tool set 7 checks the selected project or chat on each call. A desktop-only
+control is unavailable on a server without that capability. Where a tool accepts
+`once`, reuse it only for a retry of the same operation.
+
+- **Start and send.** `task` can start in a fresh empty folder with `no_folder`.
+  The link needs access to all projects. An existing project remains the default
+  when available. A saved `prompt` with `values` supplies words only. Its agent,
+  model and access choices do not transfer. `send` accepts up to eight inline
+  files, at most 1 MiB decoded in total. Text files must be UTF-8 and at most
+  256 KiB each. The same attachment checks run as in the composer. Steering
+  accepts text only.
+- **Usage.** `usage` shows the agent's limits for this chat. With full control,
+  `switch` takes a handle for a saved Claude sign-in offered to this chat. It
+  changes just this chat. It reveals no account name, underlying ID or credential.
+- **Checks.** `checks` returns results. With full control, `action: "run"` runs
+  the project's trusted checks. Supply a run ID to retry it. `fix` requires a
+  failed run and spends one daily start. A link cannot add shell commands here.
+- **Plans.** `plan` reads a pending plan or the current turn's steps. Use the
+  pending request ID for `changes` with a note, `decline`, or `accept`. Acceptance
+  requires **Answer for you** and only approves that request once. Plans larger
+  than 16 KiB need review in Ghost.
+- **Run.** `run` reports status and the local port. It can start or stop the
+  saved Run command in a ready worktree while Chats is open. The terminal is
+  visible to the person. Starting it uses one daily start.
+- **Move.** For `set`, supply just `chat`, `project` and `folder` together.
+  The destination must be available to the link and the chat ready to move.
+- **Software Factory.** The person starts it first. `factory` can read the
+  board, add a goal, pause or resume. A goal or a resume uses one daily start.
+- **Schedules.** `automation` lists IDs and states in the chosen project.
+  It omits instructions and hook addresses. `make` saves a paused schedule in
+  Ask mode. Set either `minutes` (15 to 10080) or a daily local `time` (HH:MM).
+  Only the person can turn on repeats. A link can pause a schedule or hook by
+  ID. A one-off `run` uses one daily start and only works for a schedule.
 
 ### Seeing the work (`look`)
 
-A full-control link may see what a chat's browser tab shows now, or with `of: "device"` its
-emulator's screen (tool set 5, 23 November 2026). The answer is the text and a picture, as MCP
-carries one (`{ "type": "image", "mimeType": "image/jpeg", "data": ... }`), so a bot can check
-that a change looks right without the person.
+A full-control link can inspect the page served by a chat's saved Run command
+or its own emulator. For a picture, supply `chat`, optionally `of: "device"`,
+and leave out `action`. A physical phone is always off limits.
 
-- **What is taken.** The browser's picture is the one the chat's agent gets from
-  `browser_screenshot` (the visible part of the page). The device's is the screen of an
-  emulator Ghost runs for that chat; a phone on a cable, or an emulator another program started,
-  is never shown, because it is the person's own and can show anything else on it. A chat with
-  no page or no running emulator says so.
+- **Browser.** The live server must be on localhost at this chat's Run port.
+  `open` takes a path beginning with `/`. `click` takes screenshot coordinates
+  and `scroll` takes signed distances. `type` accepts one line. `press` accepts
+  Enter, Escape, arrows, Home, End, PageUp and PageDown. Ghost refuses other
+  origins, frames and sensitive fields.
+- **Device.** `tap` takes screenshot coordinates. `type` sends a single line.
+  Only the running simulator or emulator controlled by Ghost is eligible.
 - **Size.** The computer makes every picture a JPEG of at most 1600 pixels on its longer side
   (quality 75): a page is a few tens of kilobytes. The relay passes on only a PNG or a JPEG in
   base64 of at most 1.5 MiB, and only with `look`'s answer.
@@ -153,14 +191,10 @@ that a change looks right without the person.
 A bot pays for a link in tokens three ways, and the tools are shaped by all three:
 
 1. **The tools' descriptions**, read again on every step of the bot's own turn. The first set
-   was 21 tools and 11.4 KB as listed (about 3,200 tokens) for a full-control link, 4.7 KB for a
-   chats link. The second set was 11 tools and 5.5 KB (about 1,500 tokens, estimated from its
-   size), 3.4 KB for a chats link; the current one adds `inbox` (12 tools, 5.9 KB, and 3.8 KB
-   for a chats link), then `task` and, for full control only, `look` (7.4 KB for full control). They share their shape: one `set` where there were seven tools that changed a chat,
-   `changes` and `memory` that read or write by whether an argument is given, and no titles.
-   Every tool says whether it only reads and whether it can destroy (`readOnlyHint`,
-   `destructiveHint`), which costs about 370 bytes and lets an assistant decide what to ask its
-   person about before calling.
+   was 21 tools and 11.4 KB for a full-control link. Set 7 lists eight tools
+   for read-only access, sixteen for chats and twenty-six with all rights.
+   `usage` and `checks` have smaller, read-only schemas for callers without
+   full control. The annotations help a client decide when to ask its user.
    A call that has just sent a message or an answer gives the chat up to three seconds to be
    seen working before it reads it: the computer acknowledges either a moment before the chat's
    state says so, and a look in that moment once returned "stopped" as a turn's result.
@@ -216,13 +250,15 @@ the question takes it. A form or a sign-in an MCP server asks for is left for th
 
 `memory` reads and writes a project's brief: the short part of its memory that every chat
 receives, at most 4 KiB (see "Project memory" in [desktop-customization.md](desktop-customization.md)).
-A bot does not see or change the project's notes. Its save is recorded as a bot's, not as the
-owner's, so the computer shows a notice of it with Undo, as it does for an agent's.
+With full control, `list: true` lists the notes and `note` reads one with its
+revision. To change one, the person must allow agent edits to memory. Send the
+revision just read, or `new` to create a note, with its description and Markdown.
+A stale revision cannot overwrite newer work. The person sees who saved it and
+can use Undo.
 
-The relay serves both sets, because the app and the relay are updated apart: a copy of the app
-says which set it answers in its bot links (`v`), a relay lists that one, and an older copy,
-which says nothing, is listed the first (`apps/relay/src/tools-first.json`, `bot.rs`). A copy
-of the app answers both, so it also works with a relay from before.
+The computer advertises its tool set in `v`. The relay lists that version's
+tools and fields, using the original set for a computer that gives no version.
+This allows the desktop and the relay to update independently.
 
 The level limits the bot's own tools. It is not a wall around the computer: a link that sends
 messages directs agents, and agents run commands within the chat's access level.
@@ -259,9 +295,10 @@ many files are changed and not committed, and its agent's usage as last reported
 `task` with `when: "tonight"` (tool set 6, 23 November 2026) queues the task instead of starting
 it. Its project and agent are checked when it is queued, so a wrong name is said while the bot
 is listening; the answer names the queued task (`q` and a few letters). Between 1 and 6 in the
-morning on the computer's own clock, while remote access is on, Ghost starts the oldest queued task
-of the open workspace exactly as `task` starts one now (its own branch, the brief, a review),
-one at a time (the next waits while the last one or its review works) and at most three a night.
+morning on the computer's own clock, Ghost starts the oldest queued task of the open workspace
+exactly as `task` starts one now (its own branch, the brief, a review), one at a time (the next
+waits while the last one or its review works) and at most three a night. With remote access off it
+starts only what a bot on this computer left; the rest waits until it is on again.
 The point is the person's subscriptions: work that can wait runs on capacity nobody is using.
 
 - `inbox` lists the link's queue, and what could not start in the last day with why (an agent
@@ -352,7 +389,19 @@ An assistant that runs on the same computer as Ghost (Hermes, OpenClaw and other
 helper as a local MCP server instead of the address: `"<Ghost's program>" --ghost-bot-helper`, with
 the bot link's address in the environment variable `GHOST_LINK` (Settings shows both under "If your
 assistant runs on this computer" when a link is made). Its calls then never leave the computer.
-It works while Ghost runs with remote access on, even when the relay cannot be reached.
+It works while Ghost runs, and needs nothing else: no Ghost account, no relay, and no remote access,
+which can stay off. Only a program of this person's own account on this computer gets as far as the
+door, so turning remote access off, which ends what is reached from outside, does not end it.
+
+- **What a bot on this computer asked for goes on with remote access off**: the task, its review,
+  what it left for tonight, the look at its pull requests, and being told, at an address on this
+  computer only (127.0.0.1 and the rest of 127.0.0.0/8, ::1, `localhost`). What came from outside
+  waits until remote access is on again, and no phone hears of anything. The mark is how the call
+  came in (`here` on a task and on what is queued, in `remote.json`), not the link: the same link
+  called through the relay is from outside.
+- **Linking a bot is never refused**, also while nobody is signed in or the plan has no room for this
+  computer. Where somebody is signed in and there is room, linking one turns remote access on, as
+  pairing does. Otherwise it stays as it is, and the link is there for a bot on this computer.
 
 For Hermes this is the first way offered, as one command (29 November 2026), and the address goes in
 a file instead of the environment:
@@ -383,9 +432,68 @@ a file instead of the environment:
   and sends the link's token only after the door proves it holds the key (`crypto::door_proof`,
   an HMAC under the challenge), so a program that took the port while Ghost was not running learns
   nothing (an automated security review of #197 asked for this).
-- **Not done:** OAuth 2.1 for directory listings, and MCP's events and tasks. A bot link's
-  address already is the credential its assistant pastes, every assistant we link takes one,
-  and neither is needed for anything above; they wait until a directory or an assistant asks.
+
+### What an MCP client can ask for
+
+Clients that initialize with an earlier protocol version keep their ordinary
+tool calls. A client using [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28)
+sends its version and capabilities with each request. The relay checks the
+HTTP method, name and version headers against the message before it reaches
+the computer. Ask `server/discover` for the capabilities of this link.
+The local helper supports discovery, tools, the skill and polling. The relay
+also provides these optional features.
+
+- **Activity.** Use `events/list` and `events/poll` with the activity cursor.
+  Save the returned cursor after processing the page. The computer applies
+  the link's project and chat permissions. A polling client must call back
+  to hear about finished work. An empty initial cursor starts at the present.
+  Supply a previous cursor to resume after a disconnect.
+- **Webhooks.** A desktop link with chat rights and a verified client can
+  use `events/subscribe` for `activity`. Only an HTTPS address on the exact
+  host used to complete that client's sign-in is eligible. The receiver must
+  verify the Standard Webhooks signature and echo the challenge in JSON.
+  Every attempt resolves and pins public addresses again, without a proxy
+  or redirects. A manual callback takes precedence. A callback the person
+  turned off cannot be re-enabled by a client.
+  Ghost keeps one address and signing key per link in memory for one minute
+  to one hour. Refresh before `refreshBefore`. On restart, subscribe again
+  with the last saved cursor. Delivery is sequential and retries use the same
+  message ID. Six failed attempts end delivery. `events/unsubscribe`, pausing,
+  changing permissions, switching profiles or removing the link also end it.
+- **Tasks.** A client that declares the [tasks extension](https://tasks.extensions.modelcontextprotocol.io/specification/2026-07-28/tasks)
+  can receive a handle to a running turn from `task` or `wait`. Poll
+  `tasks/get` at the suggested interval. The computer supplies the answer
+  and checks permission again. The relay reports that it is waiting while
+  the computer is offline. `tasks/cancel` requests a stop for that turn.
+  A later turn is separate. Side questions return their answer directly.
+- **Questions.** A verified client with form support can show a confirmation
+  or a choice in its own chat when the owner enables **Answer for you** and
+  **Approve in its own chat**. Ghost cannot verify who pressed the button.
+  Full access, free text, sign-in links and permanent approvals are excluded.
+  For a tool, repeat the request with the returned state and response. For
+  a task, send `tasks/update` with the response. A random, single-use reference
+  names the link, chat and question for five minutes. The computer then
+  checks the pending request and the option against the current choices.
+- **Chat cards.** An [MCP Apps](https://apps.extensions.modelcontextprotocol.io/api/documents/Overview.html)
+  host can display `ui://ghost/chat`. The document receives the title, status
+  and latest message as data. When available it shows a count of distinct files
+  in completed edits from the latest turn and the last check state for the chat.
+  The check may be from an earlier turn. Neither field carries paths or command
+  output. The card cannot fetch network resources. Refresh,
+  Stop and Send call the normal tools through the host. Open in Ghost goes
+  to the paired remote page. A chat URL conveys no credentials.
+
+The room keeps opaque pointers for up to 32 outstanding items per link and
+128 per computer. A pointer contains identifiers and a creation time. No
+prompts, choices, tool arguments or replies are saved with it. A task pointer
+expires after one day. Expired pointers are discarded on the next registration
+or issue. Removing a link invalidates its pointers. At capacity, callers still
+get ordinary tool results.
+
+The MCP endpoint is listed in `/.well-known/poppy.json` for discovery. Ghost
+uses its own MCP sign-in and does not offer a Poppy session. The registry's
+domain proof is served only when `MCP_REGISTRY_AUTH` is configured.
+`packaging/mcp/server.json` describes the public endpoint.
 
 ### Ghost's skill
 
@@ -663,14 +771,16 @@ it.
 
 ### What the relay stores and limits
 
-Per computer: a mark that it has an owner, when it was last connected, the hashes of its bot
-tokens, what each link may do (read only, full control) and which tool set it was made for, and,
-for its limits on notifications, when its notifications went out in the last hour, by a hash of
-each phone's address at Apple. No D1, R2 or KV. A room no computer has connected to for thirty
-days forgets all of it; the computer sends its bot links again whenever it connects. The relay
-holds one secret, Apple's push key (`APNS_KEY`, set by the owner), and one more Durable Object
-(`Apns`) keeps the token it signs for Apple with. Without the key it sends no notifications and
-never says it does.
+A room keeps the computer's ownership mark, last connection, bot token
+hashes, rights, tool versions, sign-in grants and the short-lived references
+described above. For notification limits it counts sends by a hash of the
+destination. A room idle for thirty days forgets its state. When the computer
+reconnects it registers its links again.
+
+Plan verification uses `PLAN_KEYS`. Browser push uses `VAPID_KEY`. Native
+iPhone notifications require the Apple key and identifiers, configured
+separately. The `Apns` Durable Object caches the short-lived Apple token.
+Configuring one channel does not enable the other.
 
 - A computer's id is the first sixteen bytes of a SHA-256 over a fixed label and its key
   (`crypto::host_id`), so only the key can claim the id. The Worker checks that before a request
@@ -720,26 +830,41 @@ nothing touched for ten minutes is dropped (the five-second sweep), and a sessio
 when it ends. Its pieces are taken at once, in order, and hold none of the 16 places for
 calls.
 
-### Plans: how many connections an account may hold
+### Plans: how many computers of an account are served
 
-The owner's decision of 1 December 2026: the relay is what Ghost charges for. Using it takes a
-Ghost account, every account holds two connections for free, and more takes a subscription.
-Later that day the owner put it off: remote access stays free, with no account, until late
-January or early February 2027, and the app and the site say so meanwhile
-([accounts.md](accounts.md)).
-This section is the relay's half, which is built and **off**: nothing below happens until the
-owner sets `PLAN_KEYS`, and no computer is turned away until `ENFORCE_FROM`. The account, the
-subscription and the app's half are in [accounts.md](accounts.md); the desktop's side of what
-follows is `crates/ghost-remote/src/plan.rs`.
+The relay is what Ghost charges for (owner, 1 December 2026). Using it takes a Ghost account, an
+account has room for two computers at once, and more takes a subscription. Nobody pays yet: until
+the paywall date a free account has room for as many as Ghost Plus ([accounts.md](accounts.md)).
+This section is the relay's half: `apps/relay/src/plan.ts`, and `Room` in `index.ts`. The
+account, the subscription and the app's half are in [accounts.md](accounts.md); the desktop's side
+of what follows is `crates/ghost-remote/src/plan.rs`.
 
-**What is counted.** A connection is a paired browser or iPhone, a bot link, or an automation's
-address. Each is a *slot*, named by the computer that holds it: `d:<device id>`, `b:<link id>`,
-and `p:<pairing id>` for a pairing link that has not been opened yet. The limit is how many an
-account holds at once, over every computer signed in to it. Removing a connection frees its slot
-at once. A computer lists the connections of the workspace that is open, the ones the relay can
-be asked for. Every bot link is one of them, also a link Hermes or OpenClaw uses only through
-the door on the same computer: the desktop tells the relay of every link, so each is counted. A
-link the relay never hears of is not built.
+**What is counted.** A connection is a computer of the account that can be reached from outside:
+somebody is signed in on it, and its remote access is on. What is paired with it or linked to it
+never counts: browsers, iPhones, bots and automations are served while their computer is, however
+many there are. (Before Ghost 0.32 each of those was counted.) A computer still lists what it has,
+each thing by a name of its own, a *slot*: `d:<device id>`, `b:<link id>`, and `p:<pairing id>` for
+a pairing link that has not been opened yet. The list says what there is of the open workspace, so
+the socket of a device that was removed ends. It is no count.
+
+**A place.** An account has as many places as its limit, and a computer that holds one is served
+with everything it lists.
+
+- A computer takes a place when it connects signed in, and keeps it. Nothing that is added to a
+  computer costs it its place, and a newcomer never takes a place that is in use.
+- When every place is taken, a newcomer waits. Settings says so in one sentence ("Your plan has room
+  for 2 computers. Sign out on one of them, or get Ghost Plus."), and the computer asks again every
+  five minutes and whenever somebody opens the page.
+- A computer with nothing paired or linked gives way to one that has something, when no other place
+  is free: it loses nothing by waiting.
+- When the limit falls below the places held (a subscription ended, or the paywall came), those that
+  keep theirs are the computers with something to serve, of these the ones that are here (heard from
+  in the last two hours), and of these the ones that held theirs longest.
+- **A computer that is off keeps its place for thirty days** (`PLACE_MS`). After as long its room
+  forgets its links too, so a place is never somebody else's while the computer that held it could
+  come back to phones and bots that still know it. Nobody has to wait for that: signing out on it,
+  turning its remote access off, or Remove on any other computer of the account gives the place back
+  at once. Quitting Ghost and sleep do not, since the computer will be back.
 
 **Who decides.**
 
@@ -748,12 +873,30 @@ link the relay never hears of is not built.
   so the website never keeps the id a browser pairs with) and one deployment (`env`). The relay
   holds only the public keys: it can check an entitlement and cannot make one, and it needs
   nothing from the website to do so.
-- The relay says which slots are served. One more Durable Object, `Account`, one per account,
-  keeps what each computer is granted. A claim is one call, and the object takes its calls one at
-  a time, so two computers cannot both take the last slot.
+- The relay says which computers hold a place. One more Durable Object, `Account`, one per account,
+  keeps them. A claim is one call, and the object takes its calls one at a time, so two computers
+  cannot both take the last place.
 - The computer decides nothing. The app is open source, so a limit kept in it is a limit anyone
-  can patch out. It sends its whole list in the order it wants its slots kept, and is told how
-  the list fared.
+  can patch out. It sends its list, and is told whether it is served.
+
+**The account decides, a computer's room only remembers**, and not for long:
+
+- A room asks the account before it serves anything whenever its computer connects, also with an
+  entitlement it knows already; again with every new entitlement, twice an hour; and when the list
+  changes.
+- An answer stands for 45 minutes (`ANSWER_MS`). After that the room asks before it serves anything
+  more. Since a computer that is here shows a new entitlement every half hour, this adds no question
+  in ordinary use.
+- When an account gives a computer's place away, it tells that computer's room (`lost`): its sockets
+  end at once, and it asks again. A room whose last answer is older than 45 minutes is not told, so
+  no sleeping room is woken: it asks before it serves anything anyway.
+- **An account that does not answer** is asked twice, then once a minute at most. Its last word
+  stands for 72 hours (`GRACE_MS`, as long as an entitlement counts past its end): a computer that
+  held its place keeps it, with whatever was paired since, and one that held none waits. After that
+  nothing is served until the account answers. On a computer that is not served for this reason,
+  Settings says that its plan could not be checked.
+- This costs one question for each connect, one for each half hour and one for each change of the
+  list. No bot's call, no message and no keep-alive costs one while the answer stands.
 
 **On the wire** (host socket; a desktop sends these only after the relay's `f` said `"plan":1`,
 since an older relay ends the socket on a frame it does not know):
@@ -761,43 +904,58 @@ since an older relay ends the socket on a frame it does not know):
 | Frame | From | What it is |
 |---|---|---|
 | `Ghost-Plan: <entitlement>` | desktop | A header on the host socket's request. After `ENFORCE_FROM` a request without a good one is answered 426 `account_required` before any room wakes. |
-| `e<entitlement>` | desktop | A newer entitlement on the open socket. When the plan behind it changed, the relay claims the list it already has by itself. |
-| `s{"slots":[…],"free":[…],"was":{…}}` | desktop | Its whole list of slots. `free` gives up what other computers of the account hold (a reinstalled Ghost has a new id, and its old self would hold its slots for thirty days). `was` says a pairing link became a device (`{"p:<id>":"d:<id>"}`), so the socket the link was opened on stays. |
-| `s{"plan","exp","limit","used","allowed","over","others","stale"}` | relay | How the list fared. `over` is kept by the computer and paused here. `others` are the account's other computers and how many slots each holds. |
-| `a<cid> <slot>` | desktop | Accepting a socket now names the connection it belongs to. On a counted computer a socket is served only for a slot the account granted, and one device is served two sockets at most (two tabs, a page reloading over itself). |
-| `n<why>` then `x` | relay, to a browser or the app | Why a socket was ended: `paused` (over the plan), `signed_out`, `replaced` (a third socket for one device). An older page or app ignores a frame it does not know. |
+| `e<entitlement>` | desktop | A newer entitlement on the open socket, every half hour. The relay claims the computer's place again with it, for the list it already has. |
+| `s{"slots":[…],"free":[…],"was":{…}}` | desktop | What the computer has, always the whole list: the relay claims its place for it. `free` names other computers of the account whose places are given up first, at most eight: ones that were taken off the account. `was` says a pairing link became a device (`{"p:<id>":"d:<id>"}`), so the socket the link was opened on stays. |
+| `s{"leave":"signed_out"}`, `s{"leave":"off"}` | desktop | The computer gives its place back: nobody is signed in on it any more, or its remote access was turned off. A relay from before, known by an answer without `here`, is not sent it. |
+| `s{"plan","exp","limit","here","computers","allowed","over","others","stale","used"}` | relay | How the computer fared. `here`: it holds a place. `computers`: how many of the account's do, left out when the account could not be asked. `allowed` is the whole list while it holds one, `over` while it does not. `others` are the account's other computers with a place and when each last asked. `used` is for a Ghost from before 0.32, which lets nothing new be paired once it equals `limit`: it does only while the computer is not served. |
+| `s{"error":…}` | relay | `no_entitlement`: the relay holds none for this computer. `entitlement`: the one it was just shown did not check out, and what it held still stands. |
+| `a<cid> <slot>` | desktop | Accepting a socket names the device it belongs to. A counted computer's socket is served while the computer holds its place, for a slot it lists, and one device is served two sockets at most (two tabs, a page reloading over itself). |
+| `n<why>` then `x` | relay, to a browser or the app | Why a socket was ended: `paused` (the computer has no place, or the account could not be asked for too long), `signed_out`, `replaced` (a third socket for one device). An older page or app ignores a frame it does not know. |
 
-**What is paused.** A device over the limit has its socket ended (4005) and is told why. A bot
-link over the limit still answers `initialize` and `tools/list`, and its `tools/call` returns one
-sentence saying it is paused and what its person can do; nothing reaches the computer. An
-automation's address over the limit answers 409 with the same words.
+**What is paused.** A computer without a place is paused whole, and nothing on it is deleted. Its
+phones and browsers have their sockets ended (4005) and are told why. A bot link still answers
+`initialize` and `tools/list`, and its `tools/call` returns one sentence saying it is paused and
+what its person can do; nothing reaches the computer. An automation's address answers 409 with the
+same words. While the computer is away, both say that instead (503 for the address), unless the
+account's last word was that it has no place.
 
 **Edge cases the relay settles.**
 
 - *A change of plan.* Each entitlement carries a number the website raises whenever the limit
   changes. The account keeps the newest it has seen: an older entitlement shown again, which is
-  still within its hour, is marked `stale` and the newer limit is used. Extras are paused at
-  once, their sockets ended; nothing is deleted.
+  still within its hour, is marked `stale` and the newer limit is used. Computers over the new limit
+  are paused at once, as their rooms are told; nothing is deleted.
 - *The website down.* An entitlement counts for three days past its end. The relay cannot tell
   an outage from a copy that stopped asking, so the grace is the same for both.
+- *Remote access turned off.* The room keeps that the place was given back, and that nothing is
+  allowed. Whatever comes next, the computer without an entitlement or a call of one of its bots, is
+  not served on the strength of the old place. A bot is told that remote access is off.
 - *A patched copy.* It can hand one device's key to several phones. The relay serves two sockets
   for that slot and no more.
-- *Another account.* Signing in to another account frees what the computer held in the first.
-- *A room that slept.* The entitlement and the granted slots are stored with the room, and the
-  account stores its own record, so both decide the same after a restart.
-- *A room nobody uses.* When a room forgets everything after thirty days, it gives its slots
-  back first.
+- *Another account.* Signing in to another account gives back the place held in the first.
+- *A room that slept.* The entitlement and the account's last answer are stored with the room, and
+  the account stores its own record, so both decide the same after a restart.
+- *A room nobody uses.* When a room forgets everything after thirty days, it gives its computer's
+  place back.
+- *Ghost installed again* has a new id, so it is a new computer. Its old self keeps a place until it
+  is removed from the account in Settings, or for thirty days.
+- *A Ghost from before 0.32* is counted like any other: with everything on it, it is one computer. It
+  tells the relay nothing when it signs out, so its place is free once another computer removes it
+  from the account, or after thirty days.
 
 **What the relay then stores**, beyond the list above: per computer, its last entitlement (an
-account id that says nothing about its owner, the limit, when it ends) and the names of its
-slots; per account, which computer tags hold which slot names. No email address, no payment
-detail and no device key ever reaches the relay.
+account id that says nothing about its owner, the limit, when it ends), the names of its slots and
+what the account last answered, with when; per account, which computer tags hold a place, since when,
+when each last asked, and the id of its room here. No email address, no payment detail and no device
+key ever reaches the relay.
 
 **Turning it on.** `wrangler secret put PLAN_KEYS --env <env>` with the website's public keys
 (`<key id>:<base64url key>`, separated by spaces), then `ENFORCE_FROM` as a date in
 `wrangler.toml`. Production has both since 2 December 2026 (`ENFORCE_FROM` 3 December, 05:00 UTC),
 the preview since the same day; the relay is deployed by hand
 (`wrangler deploy --env production` from `apps/relay`). `/api/remote/v1/health` says `plans` and `enforcing`.
+Deploy the relay before a Ghost that speaks of computers is out: an older relay goes on counting what
+is paired and linked, and the new app then shows what that relay paused.
 Tests: `apps/relay/tests/plan.test.mjs`, in the Workers runtime with a signing key made for the
 run.
 
@@ -881,7 +1039,8 @@ them on (23 November 2026):
   `~/Library/LaunchAgents` on macOS, an autostart entry in `~/.config/autostart` on Linux (the
   AppImage's own path for an AppImage). An entry that opens another copy of Ghost is not this
   one's. A development build keeps an entry of its own, and a copy started with `GHOST_DATA_DIR`
-  cannot have one, because the start would open the usual data folder (`login_start.rs`).
+  cannot have one, because the start would open the usual data folder (`login_start.rs`). The entry
+  goes with Ghost's data, and one whose program is gone opens nothing ([uninstall.md](uninstall.md)).
 - **Keep this computer awake** holds off idle sleep while remote access is on and a paired
   device, or a bot link that has not expired, can reach the open workspace. The screen still
   turns off, and closing a laptop or choosing Sleep still sleeps it. It is the hold Ghost already
@@ -1165,10 +1324,6 @@ The computer pushes `chat` (a status changed), `frame` (live events of the follo
 
 ## Not done
 
-What comes next for bots (Ghost telling a bot when a chat finishes or needs it, results that carry
-proof, a whole task in one call, approval rules per link) is planned in
-[superpowers/plans/2026-11-23-bots-manage-tasks.md](superpowers/plans/2026-11-23-bots-manage-tasks.md).
-
 - **A relay that notices a browser is gone.** The relay ends a computer that is silent for 75
   seconds, but not a browser: a phone that slept keeps its place at the relay, and at the
   computer, until its socket is closed from one end. The computer works around that since 28
@@ -1227,9 +1382,6 @@ Security, from the review of 10 November 2026 (each is a known limit, not a surp
 
 Features:
 
-- **Telling a bot through MCP itself.** A link is told through its assistant's own webhook
-  ("Telling a bot when a chat is done"). The MCP Events extension would let a bot subscribe
-  without its person copying an address and a key; too few assistants take it yet.
 - A read-only level for a paired device (bot links have one).
 - New chats in a worktree, queue controls and access-level changes from the page. Worktree
   tasks and changing a chat's access level are available in Ghost for iPhone.

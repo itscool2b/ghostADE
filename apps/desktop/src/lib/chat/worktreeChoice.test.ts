@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
+  IssuePick,
   WorktreeChatInput,
   WorktreeChatPlan,
   WorktreeChatPreview,
@@ -8,6 +9,7 @@ import type {
 import type { WorktreeChatApi } from "../worktreeChat";
 import {
   EXPIRY_MARGIN_MS,
+  type IssueChatApi,
   REVIEW_DELAY_MS,
   startingBranch,
   startingLabel,
@@ -336,6 +338,232 @@ describe("the new chat's worktree choice", () => {
     expect(startingLabel(choice.getSnapshot())).toBe("release/1.4");
     await settle();
     expect(startingLabel(choice.getSnapshot())).toBe("origin/release/1.4");
+  });
+
+  describe("with what the chat begins with", () => {
+    const ISSUE: IssuePick = { source: "github", key: "acme/app#12", title: "", pull: false };
+    const PULL: IssuePick = { source: "github", key: "acme/app#7", title: "", pull: true };
+    const OTHER: IssuePick = { ...PULL, key: "acme/app#8" };
+
+    /** Rust's reviews for an issue or a pull request: their tokens say what they were made for. */
+    function fakeIssues(answer?: (pick: IssuePick) => WorktreeChatPreview | Error | undefined) {
+      const asked: [WorktreeChatInput, string][] = [];
+      const applied: [string, string][] = [];
+      let count = 0;
+      const issues: IssueChatApi = {
+        preview: vi.fn(async (input: WorktreeChatInput, pick: IssuePick) => {
+          asked.push([input, pick.key]);
+          const custom = answer?.(pick);
+          if (custom instanceof Error) throw custom;
+          if (custom) return custom;
+          const branch = pick.pull ? "fix/login" : "ghost/issue-12";
+          const token = `${pick.key} ${++count}`;
+          return {
+            type: "worktree" as const,
+            plan: plan(input, token, input.branch ? {} : { branch }),
+          };
+        }),
+        apply: vi.fn(async (token: string, pick: IssuePick) => {
+          applied.push([token, pick.key]);
+          return { token } as unknown as WorktreeChatResult;
+        }),
+      };
+      return { issues, asked, applied };
+    }
+
+    async function chosen(
+      answer?: (pick: IssuePick) => WorktreeChatPreview | Error | undefined,
+      ordinary = fakeApi(),
+    ) {
+      const rust = fakeIssues(answer);
+      const choice = new WorktreeChoice(ordinary.api, rust.issues);
+      choice.target("folder", "claude");
+      await settle();
+      return { ...ordinary, ...rust, choice, appliedPlain: ordinary.applied };
+    }
+
+    it("asks for the branch again for an issue, and keeps what the person chose", async () => {
+      const { choice, asked, applied, appliedPlain } = await chosen();
+      choice.propose({ startBranch: "release/1.4", runSetup: false }, "start");
+      await settle();
+      choice.begins(ISSUE);
+      expect(choice.getSnapshot()).toMatchObject({ kind: "git", pending: true });
+      await settle();
+      // The generated name went with what it was made for; the start and the setup are the person's.
+      expect(asked).toHaveLength(1);
+      expect(asked[0]?.[0]).toMatchObject({
+        start_branch: "release/1.4",
+        branch: null,
+        run_setup: false,
+      });
+      const decision = await choice.resolve();
+      if (decision.type !== "worktree") throw new Error(decision.type);
+      expect(decision.plan.branch).toBe("ghost/issue-12");
+      await choice.create(decision.plan);
+      // Rust is told what the plan is for, and holds it against what it reviewed.
+      expect(applied).toEqual([["acme/app#12 1", "acme/app#12"]]);
+      expect(appliedPlain).toEqual([]);
+    });
+
+    it("keeps a branch name the person typed", async () => {
+      const { choice, asked } = await chosen();
+      choice.propose({ branch: "ghost/mine" }, "branch");
+      await settle();
+      choice.begins(ISSUE);
+      await settle();
+      expect(asked.at(-1)?.[0]).toMatchObject({ branch: "ghost/mine" });
+    });
+
+    it("leaves the folder itself alone for an issue", async () => {
+      const { choice, issues } = await chosen();
+      choice.propose({ mode: "local" }, "mode");
+      choice.begins(ISSUE);
+      await settle();
+      expect(issues.preview).not.toHaveBeenCalled();
+      await expect(choice.resolve()).resolves.toEqual({ type: "local" });
+      // A worktree after all is the issue's.
+      choice.propose({ mode: "worktree" }, "mode");
+      await settle();
+      expect(choice.getSnapshot().plan?.branch).toBe("ghost/issue-12");
+    });
+
+    it("lets a pull request decide the branch, whatever was chosen before", async () => {
+      const { choice, asked, applied } = await chosen();
+      choice.propose({ mode: "local" }, "mode");
+      choice.begins(PULL);
+      expect(choice.getSnapshot()).toMatchObject({ kind: "checking", plan: null });
+      await settle();
+      expect(asked.at(-1)?.[0]).toMatchObject({
+        start_branch: null,
+        branch: null,
+        bring_changes: false,
+      });
+      const decision = await choice.resolve();
+      if (decision.type !== "worktree") throw new Error(decision.type);
+      await choice.create(decision.plan);
+      expect(applied).toEqual([["acme/app#7 1", "acme/app#7"]]);
+    });
+
+    it("asks nothing again for the same one", async () => {
+      const { choice, issues } = await chosen();
+      choice.begins(PULL);
+      await settle();
+      choice.begins({ ...PULL, key: "Acme/App#7", title: "Another spelling" });
+      await settle();
+      expect(issues.preview).toHaveBeenCalledTimes(1);
+      expect(choice.getSnapshot().pending).toBe(false);
+    });
+
+    it("never lets a plan that was asked for before it become a pull request's", async () => {
+      // The ordinary review takes its time; the pull request is chosen meanwhile.
+      const waiting: ((value: WorktreeChatPreview) => void)[] = [];
+      const ordinary = fakeApi();
+      ordinary.api.preview = vi.fn(
+        () => new Promise<WorktreeChatPreview>((resolve) => waiting.push(resolve)),
+      );
+      const { choice, asked, applied, appliedPlain } = await chosen(undefined, ordinary);
+      expect(waiting).toHaveLength(1);
+      choice.begins(PULL);
+      const input = {
+        folder_id: "folder",
+        agent_id: "claude",
+        start_branch: null,
+        branch: null,
+        title: null,
+        bring_changes: false,
+        run_setup: true,
+        from_remote: true,
+      };
+      // It answers after the choice, with the same options as the pull request's own review has.
+      waiting[0]?.({ type: "worktree", plan: plan(input, "ordinary") });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(choice.getSnapshot()).toMatchObject({ kind: "checking", plan: null });
+      await settle();
+      expect(asked.map(([, key]) => key)).toEqual(["acme/app#7"]);
+      const decision = await choice.resolve();
+      if (decision.type !== "worktree") throw new Error(decision.type);
+      expect(decision.plan.token).toBe("acme/app#7 1");
+      await choice.create(decision.plan);
+      expect(applied).toEqual([["acme/app#7 1", "acme/app#7"]]);
+      expect(appliedPlain).toEqual([]);
+    });
+
+    it("never lets one pull request's plan become another's, nor an ordinary chat's", async () => {
+      const waiting: ((value: WorktreeChatPreview) => void)[] = [];
+      const { choice, issues, inputs, asked } = await chosen();
+      const answered = issues.preview;
+      issues.preview = vi.fn(
+        () => new Promise<WorktreeChatPreview>((resolve) => waiting.push(resolve)),
+      );
+      choice.begins(PULL);
+      await settle();
+      expect(waiting).toHaveLength(1);
+      issues.preview = answered;
+      choice.begins(OTHER);
+      const late = plan(inputs[0] as WorktreeChatInput, "of the first");
+      waiting[0]?.({ type: "worktree", plan: late });
+      await settle();
+      expect(asked.map(([, key]) => key)).toEqual(["acme/app#8"]);
+      expect(choice.getSnapshot().plan?.token).toBe("acme/app#8 1");
+      choice.begins(null);
+      await settle();
+      expect(choice.getSnapshot().plan?.token).toBe("t2");
+    });
+
+    it("starts nothing at all when a pull request's branch cannot be had", async () => {
+      let refuse = true;
+      const { choice } = await chosen(() =>
+        refuse ? new Error("Pull request 7 of acme/app is no longer open.") : undefined,
+      );
+      choice.begins(PULL);
+      await settle();
+      expect(choice.getSnapshot()).toMatchObject({
+        options: { mode: "worktree" },
+        plan: null,
+        pending: false,
+        unavailable: "Pull request 7 of acme/app is no longer open.",
+      });
+      // Never the folder itself instead, however often Create is pressed.
+      await expect(choice.resolve()).resolves.toEqual({ type: "stop" });
+      await expect(choice.resolve()).resolves.toEqual({ type: "stop" });
+      refuse = false;
+      choice.again();
+      expect(choice.getSnapshot()).toMatchObject({ kind: "checking", unavailable: null });
+      await settle();
+      await expect(choice.resolve()).resolves.toMatchObject({ type: "worktree" });
+    });
+
+    it("works in the folder when that is where the pull request's branch is", async () => {
+      const message =
+        "fix/login is checked out in the project's own folder, so the chat works there.";
+      const { choice } = await chosen(() => ({
+        type: "in_folder",
+        folder: "/code/app",
+        message,
+        chip: {
+          mode: "direct",
+          starting_branch: null,
+          branch: "fix/login",
+          label: "Direct in app",
+        },
+      }));
+      choice.begins(PULL);
+      await settle();
+      expect(choice.getSnapshot()).toMatchObject({ kind: "plain", plain: message });
+      await expect(choice.resolve()).resolves.toEqual({ type: "local" });
+    });
+
+    it("gives the folder its options back once the pull request is taken out", async () => {
+      const { choice } = await chosen(() => new Error("No."));
+      choice.begins(PULL);
+      await settle();
+      choice.begins(null);
+      expect(choice.getSnapshot()).toMatchObject({ kind: "checking", unavailable: null });
+      await settle();
+      expect(choice.getSnapshot()).toMatchObject({ kind: "git", unavailable: null });
+      choice.propose({ mode: "local" }, "mode");
+      await expect(choice.resolve()).resolves.toEqual({ type: "local" });
+    });
   });
 
   it("starts over for another folder and forgets everything when left", async () => {

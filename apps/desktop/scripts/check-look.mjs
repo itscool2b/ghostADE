@@ -13,12 +13,14 @@
  * 5. One edge: what has a fill of its own has no hairline round it. A pane, a field and what floats
  *    are layers, white or near black, and those have an edge.
  * 6. One frame: a card holds rows, never another card.
+ * 7. Middles: a round button's glyph stands in the middle of it, within 0.75px both ways.
  *
  * Outside of it: logos, pictures, code and terminals in their own colours, and charts. The drawn
  * windows of the tour, What's new and Appearance are pictures of the app, at a size of their own:
  * only their colours are read, and what those fill.
  *
- * The engines paint by the same sheet, so Chromium alone reads it.
+ * The engines paint by the same sheet, so Chromium alone reads that. Where a glyph stands is each
+ * engine's own work, so both read the middles, WebKit in Light alone.
  *
  * Usage: node scripts/check-look.mjs [--server URL] [--part 1|2|3] [--only settings,chat]
  *   [--list]   prints everything found by kind, with one surface each, and asserts nothing
@@ -28,7 +30,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { chromium, engineList } from "./engines.mjs";
+import { checkEngines } from "./engines.mjs";
 import { fewAtOnce } from "./lanes.mjs";
 import { patience } from "./patience.mjs";
 import { previewServer } from "./preview-server.mjs";
@@ -44,7 +46,6 @@ const { values } = parseArgs({
 });
 if (values.part !== undefined && !["1", "2", "3"].includes(values.part))
   throw new Error(`--part is 1, 2 or 3, not ${values.part}`);
-assert.ok(engineList().split(",").includes("chromium"), "The look is read in Chromium");
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(app, "../../target/look-browser");
 const only = values.only.split(",").filter(Boolean);
@@ -352,6 +353,66 @@ function read({ LAYERS, CORNERS, HEIGHTS, FIELD, PICTURES, DRAWN, CHARTS }) {
   return { found, seen: all.length, framed: framed.size, nested };
 }
 
+/**
+ * Every button with one glyph and no words, and those whose glyph is off its middle. Runs in the page.
+ *
+ * Such a button is as wide as it is high. A count or a dot is laid over its glyph and is not looked
+ * at. Nor does it matter whether the button is seen yet: a row's buttons stand where they stand
+ * before the hand is on the row.
+ */
+function middles({ BUTTON, MIDDLE }) {
+  const off = [];
+  let buttons = 0;
+  /** Whether `part` shows whenever `button` does: a glyph that waits to take another's place does not. */
+  const shows = (part, button) => {
+    const seen = getComputedStyle(button).visibility;
+    if (getComputedStyle(part).visibility !== seen) return false;
+    for (let at = part; at !== button; at = at.parentElement)
+      if (+getComputedStyle(at).opacity === 0) return false;
+    return true;
+  };
+  /** Whether a text stands beside the glyph, and is not laid over the button or for a reader alone. */
+  const beside = (text, button) => {
+    for (let at = text.parentElement; at !== button; at = at.parentElement)
+      if (/absolute|fixed/.test(getComputedStyle(at).position)) return false;
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    return range.getBoundingClientRect().width > 0;
+  };
+  for (const button of document.querySelectorAll(BUTTON)) {
+    const box = button.getBoundingClientRect();
+    if (box.width < 12 || Math.abs(box.width - box.height) > 1) continue;
+    const glyphs = [...button.querySelectorAll("svg, img")].filter(
+      (glyph) =>
+        !glyph.parentElement.closest("svg") &&
+        glyph.getBoundingClientRect().width > 0 &&
+        shows(glyph, button),
+    );
+    if (glyphs.length !== 1) continue;
+    const texts = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
+    let words = false;
+    while (!words && texts.nextNode())
+      words =
+        /\S/.test(texts.currentNode.data) &&
+        !texts.currentNode.parentElement.closest("svg") &&
+        beside(texts.currentNode, button);
+    if (words) continue;
+    buttons += 1;
+    const glyph = glyphs[0].getBoundingClientRect();
+    const right = glyph.left + glyph.width / 2 - (box.left + box.width / 2);
+    const down = glyph.top + glyph.height / 2 - (box.top + box.height / 2);
+    if (Math.abs(right) <= MIDDLE && Math.abs(down) <= MIDDLE) continue;
+    const named = (one) => [one.tagName.toLowerCase(), ...one.classList].slice(0, 5).join(".");
+    const up = button.classList.length ? null : button.parentElement?.closest("[class]");
+    off.push({
+      rule: "middle",
+      who: `${up ? `${named(up)} ` : ""}${named(button)}`,
+      value: `${right.toFixed(1)} right and ${down.toFixed(1)} down`,
+    });
+  }
+  return { off, buttons };
+}
+
 /** What the check goes by, handed to the page with it. */
 const LOOK = {
   // Panes, menus and dialogs, and the terminal's own ground.
@@ -364,70 +425,103 @@ const LOOK = {
     "img, canvas, video, iframe, [data-logo], .g-agent-logo, [data-agent-logo], .remote-qr, .xterm, .shiki, .mermaid-diagram, .katex",
   DRAWN: ".scene, .theme-window, .new-look",
   CHARTS: ".dashboard-activity, .project-panel-activity",
+  BUTTON: "button, summary, a, [role=button], .g-button-icon",
+  // How far off its button's middle a glyph may stand: half a pixel is a glyph of an odd size.
+  MIDDLE: 0.75,
 };
 
 await mkdir(out, { recursive: true });
 const server = await previewServer(values.server);
-const browser = await chromium.launch();
 /** Rule, who and value, with the surfaces it is on. */
 const kinds = new Map();
 const unread = [];
-let boxes = 0;
+const counted = {};
+const engines = checkEngines();
 try {
-  const context = await browser.newContext({
-    viewport: { width: 1440, height: 900 },
-    reducedMotion: "reduce",
-    colorScheme: "light",
-  });
-  await fewAtOnce(surfaces, async (surface) => {
-    const page = await context.newPage();
-    patience(page, 10000);
+  for (const [engine, launcher] of engines) {
+    const browser = await launcher.launch();
+    const paints = engine === "chromium";
+    const count = { boxes: 0, buttons: 0 };
+    counted[engine] = count;
     try {
-      await page.goto(address(server.url, surface, "light"), { waitUntil: "load" });
-      await shown(page, "light");
-      await settle(page);
-      if (surface.steps) {
-        await surface.steps(page);
-        if (!surface.hover) await page.mouse.move(0, 0);
-        await settle(page);
-      }
-      for (const look of ["light", "dark"]) {
-        await page.evaluate((theme) => {
-          document.documentElement.dataset.theme = theme;
-        }, look);
-        await settle(page);
-        const { found, framed } = await page.evaluate(read, LOOK);
-        boxes += framed;
-        for (const { rule, who, value } of found) {
-          const key = `${rule}\t${who}\t${value}`;
-          const kind = kinds.get(key) ?? { rule, who, value, on: new Set(), times: 0 };
-          kind.on.add(`${surface.name}-${look}`);
-          kind.times += 1;
-          kinds.set(key, kind);
+      const context = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: "reduce",
+        colorScheme: "light",
+      });
+      await fewAtOnce(surfaces, async (surface) => {
+        const page = await context.newPage();
+        patience(page, 10000);
+        try {
+          await page.goto(address(server.url, surface, "light"), { waitUntil: "load" });
+          await shown(page, "light");
+          await settle(page);
+          if (surface.steps) {
+            await surface.steps(page);
+            if (!surface.hover) await page.mouse.move(0, 0);
+            await settle(page);
+          }
+          for (const look of paints ? ["light", "dark"] : ["light"]) {
+            if (paints) {
+              await page.evaluate((theme) => {
+                document.documentElement.dataset.theme = theme;
+              }, look);
+              await settle(page);
+            }
+            const { off, buttons } = await page.evaluate(middles, LOOK);
+            const { found, framed } = paints
+              ? await page.evaluate(read, LOOK)
+              : { found: [], framed: 0 };
+            count.boxes += framed;
+            count.buttons += buttons;
+            for (const { rule, who, value } of [...found, ...off]) {
+              const key = `${rule}\t${who}\t${value}`;
+              const kind = kinds.get(key) ?? { rule, who, value, on: new Set(), times: 0 };
+              kind.on.add(`${surface.name}-${paints ? look : engine}`);
+              kind.times += 1;
+              kinds.set(key, kind);
+            }
+          }
+        } catch (error) {
+          unread.push(
+            `${surface.name} in ${engine}: ${String(error.message ?? error).split("\n")[0]}`,
+          );
+        } finally {
+          await page.close();
         }
-      }
-    } catch (error) {
-      unread.push(`${surface.name}: ${String(error.message ?? error).split("\n")[0]}`);
+      });
     } finally {
-      await page.close();
+      await browser.close();
     }
-  });
+  }
 } finally {
-  await browser.close();
   server.close();
 }
 
 const list = [...kinds.values()].map((kind) => ({ ...kind, on: [...kind.on].sort() }));
 list.sort((a, b) => a.rule.localeCompare(b.rule) || b.on.length - a.on.length);
 await writeFile(
-  resolve(out, `found${values.part ? `-${values.part}` : ""}.json`),
+  resolve(
+    out,
+    `found-${[...engines.map(([engine]) => engine), values.part].filter(Boolean).join("-")}.json`,
+  ),
   JSON.stringify(list, null, 1),
 );
 for (const { rule, who, value, on, times } of list)
   console.log(`${rule}\t${value}\t${who}\t${on.length} on ${on[0]}\t${times}`);
-console.log(`${boxes} framed things on ${surfaces.length} surfaces, in Light and in Dark`);
+for (const [engine, { boxes, buttons }] of Object.entries(counted))
+  console.log(
+    engine === "chromium"
+      ? `${boxes} framed things and ${buttons} buttons with a glyph on ${surfaces.length} surfaces, in Light and in Dark, in Chromium`
+      : `${buttons} buttons with a glyph on ${surfaces.length} surfaces in ${engine}`,
+  );
 assert.deepEqual(unread, [], "Every surface can be read");
 if (!values.list) {
   assert.equal(list.length, 0, `${list.length} kinds of things are not in the look`);
-  assert.ok(values.only || boxes > surfaces.length, "There is something to read");
+  for (const [engine, { boxes, buttons }] of Object.entries(counted))
+    assert.ok(
+      values.only ||
+        (buttons > surfaces.length && (engine !== "chromium" || boxes > surfaces.length)),
+      `There is something to read in ${engine}`,
+    );
 }

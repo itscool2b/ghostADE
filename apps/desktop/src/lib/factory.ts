@@ -142,6 +142,8 @@ export function chatState(chat: ChatSummary | undefined): {
   if (chat.needs_attention) return { word: "Needs you", tone: "you" };
   if (chat.status === "running" || chat.status === "starting" || chat.status === "cancelling")
     return { word: "Working", tone: "work" };
+  // A usage limit stopped it, and it goes on by itself.
+  if (chat.goes_on_at != null) return { word: "Goes on later", tone: "idle" };
   if (chat.status === "failed" || chat.status === "auth_required")
     return { word: "Stopped on an error", tone: "bad" };
   return { word: "Idle", tone: "idle" };

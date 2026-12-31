@@ -6,6 +6,8 @@
  * looks at what stands there meanwhile (`window.lateAnswers`), for a slow computer can spend any
  * number of milliseconds on drawing that alone.
  */
+import type { InstructionsApi } from "../lib/instructions";
+
 const given = new URLSearchParams(location.search).get("late");
 export const LATE = given !== null;
 
@@ -61,3 +63,7 @@ export function late<T extends object>(api: T, ms?: number): T {
     },
   });
 }
+
+/** The Instructions page's services, with the one of "Rules from your chats" that stands in them. */
+export const lateInstructions = (api: InstructionsApi): InstructionsApi =>
+  late({ ...api, rules: late(api.rules) });

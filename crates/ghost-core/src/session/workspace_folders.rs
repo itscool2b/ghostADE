@@ -65,6 +65,13 @@ pub(crate) async fn resolve(
         }))
         .await
         .map_err(|error| super::storage_error(&error))?;
+    if organization
+        .chats
+        .iter()
+        .any(|entry| entry.chat.id == chat.id && entry.marks.group.is_some())
+    {
+        return Ok(result);
+    }
     let project = organization
         .chats
         .iter()
@@ -80,7 +87,32 @@ pub(crate) async fn resolve(
     };
     let primary = chat.folder.clone();
     let primary_id = chat.folder_id.clone();
-    let folders = project.folders.clone();
+    let selected = store
+        .repos_of(chat.id.clone())
+        .await
+        .map_err(|error| super::storage_error(&error))?;
+    let restricted = !selected.is_empty();
+    let folders = if restricted {
+        if selected.first() != primary_id.as_ref() {
+            result
+                .notices
+                .push("The primary folder changed. Choose the additional folders again.".into());
+            return Ok(result);
+        }
+        selected
+            .iter()
+            .skip(1)
+            .filter_map(|id| {
+                project
+                    .folders
+                    .iter()
+                    .find(|folder| &folder.id == id)
+                    .cloned()
+            })
+            .collect()
+    } else {
+        project.folders.clone()
+    };
     let isolated_source = if let Some(service) = &worktrees {
         service
             .list(&chat.id)
@@ -123,8 +155,12 @@ pub(crate) async fn resolve(
                 result.notices.push(format!("{} is unavailable and is not included.", folder.display_name));
                 continue;
             }
-            let Ok(path) = std::fs::canonicalize(path) else { continue };
-            if seen.insert(super::live::normalize_path(path.clone())) {
+            let Ok(canonical) = std::fs::canonicalize(&path) else { continue };
+            if restricted && crate::fsutil::plain_path(&path)!=crate::fsutil::plain_path(&canonical) {result.notices.push("An additional folder now points elsewhere and was not shared.".into());continue;}
+            let path=canonical;
+            let normalized=super::live::normalize_path(path.clone());
+            if restricted && seen.iter().any(|other|other.starts_with(&normalized)||normalized.starts_with(other)){result.notices.push("An overlapping folder is no longer included.".into());continue;}
+            if seen.insert(normalized) {
                 result.additional.push(path.to_string_lossy().into_owned());
             }
         }

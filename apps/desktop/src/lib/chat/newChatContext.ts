@@ -9,6 +9,7 @@ import type {
 } from "../../bindings";
 import { sameFolder } from "../gitWorkspace";
 import { preselectAgent } from "../setup";
+import { realAgents } from "./agentLineup";
 
 export interface NewChatContext {
   readonly projectId: string;
@@ -75,6 +76,15 @@ export function projectChatContext(
   };
 }
 
+/** Find this exact checkout. A multi-folder project may have another folder in recent chats. */
+export function commandFolder(projects: readonly ProjectSummary[], folder: string) {
+  for (const project of projects) {
+    const match = project.folders.find((entry) => entry.path && sameFolder(entry.path, folder));
+    if (match) return { project, folderId: match.id };
+  }
+  return null;
+}
+
 /**
  * The automatic prefill as the workspace stands: the context's folder, or the source of the
  * worktree it names, else the sole folder a chat may start in. Retained records add what the
@@ -121,14 +131,29 @@ export function createdChatOpens<Draft>(view: ChatsView<Draft>, creator: Draft):
   return view.selected === null && view.composing && view.draft === creator;
 }
 
-/** Project preference leads; an unavailable default falls back to the profile preference. */
+/**
+ * Project preference leads; an unavailable default falls back to the profile preference. Where
+ * neither names an agent, New chat can still be typed into and sent: it takes the agent used last,
+ * else the first real one that can run here.
+ */
 export function newChatAgent(
-  context: NewChatContext | null,
+  context: Pick<NewChatContext, "defaultAgent"> | null,
   profileDefault: string | null,
   agents: readonly AgentEntry[] | null,
   chosen: string | null,
+  usedLast: string | null = null,
 ): string | "wait" | null {
   if (chosen !== null) return null;
-  const preferred = preselectAgent(context?.defaultAgent ?? null, agents, chosen);
-  return preferred ?? preselectAgent(profileDefault, agents, chosen);
+  const preference = context?.defaultAgent ?? null;
+  if (preference !== null || profileDefault !== null)
+    return (
+      preselectAgent(preference, agents, chosen) ?? preselectAgent(profileDefault, agents, chosen)
+    );
+  if (agents === null) return "wait";
+  const real = realAgents(agents);
+  for (const { id } of [...real.filter((agent) => agent.id === usedLast), ...real]) {
+    const agent = preselectAgent(id, agents, chosen);
+    if (agent !== null) return agent;
+  }
+  return null;
 }

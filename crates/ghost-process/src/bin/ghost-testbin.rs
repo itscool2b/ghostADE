@@ -17,6 +17,8 @@
 //!   Node child. Then waits for stdin's end.
 //! - `spawn-job-child <pidfile>`: `hang` in a group of its own, same session (shell job control).
 //! - `daemon run <pidfile>`: the daemon those modes start.
+//! - `connect <port> [pidfile]`: connects to a port of this computer and holds the connection; with
+//!   a pid file, a grandchild whose parent has exited does.
 //! - `exit-before-read <code>`: exits with `code` at once.
 //! - `exit-with-buffered <lines>`: writes `lines` JSON lines and exits at once.
 //! - `oversized <bytes> <request|response|notification>`: one line of about `bytes` whose `id`
@@ -162,9 +164,28 @@ fn run(args: &[String]) -> Result<ExitCode> {
             ready()?;
             wait_for_eof()
         }
+        "connect" => {
+            let port = number(rest, 0)?;
+            if let Some(pidfile) = rest.get(1) {
+                spawn_self(
+                    &["orphan-parent", pidfile, "connect", &port.to_string()],
+                    Placement::Inherit,
+                )?;
+                return wait_for_eof();
+            }
+            let held = std::net::TcpStream::connect(("127.0.0.1", u16::try_from(port)?))?;
+            ready()?;
+            std::thread::sleep(LIFETIME);
+            drop(held);
+            Ok(ExitCode::SUCCESS)
+        }
         "orphan-parent" => {
             let pidfile = path(rest, 0)?;
-            let grandchild = spawn_self(&["hang"], Placement::Inherit)?;
+            let does: Vec<&str> = rest.iter().skip(1).map(String::as_str).collect();
+            let grandchild = spawn_self(
+                if does.is_empty() { &["hang"] } else { &does },
+                Placement::Inherit,
+            )?;
             // Its own pid second: it is still exiting when the file appears, and a test that
             // needs it gone waits for that pid.
             write_pids(&pidfile, &[grandchild, std::process::id()])?;

@@ -5,6 +5,10 @@
  * takes it back: the terminal, after Settings or the Dashboard closes, after a chat switch, after
  * a palette or menu goes away, and when the window comes back to the front.
  *
+ * In a list marked `data-goes-on` a row can leave with the keyboard on it (a chat brought back, one
+ * set aside). The keyboard then goes on with the same control of the row in its place. When no row
+ * is left, or what left stood in none, it goes on with the list's last control: the way back.
+ *
  * Focus the person moved on purpose is left alone: a click on something that takes no focus (text
  * to select, the empty part of a pane) leaves focus where the click put it, and dialogs return
  * focus to whatever opened them themselves.
@@ -19,7 +23,39 @@ export interface FocusReturn {
   restore(): boolean;
   /** Restores once the page has painted what changed, after a view or a chat switch. */
   restoreSoon(): void;
+  /** What held focus has left the page. Not every engine says so, and a press is left alone. */
+  left(): void;
   dispose(): void;
+}
+
+/** A control that had focus, and where it stood in a list that goes on: `at` is its row, or -1. */
+interface Held {
+  readonly element: HTMLElement;
+  readonly list: Element | null;
+  readonly kind: string;
+  readonly at: number;
+}
+
+const rowsOf = (list: Element, kind: string) =>
+  [...list.querySelectorAll("li")].filter((row) => row.className === kind);
+
+function hold(element: HTMLElement): Held {
+  const list = element.closest("[data-goes-on]");
+  const row = list && element.closest("li");
+  const kind = row?.className ?? "";
+  return { element, list, kind, at: row ? rowsOf(list, kind).indexOf(row) : -1 };
+}
+
+/** What stands in for a control that has left a list that goes on. */
+function inItsPlace({ element, list, kind, at }: Held): HTMLElement | null {
+  if (element.isConnected || !list?.isConnected) return null;
+  const rows = at < 0 ? [] : rowsOf(list, kind);
+  const row = rows[Math.min(at, rows.length - 1)];
+  const buttons = [...(row ?? list).querySelectorAll("button")];
+  return (
+    (row ? buttons.find((button) => button.className === element.className) : buttons.at(-1)) ??
+    null
+  );
 }
 
 /** Whether `element` can take focus where it is now: in the page, shown, not inert or disabled. */
@@ -32,7 +68,7 @@ export function focusable(element: HTMLElement, win: Pick<Window, "getComputedSt
 }
 
 export function createFocusReturn(doc: Document = document, win: Window = window): FocusReturn {
-  let recent: HTMLElement[] = [];
+  let recent: Held[] = [];
   let pressedAt = Number.NEGATIVE_INFINITY;
   let queued = false;
   let disposed = false;
@@ -46,7 +82,8 @@ export function createFocusReturn(doc: Document = document, win: Window = window
     if (disposed || !empty()) return false;
     // A dialog returns focus to its opener itself.
     if (doc.querySelector("dialog[open]")) return false;
-    for (const element of recent) {
+    for (const held of recent) {
+      const element = inItsPlace(held) ?? held.element;
       if (!focusable(element, win)) continue;
       element.focus({ preventScroll: true });
       if (doc.activeElement === element) return true;
@@ -72,15 +109,17 @@ export function createFocusReturn(doc: Document = document, win: Window = window
     // The tour reads out one heading after another. None of them is a place to go back to, and a
     // chapter of them would push out the one that is.
     if (target.closest(".tour")) return;
-    recent = [target, ...recent.filter((element) => element !== target)].slice(0, HISTORY);
+    const others = recent.filter(({ element }) => element !== target);
+    recent = [hold(target), ...others].slice(0, HISTORY);
   };
   const onPress = () => {
     pressedAt = win.performance.now();
   };
+  const left = () => {
+    if (win.performance.now() - pressedAt >= PRESS_MS) restoreSoon();
+  };
   const onFocusOut = (event: FocusEvent) => {
-    if (event.relatedTarget !== null) return;
-    if (win.performance.now() - pressedAt < PRESS_MS) return;
-    restoreSoon();
+    if (event.relatedTarget === null) left();
   };
   const onWindowFocus = () => restoreSoon();
 
@@ -92,6 +131,7 @@ export function createFocusReturn(doc: Document = document, win: Window = window
   return {
     restore,
     restoreSoon,
+    left,
     dispose: () => {
       disposed = true;
       doc.removeEventListener("focusin", onFocusIn, true);
@@ -114,4 +154,9 @@ export function installFocusReturn(): FocusReturn {
 /** Gives focus back after a view change, when the app installed it. */
 export function restoreFocusSoon(): void {
   shared?.restoreSoon();
+}
+
+/** The control that had focus has left the page, and nothing took it over. */
+export function focusLeft(): void {
+  shared?.left();
 }

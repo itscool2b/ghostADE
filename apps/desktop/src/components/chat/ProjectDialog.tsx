@@ -1,6 +1,6 @@
 import { FolderOpen, Plus } from "lucide-react";
 import { useRef, useState, useSyncExternalStore } from "react";
-import type { AgentEntry, ConfigChoice } from "../../bindings";
+import type { AgentEntry, ConfigChoice, ProjectSummary } from "../../bindings";
 import type { Transport } from "../../lib/chat/transport";
 import { errorMessage } from "../../lib/errors";
 import { PROJECT_COLORS } from "../../lib/projectColors";
@@ -31,15 +31,19 @@ export function ProjectDialog({
   agents,
   models = generalApi.models,
   onClose,
+  onCreated,
   onLocated,
   cloneApi,
+  initialFolder = null,
 }: {
+  readonly initialFolder?: string | null;
   readonly store: WorkspaceStore;
   readonly transport: Transport;
   readonly agents: readonly AgentEntry[] | null;
   /** The models an agent has listed, for the default model. Rejects when it has listed none. */
   readonly models?: (agentId: string) => Promise<ConfigChoice[]>;
   readonly onClose: () => void;
+  readonly onCreated?: (project: ProjectSummary) => void;
   /** A removed project or folder came back: its chats are listed again. */
   readonly onLocated?: () => Promise<void>;
   /** The clone's commands; previews pass a synthetic service. */
@@ -48,14 +52,14 @@ export function ProjectDialog({
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   const [removed, setRemoved] = useState(false);
   const [draft, setDraft] = useState<ProjectDraft>({
-    name: "",
+    name: initialFolder ? projectName(initialFolder) : "",
     color: PROJECT_COLORS[0].value,
     agent: "",
     model: "",
   });
   const edit = (change: Partial<ProjectDraft>) =>
     setDraft((current) => ({ ...current, ...change }));
-  const [folder, setFolder] = useState<string | null>(null);
+  const [folder, setFolder] = useState<string | null>(initialFolder);
   const [localError, setLocalError] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   // This dialog's own save; another screen's change never disables it.
@@ -106,8 +110,10 @@ export function ProjectDialog({
             .then((outcome) => {
               submitted.current = false;
               setSaving(false);
-              if (outcome.ok) onClose();
-              else setLocalError(outcome.error);
+              if (outcome.ok) {
+                onCreated?.(outcome.value);
+                onClose();
+              } else setLocalError(outcome.error);
             });
         }}
       >

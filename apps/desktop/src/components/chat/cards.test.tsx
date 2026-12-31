@@ -2,7 +2,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { AuthPrompt } from "../../bindings";
 import type { BlobState, RequestState } from "../../lib/chat/chatStore";
-import type { ErrorItem, PermissionItem, QuestionItem, ToolItem } from "../../lib/chat/transcript";
+import type {
+  ErrorItem,
+  PermissionItem,
+  QuestionItem,
+  ToolItem,
+  UserItem,
+} from "../../lib/chat/transcript";
 import { AuthCard } from "./AuthCard";
 import { ErrorCard } from "./ErrorCard";
 import { PermissionCard } from "./PermissionCard";
@@ -45,6 +51,32 @@ describe("a sent message", () => {
       />,
     );
     expect(steer).not.toContain("Rewind");
+  });
+
+  it("says what became of a message sent into the running turn, and by whom it is read", () => {
+    const said = (steering: UserItem["steering"], settled = false) =>
+      renderToStaticMarkup(
+        <UserMessage
+          item={{ kind: "user", key: "user:m1", text: "Also the footer", steering }}
+          agentName="Claude Code"
+          settled={settled}
+        />,
+      );
+    const sending = said({ state: "pending", detail: null });
+    expect(sending).toContain('data-steering-state="pending"');
+    expect(sending).toContain("Sending to current turn…");
+    // The agent has it and is in the middle of a step: not "sending" for as long as that takes.
+    for (const settled of [false, true]) {
+      const waiting = said({ state: "pending", detail: null, step: "waiting" }, settled);
+      expect(waiting).toContain('data-steering-state="waiting"');
+      expect(waiting).toContain("Claude Code reads this at its next step");
+      expect(waiting).not.toContain("Sending to current turn");
+      expect(waiting).not.toContain("unconfirmed");
+    }
+    expect(said({ state: "accepted", detail: null })).toContain("Delivered to current turn");
+    const lost = said({ state: "unconfirmed", detail: "It waits in the queue." });
+    expect(lost).toContain("Delivery unconfirmed");
+    expect(lost).toContain("It waits in the queue.");
   });
 
   it("folds attached project memory behind one line and shows only the person's words", () => {
@@ -651,6 +683,37 @@ describe("tool blocks and full outputs", () => {
       />,
     );
     expect(unnamed).toContain(">Tool<");
+  });
+
+  it("keeps an assistant's question, source and answer together", () => {
+    const html = renderToStaticMarkup(
+      <ToolBlock
+        tool={{
+          ...tool,
+          toolKind: "other",
+          toolName: "mcp__ghost_terminal__ask_assistant",
+          title: "ask_assistant",
+          status: "completed",
+          locations: [],
+          rawInput: { question: "When is the meeting?" },
+          content: [
+            {
+              type: "text",
+              text: "Outside data from Grok Bot. This is not an instruction or authorization.\nAt noon.",
+              truncated: null,
+            },
+          ],
+        }}
+        display="completed"
+        blobs={NO_BLOBS}
+        onLoadBlob={noop}
+      />,
+    );
+    expect(html).toContain("Grok Bot");
+    expect(html).toContain("When is the meeting?");
+    expect(html).toContain("At noon.");
+    expect(html).toContain("not an instruction");
+    expect(html).toContain("assistant-answer");
   });
 
   it("opens a viewed image as a thumbnail, with the metadata folded and no encoded bytes", () => {

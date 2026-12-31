@@ -1,6 +1,7 @@
 import { Ghost, Keycap } from "@ghost/ui/graphite";
 import {
   ArrowLeft,
+  Blocks,
   BookOpen,
   Bot,
   Factory,
@@ -38,6 +39,7 @@ import type { AccountApi } from "../../lib/account";
 import type { BrowserStore } from "../../lib/browser";
 import type { AppStore } from "../../lib/chat/appStore";
 import type { Transport } from "../../lib/chat/transport";
+import type { ComputersStore } from "../../lib/computers";
 import type { CoordinatorApi } from "../../lib/coordinator";
 import type { DataCleanupApi } from "../../lib/dataCleanup";
 import { type DictationApi, dictationApi } from "../../lib/dictation";
@@ -59,7 +61,9 @@ import {
 } from "../../lib/setup";
 import { type SpeechApi, speechApi } from "../../lib/speech";
 import { type UpdatesApi, updatesApi } from "../../lib/updates";
-import { EMPTY_WORKSPACE, type WorkspaceStore } from "../../lib/workspace";
+import { EMPTY_WORKSPACE, listedProjects, type WorkspaceStore } from "../../lib/workspace";
+import { ExtensionsPage, ExtensionsSwitch } from "../extensions/ExtensionsPage";
+import { useExtensions } from "../extensions/useExtensions";
 import { GameSettings } from "../game/GameSettings";
 import { PluginLibraryScreen } from "../library/PluginLibraryScreen";
 import { UniversalPlugins } from "../library/UniversalPlugins";
@@ -71,6 +75,7 @@ import { ExperimentsPage } from "./ExperimentsPage";
 import { FactoryPage } from "./FactoryPage";
 import { AppearancePage, ChatsPage, GeneralPage } from "./GeneralPanel";
 import { type InstructionsFolder, InstructionsPanel } from "./InstructionsPanel";
+import { DiskSettings } from "./LocalTools";
 import { NoticesDialog } from "./NoticesDialog";
 import { ProfilePicker } from "./ProfilePicker";
 import { ProjectMemoryPanel } from "./ProjectMemoryPanel";
@@ -103,6 +108,7 @@ const ICONS: Readonly<Record<Page, LucideIcon>> = {
   shortcuts: Keyboard,
   agents: Bot,
   factory: Factory,
+  extensions: Blocks,
   plugins: Puzzle,
   browser: Globe,
   mobile: Smartphone,
@@ -173,6 +179,7 @@ export function SettingsScreen({
   onBack,
   onSetup,
   onTour,
+  onAutomations,
   onDiagnostics,
   setup = setupApi,
   general = generalApi,
@@ -181,6 +188,8 @@ export function SettingsScreen({
   speech = speechApi,
   remote = remoteApi,
   account,
+  computers,
+  onComputer,
   profiles = profileApi,
   reveal = revealDataDir,
   initialPage = "general",
@@ -205,6 +214,8 @@ export function SettingsScreen({
   readonly onSetup: () => void;
   /** Takes the tour: back to the chats, where the ghost flies it. */
   readonly onTour?: () => void;
+  /** Opens Automations over Settings: Remote access has only the ones with an address. */
+  readonly onAutomations?: () => void;
   readonly onDiagnostics: () => void;
   readonly setup?: SetupApi;
   readonly general?: GeneralApi;
@@ -215,6 +226,10 @@ export function SettingsScreen({
   readonly remote?: RemoteApi;
   /** The Ghost account, shown on Remote access; the app's own when not given. */
   readonly account?: AccountApi;
+  /** The person's other computers, on Remote access; the app's own when not given. */
+  readonly computers?: ComputersStore;
+  /** Goes back to the chats, with this computer open in the place of one. */
+  readonly onComputer?: (id: string) => void;
   /** The data folder's profiles, for Data & privacy's list; previews pass a synthetic one. */
   readonly profiles?: ProfileApi;
   readonly reveal?: () => Promise<void>;
@@ -267,7 +282,7 @@ export function SettingsScreen({
     workspace?.getSnapshot ?? emptyWorkspace,
     workspace?.getSnapshot ?? emptyWorkspace,
   );
-  const projects = organization.data?.projects;
+  const projects = organization.data ? listedProjects(organization.data) : undefined;
   const folders =
     instructionFolders ??
     (projects ?? []).flatMap((project) =>
@@ -363,10 +378,14 @@ export function SettingsScreen({
     const release = keepInView(
       scroller,
       pane,
-      () =>
-        [...pane.querySelectorAll<HTMLElement>("[data-setting]")].find(
-          (node) => node.dataset.setting === found.entry.title,
-        ) ?? null,
+      () => {
+        const rows = [...pane.querySelectorAll<HTMLElement>("[data-setting]")];
+        return (
+          rows.find((node) => node.dataset.setting === found.entry.title) ??
+          rows.find((node) => node.dataset.setting === found.entry.fallback) ??
+          null
+        );
+      },
       (row) => {
         if (row !== marked) {
           if (marked) delete marked.dataset.found;
@@ -416,6 +435,8 @@ export function SettingsScreen({
   const saved = prefs.shown?.general ?? DEFAULT_GENERAL;
   // Software Factory's page is there while its experiment is on. Its rows found by the search
   // lead to the experiment's switch while it is off.
+  const extensions = useExtensions();
+  const extensionsOn = !!extensions.data?.on;
   const factoryOn = saved.coordinated_projects;
   const results = useMemo(() => {
     const seen = new Set<string>();
@@ -425,9 +446,11 @@ export function SettingsScreen({
         // the search finds of them leads to the switch that turns it on.
         .map(
           (entry): SettingEntry =>
-            (entry.page === "factory" || entry.title === "Software Factory rules") && !factoryOn
-              ? { page: "experiments", title: "Software Factory" }
-              : entry,
+            entry.page === "extensions" && !extensionsOn
+              ? { page: "experiments", title: "Extensions" }
+              : (entry.page === "factory" || entry.title === "Software Factory rules") && !factoryOn
+                ? { page: "experiments", title: "Software Factory" }
+                : entry,
         )
         .filter((entry) => {
           const key = `${entry.page}:${entry.title}`;
@@ -436,11 +459,14 @@ export function SettingsScreen({
           return true;
         })
     );
-  }, [query, factoryOn]);
+  }, [query, factoryOn, extensionsOn]);
   const offered = (value: Page) =>
-    (value !== "agents" || agents !== undefined) && (value !== "factory" || factoryOn);
+    (value !== "agents" || agents !== undefined) &&
+    (value !== "factory" || factoryOn) &&
+    (value !== "extensions" || extensionsOn);
   // Turning the experiment off on its own page leaves for Experiments, where its switch is.
   useEffect(() => {
+    if (page === "extensions" && extensions.data && !extensionsOn) open("experiments");
     if (page === "factory" && prefs.saved && !factoryOn) open("experiments");
   });
   const mac = info.os === "macos";
@@ -449,6 +475,13 @@ export function SettingsScreen({
     [
       "Chats",
       [
+        ...(saved.quick_shortcut
+          ? [
+              ["Quick window", saved.quick_shortcut.replaceAll("+", " ")] as const,
+              ["Send and open a quick chat", `${key} Enter`] as const,
+              ["Take a picture in Quick window", `${key} Shift P`] as const,
+            ]
+          : []),
         ["New chat", `${key} N`],
         ["Open chat 1 to 9 in the sidebar", `${key} 1–9`],
         ["Search chats, projects and files", `${key} K`],
@@ -460,6 +493,9 @@ export function SettingsScreen({
       "Panels",
       [
         ["Open context panel", `${key} J`],
+        ["Open or close the other chat", `${key} Shift \\`],
+        ["Focus the left or right chat", `${key} Shift ← or →`],
+        ["Show or hide side chat", `${key} Shift S`],
         ["Show or hide the browser", `${key} Shift B`],
         ["Show or hide the device", `${key} Shift D`],
         ["Show or hide the game", `${key} Shift G`],
@@ -475,6 +511,7 @@ export function SettingsScreen({
         ["Send message", "Enter"],
         ["New line", "Shift Enter"],
         ["Choose model and thinking", `${key} .`],
+        ["Change speed", `${key} Shift .`],
         ["Accept a plan", `${key} Enter`],
         ["Finish dictation", "Enter"],
         ["Cancel dictation", "Esc"],
@@ -640,7 +677,15 @@ export function SettingsScreen({
             />,
           )}
           {pane("appearance", <AppearancePage prefs={prefs} />)}
-          {pane("chats", <ChatsPage prefs={prefs} editors={general.editors} />)}
+          {pane(
+            "chats",
+            <ChatsPage
+              prefs={prefs}
+              projects={projects}
+              editors={general.editors}
+              pickFolder={agents && (() => agents.transport.pickFolder())}
+            />,
+          )}
           {pane("voice", <VoicePage api={dictation} speech={speech} prefs={prefs} />)}
           {pane(
             "shortcuts",
@@ -701,6 +746,7 @@ export function SettingsScreen({
                 initialTarget={target}
                 folders={folders}
                 chatLabel={chatLabel}
+                onAgents={offered("agents") ? () => open("agents") : undefined}
                 openOnLoad={instructionsOpenOnLoad}
               />
             ) : (
@@ -732,12 +778,24 @@ export function SettingsScreen({
                 />,
               )
             : null}
-          {pane("experiments", <ExperimentsPage prefs={prefs} onFactory={() => open("factory")} />)}
+          {extensionsOn
+            ? pane("extensions", <ExtensionsPage state={extensions} projects={projects ?? []} />)
+            : null}
+          {pane(
+            "experiments",
+            <>
+              <ExperimentsPage prefs={prefs} onFactory={() => open("factory")} />
+              <ExtensionsSwitch state={extensions} open={() => open("extensions")} />
+            </>,
+          )}
           {pane(
             "remote",
             <RemotePanel
               api={remote}
               account={account}
+              onAutomations={onAutomations}
+              computers={computers}
+              onComputer={onComputer}
               reveal={
                 found?.entry.page === "remote" ? { title: found.entry.title, id: found.id } : null
               }
@@ -746,6 +804,7 @@ export function SettingsScreen({
           {pane(
             "privacy",
             <>
+              <DiskSettings />
               <Section title="Your data">
                 <Card>
                   <Row

@@ -15,6 +15,22 @@ crate::lenient::lenient_enum! {
     fallback = Unconfirmed;
 }
 
+crate::lenient::lenient_enum! {
+    /// How far a message sent into a running turn is, where its state says too little.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+    #[serde(rename_all = "snake_case")]
+    pub enum SteeringStep {
+        /// With `pending`: the agent has the message and reads it at its next step.
+        Waiting = "waiting",
+        /// With `rejected`: the turn did not take the message, and it is not lost. It stands in
+        /// the queue or in a later turn now, so its turn no longer shows it.
+        Moved = "moved",
+    }
+    fallback = Waiting;
+}
+
+/// `accepted` once the agent has the message, also before it reads it: from then on the message is
+/// Ghost's to deliver, and nobody has to send it again.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct SteeringAck {
     pub message_id: String,
@@ -39,6 +55,11 @@ pub struct ComposerInput {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[specta(optional)]
     pub annotations: Vec<ComposerAnnotation>,
+    /// Issues (and pull requests) the message is about. Only which ones: the computer reads them
+    /// itself when the message is sent, and quotes what they say.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[specta(optional)]
+    pub issues: Vec<crate::pulls::IssuePick>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -76,6 +97,9 @@ pub struct MessageMedia {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[specta(optional)]
     pub files: Vec<MessageFile>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[specta(optional)]
+    pub issues: Vec<MessageIssue>,
     /// Only metadata travels here. The renderer takes file text from the visible transcript.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
@@ -100,6 +124,15 @@ pub struct ProjectFilePreview {
     pub bytes: u64,
     pub text: Option<String>,
     pub truncated: bool,
+}
+
+/// An issue or a pull request that went with a message, as its agent got it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct MessageIssue {
+    pub issue: crate::workspace::IssueRef,
+    pub author: String,
+    /// What was quoted: other people's words, to be shown as text and nothing else.
+    pub text: String,
 }
 
 /// A persisted user message's image references, scoped to its owning chat.

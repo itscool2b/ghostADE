@@ -848,6 +848,31 @@ mod tests {
     use super::*;
     use crate::chatstore::test_support::TestDb;
 
+    #[test]
+    fn a_bots_note_edit_has_a_revision_a_name_and_an_undo() {
+        use crate::chatstore::memory::{Command, Reply, execute_tracked};
+        let (db, project, _) = fixture();
+        let conn = db.conn();
+        let change =
+            || Command::BotSaveNote(note(&project, "setup", None, "Build in the worktree."));
+        let (reply, changed) = execute_tracked(conn, change(), 1).unwrap();
+        let Reply::Note(saved) = reply else {
+            panic!("Expected a note.")
+        };
+        assert_eq!(saved.by, "bot");
+        let edit = changed.unwrap().agent_edit.unwrap();
+        assert_eq!(edit.note.as_deref(), Some("setup"));
+        assert_eq!(edit.revision, saved.revision);
+        assert!(!edit.deleted);
+        assert!(edit.chat_id.is_empty());
+        let (_, repeated) = execute_tracked(conn, change(), 2).unwrap();
+        assert!(repeated.unwrap().agent_edit.is_none());
+        let stale = Command::BotSaveNote(note(&project, "setup", None, "Changed after reading."));
+        assert!(execute_tracked(conn, stale, 2).is_err());
+        undo(conn, &project, &edit.revision, &edit.revision, 3).unwrap();
+        assert!(read(conn, &project, "setup").is_err());
+    }
+
     fn fixture() -> (TestDb, String, String) {
         let db = TestDb::new();
         let chat = db.chat("/notes");

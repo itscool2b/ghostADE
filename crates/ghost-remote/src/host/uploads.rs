@@ -450,14 +450,12 @@ pub(crate) async fn prepare(
     Ok(prepared)
 }
 
-/// Sends `text` to `chat_id` with `images`: each added to the chat's message box first, then
-/// the message with them, as the window's message box sends one.
-pub(crate) async fn send_with(
+/// Adds `images` to `chat_id`'s message box, and answers their attachment ids.
+pub(crate) async fn attached(
     backend: &Arc<dyn Backend>,
     chat_id: &str,
-    text: String,
     images: &[PreparedImage],
-) -> Result<PromptAck, BackendError> {
+) -> Result<Vec<String>, BackendError> {
     let mut ids = Vec::with_capacity(images.len());
     for image in images {
         ids.push(
@@ -466,6 +464,18 @@ pub(crate) async fn send_with(
                 .await?,
         );
     }
+    Ok(ids)
+}
+
+/// Sends what the person wrote to `chat_id` with `images`: each added to the chat's message box
+/// first, then the message with them, as the window's message box sends one.
+pub(super) async fn send_with(
+    backend: &Arc<dyn Backend>,
+    chat_id: &str,
+    text: String,
+    images: &[PreparedImage],
+) -> Result<PromptAck, BackendError> {
+    let ids = attached(backend, chat_id, images).await?;
     backend.send_input(chat_id, text, ids).await
 }
 

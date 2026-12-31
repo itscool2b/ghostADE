@@ -182,14 +182,6 @@
   height: var(--g-control);
 }
 
-.terminal-panel-shells > summary {
-  justify-content: center;
-  width: 28px;
-  padding: 0;
-  border-radius: var(--g-radius-pill);
-  color: var(--g-fg-3);
-}
-
 /* The shell menu opens upward from the panel's right-hand controls, its right edge on theirs. */
 .terminal-panel-shells > .chat-popover-panel {
   right: 0;

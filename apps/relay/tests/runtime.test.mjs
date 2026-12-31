@@ -1,13 +1,14 @@
 // The relay in the Workers runtime: real Durable Object sockets, no network.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { fileURLToPath } from "node:url";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
+import { built } from "./built.mjs";
 
+const IN_MEMORY = { unsafeEphemeralDurableObjects: true };
 const ORIGIN = "https://auracode.test";
 /** The address the site had before: its remote page is still let in. */
 const FORMER = "https://former.test";
@@ -82,22 +83,8 @@ const apple = appleMock();
 /** Apple for the relay without a key: nothing may reach it. */
 const offline = appleMock();
 
-/** The relay's built Worker, as the runtime loads it. */
-async function built() {
-  return [
-    {
-      type: "ESModule",
-      path: "index.js",
-      contents: await readFile(
-        fileURLToPath(new URL("../build/index.js", import.meta.url)),
-        "utf8",
-      ),
-    },
-  ];
-}
-
 /** A relay that has Apple's push key, with Apple played by `outboundService`. */
-async function withKey(outboundService, bindings = {}, options = {}) {
+async function withKey(outboundService, bindings = {}, options = IN_MEMORY) {
   const relay = new Miniflare(
     convertV4MiniflareOptions({
       ...options,
@@ -126,6 +113,7 @@ before(async () => {
   started = Math.floor(Date.now() / 1000);
   runtime = new Miniflare(
     convertV4MiniflareOptions({
+      ...IN_MEMORY,
       modules: await built(),
       compatibilityDate: "2026-10-26",
       durableObjects: {
@@ -189,11 +177,12 @@ function reader(socket) {
   socket.accept();
   const next = () => {
     // Made here, so a timeout names the line that was waiting.
-    const late = new Error("no message within 3s");
+    const late = new Error("no message within 60s");
     return new Promise((resolve, reject) => {
       const item = queue.shift();
       if (item) return resolve(item);
-      const timer = setTimeout(() => reject(late), 3000);
+      // Only so that a test that fails ends: a busy computer may need seconds for its disk.
+      const timer = setTimeout(() => reject(late), 60_000);
       waiting.push((value) => {
         clearTimeout(timer);
         resolve(value);
@@ -260,14 +249,15 @@ test("reports health and hides everything else", async () => {
   assert.deepEqual(await health.json(), {
     ok: true,
     protocol: 1,
-    tools: 9,
-    full_tools: 14,
+    tools: 16,
+    full_tools: 26,
     second_tools: 7,
     second_full_tools: 11,
     first_tools: 8,
     first_full_tools: 21,
     push: false,
-    // Without the website's signing keys no connection is counted (tests/plan.test.mjs).
+    web_push: false,
+    // Without the website's signing keys no computer is counted (tests/plan.test.mjs).
     plans: false,
     enforcing: false,
   });
@@ -635,22 +625,15 @@ test("tells browsers when the desktop goes and comes back", async () => {
 });
 
 test("a desktop that stops answering is away, not connected", async () => {
-  // A room of its own, where a desktop may stay silent for less than a second.
+  // A room of its own, where a desktop may stay silent for less than three seconds. It speaks
+  // every second here, so a computer that is busy may be late by more than one.
   const quick = new Miniflare(
     convertV4MiniflareOptions({
-      modules: [
-        {
-          type: "ESModule",
-          path: "index.js",
-          contents: await readFile(
-            fileURLToPath(new URL("../build/index.js", import.meta.url)),
-            "utf8",
-          ),
-        },
-      ],
+      ...IN_MEMORY,
+      modules: await built(),
       compatibilityDate: "2026-10-26",
       durableObjects: { ROOMS: { className: "Room", useSQLite: true } },
-      bindings: { APP_ORIGIN: ORIGIN, HOST_SILENT_MS: "800" },
+      bindings: { APP_ORIGIN: ORIGIN, HOST_SILENT_MS: "2500" },
     }),
   );
   try {
@@ -670,7 +653,7 @@ test("a desktop that stops answering is away, not connected", async () => {
     const cid = (await desk.message()).slice(1);
     // The desktop keeps saying "ping": it stays.
     for (let beat = 0; beat < 3; beat += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 400));
+      await new Promise((resolve) => setTimeout(resolve, 1000));
       desk.send("ping");
       assert.equal(await desk.message(), "pong");
     }
@@ -678,14 +661,14 @@ test("a desktop that stops answering is away, not connected", async () => {
     assert.equal(await desk.message(), `m${cid} Estill here`);
     // No keep-alive for longer than allowed, but the desktop keeps sending: it is plainly there.
     for (let beat = 0; beat < 3; beat += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 400));
+      await new Promise((resolve) => setTimeout(resolve, 1000));
       desk.send(`m${cid} Ebusy ${beat}`);
       assert.equal(await phone.message(), `mEbusy ${beat}`);
     }
     phone.send("mEand still here");
     assert.equal(await desk.message(), `m${cid} Eand still here`);
     // Silent for longer than allowed: the next browser message finds it gone, and is told so.
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await new Promise((resolve) => setTimeout(resolve, 3000));
     phone.send("mEhello?");
     assert.equal(await phone.message(), "h0");
     assert.equal(await desk.message(), "x");
@@ -1009,15 +992,163 @@ test("serves a bot's MCP calls through the desktop", async () => {
   );
 });
 
+test("modern discovery validates protocol headers before any call, and serves only the bundled skill", async () => {
+  const hostKey = id(32);
+  const hostId = idOf(hostKey);
+  const desk = await host(hostId, hostKey);
+  const bot = id(8);
+  const token = id(32);
+  desk.send(`l${JSON.stringify([{ id: bot, hash: hash(token), v: 7, read: true }])}`);
+  await desk.quiet(100);
+  const version = "2026-07-28";
+  const request = (method, params = {}, headers = {}, requested = version) =>
+    mcp(
+      hostId,
+      `${bot}.${token}`,
+      {
+        id: 7,
+        jsonrpc: "2.0",
+        method,
+        params: {
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": requested,
+            "io.modelcontextprotocol/clientCapabilities": {},
+          },
+          ...params,
+        },
+      },
+      { headers: { "Mcp-Method": method, "Mcp-Protocol-Version": requested, ...headers } },
+    );
+  const call = async (...args) => (await request(...args)).json();
+  for (const [method, params, headers] of [
+    ["tools/list", {}, { "Mcp-Method": "tools/call" }],
+    ["tools/call", { name: "read" }, {}],
+    ["tools/call", { name: "read" }, { "Mcp-Name": "send" }],
+    ["tools/call", { name: "read" }, { "Mcp-Name": "=?base64?broken?=" }],
+    ["resources/read", { uri: "x" }, { "Mcp-Name": "y" }],
+    ["server/discover", {}, { "Mcp-Protocol-Version": "2025-11-25" }],
+  ]) {
+    const response = await request(method, params, headers);
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).error.code, -32020);
+  }
+  const newer = await call("server/discover", {}, {}, "2099-01-01");
+  assert.equal(newer.error.code, -32022);
+  assert.equal(newer.error.data.supported[0], version);
+  assert.equal(
+    (await call("tools/list", { _meta: { "io.modelcontextprotocol/protocolVersion": version } }))
+      .error.code,
+    -32602,
+  );
+  const { result: hello } = await call("server/discover");
+  assert.equal(hello.resultType, "complete");
+  assert.equal(hello.cacheScope, "private");
+  assert.equal(hello.supportedVersions[0], version);
+  assert.equal(hello._meta["io.modelcontextprotocol/serverInfo"].name, "ghost");
+  const { result: types } = await call("events/list");
+  assert.deepEqual(types.events[0].delivery, ["poll"]);
+  {
+    const hook = "https://assistant.example.invalid/notify";
+    const subscribe = (delivery) =>
+      call("events/subscribe", { name: "activity", delivery }, { "Mcp-Name": "activity" });
+    assert.equal((await subscribe({ mode: "webhook", url: hook })).error.code, -32024);
+    const permissions = async (read) => {
+      desk.send("l" + JSON.stringify([{ id: bot, hash: hash(token), v: 7, read }]));
+      await desk.quiet(100);
+    };
+    await permissions(false);
+    assert.deepEqual((await call("events/list")).result.events[0].delivery, ["poll", "webhook"]);
+    assert.equal(
+      (await subscribe({ mode: "webhook", url: "http://localhost" })).error.code,
+      -32602,
+    );
+    const secret = "whsec_" + "s".repeat(32);
+    const request = subscribe({ mode: "webhook", url: hook, secret });
+    const challenge = JSON.parse((await desk.message()).slice(1));
+    assert.equal(challenge.tool, "wake_me");
+    assert.deepEqual(challenge.args, { subscription: { url: hook, secret } });
+    desk.send("b" + JSON.stringify({ rid: challenge.rid, text: "challenge_failed", error: true }));
+    assert.equal((await request).error.code, -32027);
+    const renewal = subscribe({ mode: "webhook", url: hook, secret });
+    const again = JSON.parse((await desk.message()).slice(1));
+    const registered = {
+      id: "one",
+      cursor: "9",
+      refreshBefore: "2027-01-01T00:00:00Z",
+      truncated: false,
+    };
+    desk.send(
+      "b" + JSON.stringify({ rid: again.rid, text: JSON.stringify(registered), error: false }),
+    );
+    assert.equal((await renewal).result.id, "one");
+    const stop = call(
+      "events/unsubscribe",
+      { name: "activity", delivery: { url: hook } },
+      { "Mcp-Name": "activity" },
+    );
+    const last = JSON.parse((await desk.message()).slice(1));
+    assert.deepEqual(last.args, { subscription: { url: hook, remove: true } });
+    desk.send("b" + JSON.stringify({ rid: last.rid, text: "{}", error: false }));
+    assert.equal((await stop).result.resultType, "complete");
+    await permissions(true);
+  }
+  const eventRequest = (params) =>
+    call("events/poll", { name: "activity", ...params }, { "Mcp-Name": "activity" });
+  assert.equal((await eventRequest({ cursor: "bad" })).error.code, -32602);
+  const pending = eventRequest({ cursor: "9", maxEvents: 2 });
+  const asked = JSON.parse((await desk.message()).slice(1));
+  assert.equal(asked.tool, "inbox");
+  assert.deepEqual(asked.args, { events: { cursor: "9", maxEvents: 2 } });
+  const page = { events: [], cursor: "9", hasMore: false };
+  desk.send(`b${JSON.stringify({ rid: asked.rid, text: JSON.stringify(page), error: false })}`);
+  const polled = (await pending).result;
+  assert.deepEqual(polled.events, []);
+  assert.equal(polled.cursor, "9");
+  const { result: tools } = await call("tools/list");
+  assert.equal(tools.ttlMs, 0);
+  assert.equal(
+    tools.tools.some((tool) => tool.name === "ship"),
+    false,
+  );
+  assert.equal(
+    (await call("tools/call", { name: "ship" }, { "Mcp-Name": "ship" })).error.code,
+    -32602,
+  );
+  const {
+    result: {
+      skills: [skill],
+    },
+  } = await call("skills/list");
+  const { uri } = skill;
+  assert.deepEqual((await call("skills/get", { uri })).result.skill, skill);
+  const name = `=?base64?${Buffer.from(uri).toString("base64")}?=`;
+  const {
+    result: {
+      contents: [resource],
+    },
+  } = await call("resources/read", { uri }, { "Mcp-Name": name });
+  assert.equal(
+    `sha256:${createHash("sha256").update(resource.text).digest("hex")}`,
+    skill.resources[0].digest,
+  );
+  assert.equal(Buffer.byteLength(resource.text), skill.resources[0].size);
+  assert.equal(
+    (await call("resources/read", { uri: "file:///other" }, { "Mcp-Name": "file:///other" })).error
+      .code,
+    -32602,
+  );
+  assert.equal((await call("unknown")).error.code, -32601);
+  desk.close();
+});
+
 test("lists the current tools to a bot whose computer answers them", async () => {
   const hostKey = id(32);
   const hostId = idOf(hostKey);
-  const [chats, wide, older, odd, newer, newest, reader, four] = [0, 1, 2, 3, 4, 5, 6, 7].map(
-    () => ({
+  const [chats, wide, older, odd, newer, newest, reader, four, seven, elevated, scoped, readonly] =
+    Array.from({ length: 12 }).map(() => ({
       id: id(8),
       token: id(32),
-    }),
-  );
+    }));
   const desk = await host(hostId, hostKey);
   desk.send(
     `l${JSON.stringify([
@@ -1030,6 +1161,10 @@ test("lists the current tools to a bot whose computer answers them", async () =>
       { id: newer.id, hash: hash(newer.token), full: false, v: 3 },
       { id: newest.id, hash: hash(newest.token), full: true, v: 6 },
       { id: four.id, hash: hash(four.token), full: true, v: 4 },
+      { id: seven.id, hash: hash(seven.token), full: false, v: 7 },
+      { id: elevated.id, hash: hash(elevated.token), full: true, ship: true, v: 7 },
+      { id: scoped.id, hash: hash(scoped.token), full: true, v: 7 },
+      { id: readonly.id, hash: hash(readonly.token), full: true, ship: true, read: true, v: 7 },
       // A read-only link: shown what reads, even if it also claims full control.
       { id: reader.id, hash: hash(reader.token), full: true, read: true, v: 3 },
     ])}`,
@@ -1127,6 +1262,66 @@ test("lists the current tools to a bot whose computer answers them", async () =>
     (await ask(newer, { method: "initialize", params: {} })).result.instructions,
     /inbox says what needs you/,
   );
+  const ordinary = await tools(seven);
+  const complete = await tools(elevated);
+  const fullOnly = await tools(scoped);
+  const readOnly = await tools(readonly);
+  const names = (items) => items.map((item) => item.name);
+  assert.deepEqual(names(ordinary), [
+    "inbox",
+    "chats",
+    "projects",
+    "read",
+    "task",
+    "send",
+    "wait",
+    "answer",
+    "stop",
+    "ask",
+    "queue",
+    "find",
+    "wake_me",
+    "usage",
+    "checks",
+    "plan",
+  ]);
+  assert.deepEqual(names(fullOnly), [
+    ...names(ordinary),
+    "set",
+    "changes",
+    "look",
+    "memory",
+    "new_project",
+    "history",
+    "run",
+    "factory",
+    "automation",
+  ]);
+  assert.deepEqual(names(complete), [...names(fullOnly), "ship"]);
+  assert.deepEqual(names(readOnly), [
+    "inbox",
+    "chats",
+    "projects",
+    "read",
+    "wait",
+    "find",
+    "usage",
+    "checks",
+  ]);
+  assert.ok(JSON.stringify({ tools: ordinary }).length <= 6500);
+  assert.ok(JSON.stringify({ tools: complete }).length <= 14000);
+  for (const tool of complete) {
+    for (const item of [tool, ...Object.values(tool.inputSchema.properties)]) {
+      for (const mark of ["since", "full", "ship"]) assert.ok(!(mark in item), tool.name);
+    }
+  }
+  for (const link of [seven, scoped, readonly]) {
+    const result = await ask(link, {
+      method: "tools/call",
+      params: { name: "ship", arguments: {} },
+    });
+    assert.equal(result.error.code, -32602);
+  }
   const reading = await tools(reader);
   assert.deepEqual(
     reading.map((tool) => tool.name),
@@ -1195,6 +1390,40 @@ test("lists the current tools to a bot whose computer answers them", async () =>
     content: [{ type: "text", text: "The turn finished." }],
     isError: false,
   });
+
+  // Only a chat-capable v7 link can send a larger message, and only for file bytes.
+  const data = Buffer.alloc(1024 * 1024).toString("base64");
+  const upload = (link, params) =>
+    mcp(hostId, link.id + "." + link.token, {
+      jsonrpc: "2.0",
+      id: 52,
+      method: "tools/call",
+      params,
+    });
+  const attached = (base64) => ({
+    name: "send",
+    arguments: {
+      chat: "c1",
+      text: "Review",
+      files: [{ name: "note.txt", type: "text/plain", base64 }],
+    },
+  });
+  for (const [link, params] of [
+    [seven, { name: "send", arguments: { chat: "c1", text: "x".repeat(256 * 1024) } }],
+    [seven, { name: "read", arguments: attached(data).arguments }],
+    [seven, attached(Buffer.alloc(1024 * 1024 + 1).toString("base64"))],
+    [seven, attached("A".repeat(2 * 1024 * 1024))],
+    [seven, attached("!".repeat(300 * 1024))],
+    [readonly, attached(data)],
+    [newest, attached(data)],
+  ]) {
+    assert.equal((await upload(link, params)).status, 413);
+  }
+  const delivered = upload(seven, attached(data));
+  const incoming = JSON.parse((await desk.message()).slice(1));
+  assert.equal(incoming.args.files[0].base64.length, data.length);
+  desk.send("b" + JSON.stringify({ rid: incoming.rid, text: "Received.", error: false }));
+  assert.equal((await delivered).status, 200);
 
   // look's picture goes to the bot as MCP shows one; anything that is not a PNG or a JPEG in
   // base64, or a picture with any other tool's answer, does not.
@@ -1941,4 +2170,177 @@ test("a room that starts again, as after it slept, keeps its limits and the rela
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
+});
+
+test("MCP task handles follow one turn for one link, with one-use scoped forms and no card scripts from chat data", async () => {
+  const key = id(32);
+  const computer = idOf(key);
+  const desk = await host(computer, key);
+  const bots = [
+    { id: id(8), token: id(32) },
+    { id: id(8), token: id(32) },
+  ];
+  const announce = () => {
+    desk.send("l" + JSON.stringify(bots.map(({ id, token }) => ({ id, hash: hash(token), v: 7 }))));
+    return desk.quiet(120);
+  };
+  await announce();
+  const version = "2026-07-28";
+  const extensions = { "io.modelcontextprotocol/tasks": {}, "io.modelcontextprotocol/ui": {} };
+  const call = async (
+    method,
+    params = {},
+    bot = bots[0],
+    caps = { extensions, elicitation: { form: {} } },
+  ) => {
+    const name = params.taskId ?? params.name ?? params.uri;
+    const response = await mcp(
+      computer,
+      bot.id + "." + bot.token,
+      {
+        jsonrpc: "2.0",
+        id: 7,
+        method,
+        params: {
+          ...params,
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": version,
+            "io.modelcontextprotocol/clientCapabilities": caps,
+          },
+        },
+      },
+      {
+        headers: {
+          "Mcp-Method": method,
+          "Mcp-Protocol-Version": version,
+          ...(name ? { "Mcp-Name": name } : {}),
+        },
+      },
+    );
+    return response.json();
+  };
+  const answer = async (tool, text, chat = "c1") => {
+    const message = JSON.parse((await desk.message()).slice(1));
+    assert.equal(message.tool, tool);
+    desk.send(
+      "b" +
+        JSON.stringify({
+          rid: message.rid,
+          chat,
+          text: typeof text === "string" ? text : JSON.stringify(text),
+          error: false,
+        }),
+    );
+    return message.args;
+  };
+  const start = { name: "task", arguments: { goal: "Test" } };
+  const task = call("tools/call", start);
+  await answer("task", "Started a new task");
+  const view = {
+    chat: "c1",
+    turn: "turn1",
+    status: "working",
+    title: "</script><script>alert(1)</script>",
+    agent: "Demo",
+    last: "Progress",
+  };
+  assert.deepEqual(await answer("read", view), { chat: "c1", snapshot: true });
+  const { result } = await task;
+  assert.equal(result.resultType, "task");
+  const handle = { taskId: result.taskId };
+  assert.equal((await call("tasks/get", handle, bots[1])).error.code, -32602);
+  assert.equal((await call("tasks/get", handle, bots[0], {})).error.code, -32021);
+  const waiting = {
+    ...view,
+    waiting: true,
+    form: {
+      request: "rq",
+      field: "text",
+      message: "Continue?",
+      options: [{ const: "yes", title: "Yes" }],
+    },
+  };
+  const poll = call("tasks/get", handle);
+  await answer("read", waiting);
+  const asking = (await poll).result;
+  assert.equal(asking.status, "input_required");
+  const code = Object.keys(asking.inputRequests)[0];
+  assert.equal(asking.inputRequests[code].params.message, "Continue?");
+  const inputResponses = { [code]: { action: "accept", content: { choice: "yes" } } };
+  const update = call("tasks/update", { ...handle, inputResponses });
+  assert.deepEqual(await answer("answer", "Answered."), {
+    chat: "c1",
+    request: "rq",
+    text: "yes",
+    in_form: true,
+    wait: 0,
+  });
+  assert.equal((await update).result.resultType, "complete");
+  await call("tasks/update", { ...handle, inputResponses });
+  await desk.quiet(60);
+  const cancel = call("tasks/cancel", handle);
+  await answer("read", view);
+  assert.deepEqual(await answer("stop", "Stopping."), { chat: "c1" });
+  assert.equal((await cancel).result.resultType, "complete");
+  const old = call("tasks/cancel", handle);
+  await answer("read", { ...view, turn: "next" });
+  assert.equal((await old).result.resultType, "complete");
+  await desk.quiet(60);
+  const read = { name: "read", arguments: { chat: "c1" } };
+  const question = call("tools/call", read);
+  await answer("read", "Chat");
+  await answer("read", waiting);
+  const form = (await question).result;
+  assert.equal(form.resultType, "input_required");
+  const response = {
+    ...read,
+    requestState: form.requestState,
+    inputResponses: { [form.requestState]: { action: "decline" } },
+  };
+  assert.equal((await call("tools/call", response, bots[1])).error.code, -32602);
+  assert.equal(
+    (await call("tools/call", { ...response, arguments: { chat: "c2" } })).error.code,
+    -32602,
+  );
+  assert.equal(
+    (await call("tools/call", { ...response, requestState: "forged" })).error.code,
+    -32602,
+  );
+  const decline = call("tools/call", response);
+  assert.deepEqual(await answer("answer", "Declined."), {
+    chat: "c1",
+    request: "rq",
+    in_form: true,
+    wait: 0,
+  });
+  assert.equal((await decline).result.resultType, "complete");
+  assert.equal((await call("tools/call", response)).error.code, -32602);
+  const readCard = call("tools/call", read);
+  await answer("read", "Chat");
+  assert.deepEqual(await answer("read", { ...view, files: 2, checks: "passed" }), {
+    chat: "c1",
+    snapshot: true,
+    card: true,
+  });
+  const rendered = (await readCard).result._meta.ghost;
+  assert.equal(rendered.title, view.title);
+  assert.equal(rendered.files, 2);
+  assert.equal(rendered.checks, "passed");
+  const tools = (await call("tools/list")).result.tools;
+  const uri = tools.find((tool) => tool.name === "read")._meta.ui.resourceUri;
+  assert.equal(uri, "ui://ghost/chat");
+  const [card] = (await call("resources/read", { uri })).result.contents;
+  assert.equal(card.mimeType, "text/html;profile=mcp-app");
+  assert.ok(Buffer.byteLength(card.text) < 60 * 1024);
+  assert.doesNotMatch(card.text, /innerHTML|fetch\(|XMLHttpRequest|alert\(1\)/);
+  assert.equal((await call("resources/read", { uri }, bots[0], {})).error.code, -32602);
+  const end = call("tasks/get", handle);
+  await answer("read", { ...view, status: "completed", last: "Complete." });
+  assert.equal((await end).result.result.content[0].text, "Complete.");
+  const first = bots.shift();
+  await announce();
+  bots.unshift(first);
+  await announce();
+  assert.equal((await call("tasks/get", handle)).error.code, -32602);
+  desk.close();
 });

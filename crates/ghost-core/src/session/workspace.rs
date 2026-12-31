@@ -8,9 +8,10 @@ use ghost_protocol::workspace::{
 
 use super::*;
 use crate::chatstore::organization::{Organization, OrganizationCommand};
+use ghost_protocol::start::StartChoices;
 
 impl SessionManager {
-    async fn portable_folder_identity(
+    pub(super) async fn portable_folder_identity(
         &self,
         folder: &std::path::Path,
     ) -> Option<crate::gitworkspaces::FolderIdentity> {
@@ -150,9 +151,14 @@ impl SessionManager {
                 },
             )
             .await?;
-        // An archived chat's commands in the agent terminal end with it.
-        if archived && let Some(terminals) = self.shared().agent_terminals() {
-            terminals.stop_chat(chat_id).await;
+        // An archived chat's commands in the agent terminal end with it, and so do its checks.
+        if archived {
+            self.stop_chat_checks(chat_id).await;
+            self.archived_chat_waits_no_more(chat_id).await;
+            self.archived_chat_keeps_nothing(chat_id).await;
+            if let Some(terminals) = self.shared().agent_terminals() {
+                terminals.stop_chat(chat_id).await;
+            }
         }
         Ok(archived_chat)
     }
@@ -203,6 +209,10 @@ impl SessionManager {
     ) -> Result<WorkspaceChat, SessionError> {
         bounded(&request.project_id, "Project ID", 128)?;
         bounded(chat_id, "Chat ID", 128)?;
+        // A chat without a folder goes on in the one it is given (`loose_chats.rs`).
+        if self.is_loose_chat(chat_id).await? {
+            return self.move_loose_chat(chat_id, request).await;
+        }
         // The chat's folder and the destination, each read again once held: a busy check made
         // under them stays true until the move is saved.
         let read = (self.clone(), chat_id.to_owned(), request.folder_id.clone());
@@ -280,12 +290,14 @@ impl SessionManager {
         }
         // The saved projects as they are, without the chat list's folder checks: the folders
         // are read below, within one short wait.
-        let workspace = self
+        let mut workspace = self
             .organization(OrganizationCommand::Snapshot(WorkspaceFilter {
                 include_archived: true,
                 project_id: None,
             }))
             .await?;
+        // The folder of a chat that was started without one is no project to go on in.
+        workspace.projects.retain(|project| !project.loose);
         let worktrees = match self.worktrees() {
             Ok(service) => service.profile_records().await.unwrap_or_default(),
             Err(_) => Vec::new(),
@@ -454,6 +466,17 @@ impl SessionManager {
         self.create_project_chat(request, true).await
     }
 
+    /// [`chat_project_create`](Self::chat_project_create) with what was chosen for the chat before
+    /// there was one.
+    pub async fn chat_project_create_with(
+        &self,
+        request: ProjectChatCreate,
+        choices: StartChoices,
+    ) -> Result<WorkspaceChat, SessionError> {
+        self.create_project_chat_begun(request, Some(choices), None)
+            .await
+    }
+
     /// [`chat_project_create`](Self::chat_project_create), starting the agent or not. A project's
     /// coordinator and workers are recorded as such before their agent starts, so the session
     /// that starts has their tools.
@@ -462,19 +485,48 @@ impl SessionManager {
         request: ProjectChatCreate,
         start: bool,
     ) -> Result<WorkspaceChat, SessionError> {
+        self.create_project_chat_begun(request, start.then(StartChoices::default), None)
+            .await
+    }
+
+    pub async fn repos_create(
+        &self,
+        request: ProjectChatCreate,
+        start: StartChoices,
+        folders: Vec<String>,
+    ) -> Result<WorkspaceChat, SessionError> {
+        self.create_project_chat_begun(request, Some(start), Some(folders))
+            .await
+    }
+
+    /// Saves the chat and, given what was chosen for it, starts its agent with that.
+    async fn create_project_chat_begun(
+        &self,
+        request: ProjectChatCreate,
+        start: Option<StartChoices>,
+        repos: Option<Vec<String>>,
+    ) -> Result<WorkspaceChat, SessionError> {
         bounded(&request.agent_id, "Agent ID", 128)?;
+        if let Some(choices) = &start {
+            actor::check_choices(choices)?;
+        }
         if self.deps().detector.agent(&request.agent_id).is_none() {
             return Err(SessionError::UnknownAgent(request.agent_id));
         }
         // Creates in one folder go one at a time, so a second cannot pass the busy check before
         // the first one's agent counts; other folders' creates go at once.
-        let read = (self.clone(), request.folder_id.clone());
+        let read = (self.clone(), request.folder_id.clone(), repos.clone());
         let (_organization, preview) = self
             .hold_folders(move || {
-                let (manager, folder_id) = read.clone();
+                let (manager, folder_id, selected) = read.clone();
                 Box::pin(async move {
                     let preview = manager.chat_create_preview(&folder_id).await?;
-                    Ok((vec![PathBuf::from(usable(&preview.folder)?)], preview))
+                    let paths = if let Some(ids) = selected {
+                        manager.review_repos(&folder_id, &ids).await?
+                    } else {
+                        vec![PathBuf::from(usable(&preview.folder)?)]
+                    };
+                    Ok((paths, preview))
                 })
             })
             .await?;
@@ -488,19 +540,18 @@ impl SessionManager {
         let chat_id = crate::ids::new_id();
         let organization = self
             .organization(OrganizationCommand::CreateChat {
+                repos: repos.map(|ids| {
+                    std::iter::once(request.folder_id.clone())
+                        .chain(ids)
+                        .collect()
+                }),
                 id: chat_id.clone(),
                 folder_id: request.folder_id,
                 agent_id: ghost_agents::agent_of(&request.agent_id).to_owned(),
             })
             .await?;
-        if start {
-            let _ = self
-                .ask(&chat_id, |reply| ChatMsg::Start {
-                    fresh: false,
-                    explicit: false,
-                    reply,
-                })
-                .await;
+        if let Some(choices) = start {
+            self.begin_chat(&chat_id, choices).await;
         }
         self.workspace_view(organization)
             .await
@@ -545,7 +596,7 @@ impl SessionManager {
             .map_err(|error| storage_error(&error))
     }
 
-    async fn organize_chat(
+    pub(super) async fn organize_chat(
         &self,
         chat_id: &str,
         command: OrganizationCommand,
@@ -615,8 +666,14 @@ impl SessionManager {
                         .is_empty()
                         .then_some(FolderState::Missing)
                 });
+                let chat = self.summary(record.chat, state, found);
                 WorkspaceChat {
-                    chat: self.summary(record.chat, state, found),
+                    // Said once, by the chat itself: its row may be older than what happened in it.
+                    marks: ghost_protocol::workspace::ChatMarks {
+                        snoozed: chat.snoozed,
+                        ..record.marks
+                    },
+                    chat,
                     project_id: record.project_id,
                     folder_id: record.folder_id,
                     pinned: record.pinned,

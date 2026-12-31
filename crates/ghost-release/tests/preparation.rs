@@ -20,6 +20,14 @@ fn plan(root: &Path) -> ReleasePlan {
         (ArtifactKind::LinuxX64Appimage, "auracode-x86_64.AppImage"),
         (ArtifactKind::LinuxX64Deb, "auracode-amd64.deb"),
         (ArtifactKind::LinuxX64Rpm, "auracode-x86_64.rpm"),
+        (
+            ArtifactKind::LinuxX64Server,
+            "ghost-serve_0.1.0_linux_x64.tar.gz",
+        ),
+        (
+            ArtifactKind::LinuxArm64Server,
+            "ghost-serve_0.1.0_linux_arm64.tar.gz",
+        ),
     ]
     .into_iter()
     .map(|(kind, file)| {
@@ -86,7 +94,12 @@ fn complete_stage_has_exact_target_urls_and_no_private_paths() {
     verify(&stage, &plan.public_key).unwrap();
     let latest: Value =
         serde_json::from_slice(&fs::read(stage.join("latest.json")).unwrap()).unwrap();
-    assert_eq!(latest["platforms"].as_object().unwrap().len(), 10);
+    assert_eq!(latest["platforms"].as_object().unwrap().len(), 12);
+    assert_eq!(
+        latest["platforms"]["linux-aarch64-serve"]["url"],
+        "https://github.com/itscool2b/auracode/releases/download/v0.1.0/ghost-serve_0.1.0_linux_arm64.tar.gz"
+    );
+    assert!(latest["platforms"]["linux-x86_64-serve"]["signature"].is_string());
     assert_eq!(
         latest["platforms"]["darwin-aarch64"],
         latest["platforms"]["darwin-x86_64"]
@@ -106,7 +119,7 @@ fn complete_stage_has_exact_target_urls_and_no_private_paths() {
     let catalog = fs::read_to_string(stage.join("downloads.json")).unwrap();
     assert!(!catalog.contains(&temp.path().to_string_lossy().to_string()));
     let catalog: Value = serde_json::from_str(&catalog).unwrap();
-    assert_eq!(catalog["release"]["downloads"].as_array().unwrap().len(), 6);
+    assert_eq!(catalog["release"]["downloads"].as_array().unwrap().len(), 8);
     for download in catalog["release"]["downloads"].as_array().unwrap() {
         let file = download["file"].as_str().unwrap();
         assert_eq!(
@@ -134,6 +147,26 @@ fn complete_stage_has_exact_target_urls_and_no_private_paths() {
     // Later changes to inputs cannot replace the signed bytes already staged.
     fs::write(artifacts.join("ghost-x64.exe"), b"changed source").unwrap();
     verify(&stage, &plan.public_key).unwrap();
+}
+
+#[test]
+fn a_server_archive_must_match_the_version_architecture_and_signature() {
+    for problem in 0..5 {
+        let temp = tempfile::tempdir().unwrap();
+        let artifacts = temp.path().join("artifacts");
+        let mut plan = plan(&artifacts);
+        let last = plan.artifacts.last_mut().unwrap();
+        match problem {
+            0 => last.file = last.file.replace("arm64", "x64"),
+            1 => last.file = last.file.replace("0.1.0", "0.1.1"),
+            2 => last.signature = None,
+            3 => fs::write(artifacts.join(&last.file), "changed server archive").unwrap(),
+            _ => {
+                plan.artifacts.pop();
+            }
+        }
+        assert!(prepare(&plan, &artifacts, &temp.path().join("stage")).is_err());
+    }
 }
 
 #[test]

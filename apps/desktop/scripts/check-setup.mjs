@@ -193,7 +193,9 @@ class Setup {
 
   async walk() {
     const { engine } = this;
-    const context = await this.profile();
+    const context = await this.profile({
+      permissions: engine === "chromium" ? ["clipboard-write"] : [],
+    });
     const page = await this.page(context);
     for (const theme of ["light", "dark"]) {
       await page.emulateMedia({ colorScheme: theme });
@@ -327,33 +329,48 @@ class Setup {
     assert.equal(await tiles("[data-shut]"), 0, "every place is open on the last page");
     await this.layout(page, "extras");
     assert.equal(await page.locator(".setup-extras [aria-expanded=false]").count(), 2);
-    await page.getByRole("button", { name: /^Link an assistant/ }).click();
+    await page.getByRole("button", { name: /^Link a bot/ }).click();
     assert.equal(await map.getAttribute("data-focus"), "bots");
-    // The four assistants are named with their marks. Opening the dialog changes nothing.
-    assert.equal(await page.locator(".setup-bots .remote-bot-pick .g-agent-mark").count(), 4);
+    // The map shows four marks. The picker offers all named integrations and a custom one.
+    const picks = page.locator(".setup-extras .bot-pick");
+    assert.equal(await picks.count(), 9);
     await page.getByTestId("setup-link-openclaw").click();
-    const linking = page.getByRole("dialog", { name: "Link a bot" });
-    assert.equal(await linking.getByRole("radio", { name: "OpenClaw" }).isChecked(), true);
+    const linking = page.getByRole("dialog", { name: "Link OpenClaw", exact: true });
+    await linking.getByTestId("bot-give").waitFor();
     await page.keyboard.press("Escape");
     await linking.waitFor({ state: "detached" });
-    const remoteCalls = () => page.evaluate(() => window.remoteFixture.calls());
-    assert.deepEqual(await remoteCalls(), []);
-    // A link made here shows as linked, on its button and in the picture.
+    await page.waitForFunction(() => window.remoteFixture.calls().at(-1) === "enabled:false");
+    const initial = await page.evaluate(() => window.remoteFixture.calls());
+    assert.deepEqual(initial, [
+      "enabled:true",
+      "open-card:openclaw",
+      "close-card",
+      "enabled:false",
+    ]);
+    const remoteCalls = async () =>
+      (await page.evaluate(() => window.remoteFixture.calls())).slice(initial.length);
+    // Choosing a local helper and reviewing its access makes no link until the command is copied.
+    await page.evaluate(() => window.remoteFixture.findsHere("hermes"));
     await page.getByTestId("setup-link-hermes").click();
-    // The dialog's steps: the assistant, what it can do, what it may approve. Nothing is made
-    // before the last one's Create link.
-    await linking.getByRole("button", { name: "Next" }).click();
-    await linking.getByRole("group", { name: "What it can do" }).waitFor();
-    await linking.getByRole("button", { name: "Next" }).click();
-    await linking.getByRole("group", { name: "What it may approve" }).waitFor();
+    const hermes = page.getByRole("dialog", { name: "Link Hermes", exact: true });
+    await hermes.getByTestId("bot-give").waitFor();
+    assert.ok(await hermes.getByTestId("bot-where-here").isChecked());
+    await hermes.getByTestId("bot-rights-fold").locator("summary").click();
+    assert.equal(
+      await hermes.getByRole("switch", { name: "Answer for you", exact: true }).isChecked(),
+      false,
+    );
     assert.deepEqual(await remoteCalls(), []);
-    await linking.getByRole("button", { name: "Create link" }).click();
-    await linking.getByRole("textbox", { name: "Lines for Hermes' config" }).waitFor();
-    // The picture under the dialog waits, so the line is seen to run once the dialog is gone.
+    await hermes.getByTestId("bot-give").click();
+    await hermes.getByText("Copied. Send it to Hermes on this computer.").waitFor();
+    await page.evaluate(() => window.remoteFixture.callsFirst());
+    const linked = page.getByRole("dialog", { name: "Hermes is linked" });
+    await linked.waitFor();
     assert.equal(await tiles('[data-group="bots"][data-state="joined"]'), 0);
-    await linking.getByRole("button", { name: "Done" }).click();
+    await linked.getByTestId("bot-done").click();
     await page.getByRole("button", { name: /^Hermes\s*Linked/ }).waitFor();
-    assert.deepEqual(await remoteCalls(), ["enabled:true", "create-bot:Hermes"]);
+    await page.waitForFunction(() => window.remoteFixture.calls().at(-1) === "close-card");
+    assert.deepEqual(await remoteCalls(), ["link-here:hermes:chats", "close-card"]);
     await settled(page);
     assert.ok(
       await page
@@ -471,7 +488,7 @@ class Setup {
       assert.ok(before.equals(await page.screenshot()), say("a save shows at once"));
       assert.equal(await main.getAttribute("aria-busy"), "true", say("nothing says it is saved"));
       await press(
-        ".setup-step, .setup-skip, .setup-folder, .setup-clone, .setup-bots button, .setup-navigation button",
+        ".setup-step, .setup-skip, .setup-folder, .setup-clone, .setup-extras .bot-pick, .setup-navigation button",
       );
       await page.clock.runFor(100);
       await page
@@ -489,7 +506,7 @@ class Setup {
     await step(".setup-next", "Add a first project.");
     // The optional tools are a page of the same saved step.
     await press(".setup-next");
-    await page.getByRole("button", { name: /^Link an assistant/ }).click();
+    await page.getByRole("button", { name: /^Link a bot/ }).click();
     // The demo was pressed on the way as well: without it the window opens on the workspace.
     await step(".setup-next", "Workspace ready");
     await context.close();

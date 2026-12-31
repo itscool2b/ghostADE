@@ -763,6 +763,7 @@ pub(crate) mod tests {
                     turn_id: "t".into(),
                     prompt_id: None,
                     origin: None,
+                    sender: None,
                 },
             ),
             row(
@@ -1153,6 +1154,7 @@ pub(crate) mod tests {
             usage: None,
             duration_ms: Some(5),
             recovered: false,
+            speed: None,
         };
         let rows = vec![
             row(1, &plan("a")),
@@ -1335,6 +1337,7 @@ pub(crate) mod tests {
                     turn_id: turn.clone(),
                     prompt_id: None,
                     origin: None,
+                    sender: None,
                 },
             );
             // Untagged events only directly after TurnStarted (rule 8: before the driver saw the prompt).
@@ -1483,6 +1486,7 @@ pub(crate) mod tests {
                     usage: None,
                     duration_ms: None,
                     recovered: false,
+                    speed: None,
                 },
             );
             // Late output after the reply, stored outside any turn.

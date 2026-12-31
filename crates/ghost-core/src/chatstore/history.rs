@@ -171,8 +171,7 @@ fn turn_agents(
         }
         // A turn names its agent, not the connection its session ran through.
         let agent_id = ghost_agents::agent_of(&agent_id).to_owned();
-        let agent_name = ghost_agents::get(&agent_id)
-            .map_or_else(|| agent_id.clone(), |spec| spec.name.to_owned());
+        let agent_name = ghost_agents::name_of(&agent_id).unwrap_or_else(|| agent_id.clone());
         agents.push(TurnAgent {
             turn_id,
             agent_id,
@@ -242,6 +241,7 @@ pub(crate) fn parse_row(kind: &str, payload: &str, turn_id: Option<&str>) -> Opt
         usage: None,
         duration_ms: None,
         recovered: false,
+        speed: None,
     })
 }
 
@@ -277,6 +277,7 @@ mod tests {
                 turn_id: turn_id.clone(),
                 prompt_id: None,
                 origin: None,
+                sender: None,
             },
         )];
         rows.extend((0..deltas).map(|i| {
@@ -302,6 +303,7 @@ mod tests {
                     usage: None,
                     duration_ms: None,
                     recovered: false,
+                    speed: None,
                 },
             )],
         );
@@ -459,6 +461,7 @@ mod tests {
                 turn_id: "t1".into(),
                 prompt_id: None,
                 origin: None,
+                sender: None,
             },
         );
         let mut future = started.clone();
@@ -488,6 +491,7 @@ mod tests {
                 usage: None,
                 duration_ms: None,
                 recovered: false,
+                speed: None,
             }
         );
         assert_eq!(
@@ -570,6 +574,7 @@ mod tests {
                 turn_id: "big".into(),
                 prompt_id: None,
                 origin: None,
+                sender: None,
             },
         )];
         for i in 0..50u32 {
@@ -622,6 +627,7 @@ mod tests {
                     turn_id: turn_id.clone(),
                     prompt_id: Some(format!("p{ordinal}")),
                     origin: None,
+                    sender: None,
                 },
                 GhostEvent::UserMessageDelta {
                     message_id: format!("{turn_id}.u"),
@@ -648,6 +654,7 @@ mod tests {
                     usage: None,
                     duration_ms: Some(1200),
                     recovered: false,
+                    speed: None,
                 },
             ];
             for event in events {

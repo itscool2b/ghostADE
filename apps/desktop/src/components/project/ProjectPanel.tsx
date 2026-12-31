@@ -42,9 +42,11 @@ import {
   projectOverviewApi,
 } from "../../lib/projectOverview";
 import type { ProjectTab } from "../../lib/projectTabs";
+import { asideText } from "../../lib/snooze";
 import type { WorkspaceStore } from "../../lib/workspace";
 import type { WorktreeRecoveryApi } from "../../lib/worktreeRecovery";
 import { ChatDrawing, SearchDrawing } from "../art/Drawings";
+import { GoesOnMark } from "../chat/GoesOnMark";
 import { Kept } from "../Kept";
 import { type OverlayHandle, OverlayPanel } from "../OverlayPanel";
 import { Card, Empty, Notice, Row, Section } from "../settings/SettingsRow";
@@ -663,6 +665,7 @@ function ChatsTab({
           {shown.map((entry) => {
             const chat = entry.chat;
             const attention = chat.needs_attention;
+            const goesOn = chat.goes_on_at ?? null;
             const failed = chat.status === "failed";
             return (
               <li key={chat.id}>
@@ -678,14 +681,22 @@ function ChatsTab({
                   <span className="project-panel-chat-text">
                     <span className="project-panel-chat-title">
                       {chat.title ?? "New chat"}
-                      {entry.archived ? <span className="g-chip">Archived</span> : null}
+                      {entry.archived ? (
+                        <span className="g-chip">Archived</span>
+                      ) : chat.snoozed ? (
+                        <span className="g-chip" title={asideText(chat.snoozed, now)}>
+                          Snoozed
+                        </span>
+                      ) : null}
                     </span>
                     <span className="project-panel-chat-meta">
                       {chat.agent_name} · {stateLine(chat)} · {ago(entry.lastActive, now)}
                     </span>
                   </span>
                   <span className="project-panel-chat-status">
-                    {attention || failed ? (
+                    {!attention && goesOn !== null ? (
+                      <GoesOnMark at={goesOn} now={now} />
+                    ) : attention || failed ? (
                       <StatusDot
                         tone={attention ? "volt" : "red"}
                         label={attention ? "Needs you" : "Failed"}

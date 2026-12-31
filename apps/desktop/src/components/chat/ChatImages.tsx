@@ -173,7 +173,7 @@ function Preview({
   );
 }
 
-function ZoomImage({
+export function ZoomImage({
   width,
   height,
   children,
@@ -215,7 +215,7 @@ function ZoomImage({
     const next = (scale ?? fit) * (direction === 1 ? 1.5 : 1 / 1.5);
     zoom(Math.min(4, Math.max(0.1, next)));
   };
-  const percentage = Math.round((scale ?? fit) * 100) + "%";
+  const percentage = `${Math.round((scale ?? fit) * 100)}%`;
   return (
     <>
       <div className="chat-image-stage" ref={stage}>
@@ -629,7 +629,12 @@ export function useMessageMedia(message?: ChatImageContext, revision?: string) {
     };
   }, [request]);
   const current = result?.request === request ? result : null;
-  const known = context && key ? lastMedia.get(context.api, request.name) : undefined;
+  // The same message read once more, since it was delivered, keeps what it shows until then.
+  const before =
+    result && result.request.key === key && result.request.context === context
+      ? result.media
+      : null;
+  const known = (context && key ? lastMedia.get(context.api, request.name) : undefined) ?? before;
   return {
     media: current ? current.media : (known ?? null),
     failed: current !== null && !current.media,

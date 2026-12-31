@@ -154,7 +154,7 @@ mod tests {
         env.insert(ghost_process::EnvKey::from("PATH"), scratch.path().into());
         // A saved selection is observed on every platform, independent of executable suffix.
         let selected = [("cursor".into(), shim)].into_iter().collect();
-        let specs = [crate::get("cursor").unwrap().clone()];
+        let specs = [crate::get("cursor").unwrap()];
         for (file, contents) in [
             ("node.exe", "changed runtime, never executed"),
             ("index.js", "changed entry point, never executed"),
@@ -163,18 +163,18 @@ mod tests {
                 r#"{"name":"@anysphere/agent-cli-runtime","version":"2026.10.22"}"#,
             ),
         ] {
-            let previous = crate::candidates::fingerprint(&specs, &env, &selected);
+            let previous = crate::candidates::fingerprint(&specs, &[], &env, &selected);
             std::fs::write(original.join(file), contents).unwrap();
             assert_ne!(
-                crate::candidates::fingerprint(&specs, &env, &selected),
+                crate::candidates::fingerprint(&specs, &[], &env, &selected),
                 previous,
                 "{file}"
             );
         }
-        let before = crate::candidates::fingerprint(&specs, &env, &selected);
+        let before = crate::candidates::fingerprint(&specs, &[], &env, &selected);
         install(scratch.path(), "2026.11.02-abcdef0");
         assert_ne!(
-            crate::candidates::fingerprint(&specs, &env, &selected),
+            crate::candidates::fingerprint(&specs, &[], &env, &selected),
             before
         );
     }

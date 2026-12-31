@@ -1,6 +1,7 @@
-//! A checked gzip-compressed tar archive, unpacked by the same rules as [`crate::unzip`]: nothing
-//! lands outside its folder, not by its own path and not through a link, and no more than the
-//! caller's limit is written. Node.js publishes its macOS and Linux builds this way.
+//! A checked tar archive, compressed with gzip or bzip2, unpacked by the same rules as
+//! [`crate::unzip`]: nothing lands outside its folder, not by its own path and not through a link,
+//! and no more than the caller's limit is written. Node.js publishes its macOS and Linux builds
+//! this way.
 
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -28,10 +29,20 @@ fn enclosed(path: &Path) -> Option<PathBuf> {
 ///
 /// It blocks: call it from a thread that may.
 pub fn untar_gz(archive: &Path, into: &Path, limit: u64) -> Result<(), UnzipError> {
+    let file = std::io::BufReader::new(std::fs::File::open(archive)?);
+    untar(flate2::read::GzDecoder::new(file), into, limit)
+}
+
+/// [`untar_gz`], for a `.tar.bz2`.
+pub fn untar_bz2(archive: &Path, into: &Path, limit: u64) -> Result<(), UnzipError> {
+    let file = std::io::BufReader::new(std::fs::File::open(archive)?);
+    untar(crate::bunzip::Bunzip::new(file), into, limit)
+}
+
+fn untar(from: impl Read, into: &Path, limit: u64) -> Result<(), UnzipError> {
     let bad = |_| UnzipError::Archive(BAD);
     std::fs::create_dir_all(into)?;
-    let file = std::io::BufReader::new(std::fs::File::open(archive)?);
-    let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(file));
+    let mut tar = tar::Archive::new(from);
     let mut written = 0u64;
     let mut links: Vec<(PathBuf, String)> = Vec::new();
     for entry in tar.entries().map_err(bad)? {
@@ -179,6 +190,32 @@ mod tests {
                 "the link leads to the file inside"
             );
         }
+    }
+
+    #[test]
+    fn a_bzip2_archive_unpacks_by_the_same_rules() {
+        let folder = tempfile::tempdir().unwrap();
+        let archive = folder.path().join("tool.tar.bz2");
+        std::fs::write(&archive, include_bytes!("../fixtures/tool.tar.bz2")).unwrap();
+        let into = folder.path().join("out");
+        untar_bz2(&archive, &into, 1 << 20).unwrap();
+        assert_eq!(std::fs::read(into.join("goose")).unwrap(), b"#!fake tool\n");
+        assert_eq!(
+            std::fs::read(into.join("share/notes.txt")).unwrap(),
+            b"words\n"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(into.join("goose")).unwrap().permissions();
+            assert_eq!(mode.mode() & 0o777, 0o755);
+        }
+        assert!(matches!(
+            untar_bz2(&archive, &folder.path().join("small"), 4),
+            Err(UnzipError::TooLarge)
+        ));
+        std::fs::write(&archive, b"BZh9 and nothing of the kind").unwrap();
+        assert!(untar_bz2(&archive, &folder.path().join("bad"), 1 << 20).is_err());
     }
 
     #[test]

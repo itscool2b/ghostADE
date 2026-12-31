@@ -16,6 +16,8 @@ final class ComputerStore: Identifiable {
     private(set) var record: ComputerRecord?
     private(set) var phase: ConnectionPhase = .connecting
     private(set) var overview: Overview?
+    private(set) var botQuestion: BotAsking?
+    private var botRevision = 0
     private(set) var inbox: InboxSnapshot?
     private(set) var features: [String] = []
     private(set) var look: Look
@@ -111,6 +113,8 @@ final class ComputerStore: Identifiable {
                 problem = nil
             } else {
                 overviewRead += 1
+                botRevision += 1
+                botQuestion = nil
                 chat?.disconnected()
             }
         case .step(let step):
@@ -130,6 +134,10 @@ final class ComputerStore: Identifiable {
                 await refreshInbox()
                 await preparePush()
             }
+        case .botAsk(let value):
+            guard features.contains("bot_asks_v1") else { return }
+            botRevision += 1
+            botQuestion = value.ask == nil ? nil : value
         case .chat(let update):
             merge(update)
             chat?.statusChanged(update)
@@ -139,6 +147,8 @@ final class ComputerStore: Identifiable {
         case .lost(let chatId):
             if let chat, chat.chatId == chatId { Task { await chat.reopen() } }
         case .reset:
+            botRevision += 1
+            botQuestion = nil
             chat?.dropped()
             chat = nil
             Task { await refresh() }
@@ -210,7 +220,27 @@ final class ComputerStore: Identifiable {
         } catch {}
     }
 
+    private func refreshBotQuestion() async {
+        guard features.contains("bot_asks_v1"), phase == .ready else { return }
+        botRevision += 1
+        let reading = botRevision
+        if let value = try? await connection.send(.botAsk, as: BotAsking.self), reading == botRevision {
+            botQuestion = value.ask == nil ? nil : value
+        }
+    }
+
+    func answerBot(_ question: BotQuestion, approve: Bool) async throws {
+        guard botQuestion?.ask == question, phase == .ready else { return }
+        try await connection.perform(.answerBotAsk(question.id, approve: approve), timeout: .act)
+        if botQuestion?.ask == question {
+            botRevision += 1
+            botQuestion = nil
+        }
+        await refreshBotQuestion()
+    }
+
     func refreshInbox() async {
+        await refreshBotQuestion()
         guard features.contains("inbox") else { return }
         if let fresh = try? await connection.send(.inbox, as: InboxSnapshot.self) {
             inbox = fresh
@@ -241,6 +271,7 @@ final class ComputerStore: Identifiable {
         }
         guard current.chats[at].chat.updatedAt <= update.updatedAt else { return }
         current.chats[at].chat.status = update.status
+        current.chats[at].chat.goesOnAt = update.goesOnAt
         current.chats[at].chat.needsAttention = update.needsAttention
         if let title = update.title { current.chats[at].chat.title = title }
         current.chats[at].chat.updatedAt = update.updatedAt
@@ -283,6 +314,7 @@ final class ComputerStore: Identifiable {
         overview?.agents.first { $0.id == id }?.name ?? id
     }
 
+    var offersPhoneWork: Bool { features.contains("phone_work_v1") }
     var offersPickers: Bool { features.contains("pickers") }
     var offersControl: Bool { features.contains("control") }
     var offersReview: Bool { features.contains("review") }

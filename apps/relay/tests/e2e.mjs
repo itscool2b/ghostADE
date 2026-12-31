@@ -21,6 +21,8 @@ import { extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
+import { built } from "./built.mjs";
+import { chatCard } from "./chat-card.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const { values } = parseArgs({
@@ -636,11 +638,28 @@ async function botFlow(address) {
   const listed = (await rpc("tools/list")).tools;
   assert.deepEqual(
     listed.map((entry) => entry.name),
-    ["inbox", "chats", "projects", "read", "task", "send", "wait", "answer", "stop"],
+    [
+      "inbox",
+      "chats",
+      "projects",
+      "read",
+      "task",
+      "send",
+      "wait",
+      "answer",
+      "stop",
+      "ask",
+      "queue",
+      "find",
+      "wake_me",
+      "usage",
+      "checks",
+      "plan",
+    ],
   );
   assert.deepEqual(
     Object.keys(listed.find((entry) => entry.name === "send").inputSchema.properties),
-    ["chat", "folder", "agent", "text", "wait"],
+    ["chat", "folder", "agent", "text", "wait", "now", "once", "files"],
   );
 
   const chats = await tool("chats");
@@ -734,13 +753,7 @@ async function botFlow(address) {
 const site = await serveSite();
 const relay = new Miniflare(
   convertV4MiniflareOptions({
-    modules: [
-      {
-        type: "ESModule",
-        path: "index.js",
-        contents: await readFile(resolve(here, "../build/index.js"), "utf8"),
-      },
-    ],
+    modules: await built(),
     compatibilityDate: "2026-10-26",
     durableObjects: { ROOMS: { className: "Room", useSQLite: true } },
     bindings: { APP_ORIGIN: SITE },
@@ -771,6 +784,14 @@ async function withHost(work) {
 try {
   await withHost(async (_host, _first, bot, fullBot) => {
     await botFlow(bot);
+    for (const engine of values.engines.split(",")) {
+      await chatCard(
+        bot.replace(SITE, "http://127.0.0.1:" + RELAY_PORT),
+        engine,
+        engine === "webkit" ? webkit : chromium,
+        values.shots,
+      );
+    }
     console.log("bot: MCP tools drove a chat through the relay");
     await lookFlow(fullBot);
     console.log("bot: a full-control link was shown a chat's page as a picture");

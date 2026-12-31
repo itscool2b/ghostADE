@@ -14,7 +14,7 @@ use worker::wasm_bindgen::{JsCast, JsValue};
 use worker::wasm_bindgen_futures::JsFuture;
 use worker::*;
 
-use crate::account::{self, Billing, Claims};
+use crate::account::{self, Billing, Claims, CodeFor};
 use crate::admin;
 use crate::billing::{self, Pages};
 
@@ -114,6 +114,13 @@ impl AccountRow {
     }
 }
 
+/// A computer of an account, as far as the count needs it.
+#[derive(Deserialize)]
+struct ComputerRow {
+    rid: String,
+    last_seen: f64,
+}
+
 const ACCOUNT_COLUMNS: &str = "id, email, stripe_customer, plan, status, billing_interval, \
      period_end, cancel_at, past_due_since, ver, synced_at";
 
@@ -207,6 +214,7 @@ pub async fn account(
     match action {
         "start" => return accounts.start(&body).await,
         "verify" => return accounts.verify(&body).await,
+        "who" => return accounts.who(&body).await,
         _ => {}
     }
     let Some(row) = accounts.session(bearer.as_deref()).await? else {
@@ -217,7 +225,7 @@ pub async fn account(
         "forget" => accounts.forget(&row, &body).await,
         "checkout" => accounts.checkout(row, &body).await,
         "portal" => accounts.portal(&row).await,
-        "signout" => accounts.sign_out(bearer.as_deref()).await,
+        "signout" => accounts.sign_out(&row, bearer.as_deref(), &body).await,
         "delete" => accounts.delete(&row, &body).await,
         _ => refusal(404, "Not found", common),
     }
@@ -225,15 +233,18 @@ pub async fn account(
 
 /// Whether this address has made more account requests this minute than it may
 /// (`ACCOUNT_LIMIT`, counted by Cloudflare; the site keeps no address).
+///
+/// What comes from the Internet always says its address in `CF-Connecting-IP`, which Cloudflare
+/// writes. The relay, which asks through a binding for the person on its page, says it in
+/// `Ghost-From` too: read only where the other is not there, so nobody outside can choose theirs.
 async fn limited(env: &Env, request: &Request) -> bool {
     let Ok(limiter) = env.rate_limiter("ACCOUNT_LIMIT") else {
         return false;
     };
-    let address = request
-        .headers()
-        .get("CF-Connecting-IP")
-        .ok()
-        .flatten()
+    let headers = request.headers();
+    let address = ["CF-Connecting-IP", "Ghost-From"]
+        .iter()
+        .find_map(|name| headers.get(name).ok().flatten())
         .unwrap_or_else(|| "unknown".into());
     limiter
         .limit(format!("account:{address}"))
@@ -243,6 +254,29 @@ async fn limited(env: &Env, request: &Request) -> bool {
 
 fn field<'a>(body: &'a Value, key: &str) -> Option<&'a str> {
     body.get(key).and_then(Value::as_str)
+}
+
+/// What a wrong code is answered with, wherever one is typed.
+const WRONG_CODE: &str = "That code is not right, or it has run out. Ask for a new one.";
+
+/// The email a code goes out in: its subject, with the code in it so it can be read from a
+/// notification, and its text, which says what the code does.
+fn letter(purpose: CodeFor, code: &str) -> (String, String) {
+    let minutes = account::CODE_SECONDS / 60;
+    match purpose {
+        CodeFor::Account => (
+            format!("{code} is your Ghost code"),
+            format!(
+                "Your Ghost code is {code}\n\nType it into Ghost to sign in. It works for {minutes} minutes.\n\nIf you did not ask for it, you can ignore this email: nobody can sign in without the code.\n"
+            ),
+        ),
+        CodeFor::Bot => (
+            format!("{code} is your code to link a bot to Ghost"),
+            format!(
+                "Your code to link a bot to Ghost is {code}\n\nType it into the page your bot opened. It works for {minutes} minutes. Ghost on your computer then asks you, and nothing is linked before you approve it there.\n\nIf you did not ask for it, somebody may want their bot linked to your computer. Ignore this email, tell nobody the code, and approve nothing in Ghost that you did not start.\n"
+            ),
+        ),
+    }
 }
 
 impl Accounts<'_> {
@@ -276,10 +310,16 @@ impl Accounts<'_> {
 
     // ------------------------------------------------------------------------------ signing in
 
-    /// Sends a code to an address. Every address gets one, with or without an account.
+    /// Sends a code to an address. Every address gets one, with or without an account. It is for
+    /// signing in, or with `for: "bot"` for `who` alone.
     async fn start(&self, body: &Value) -> Result<Response> {
         let Some(email) = field(body, "email").and_then(account::email) else {
             return self.refuse(400, "That does not look like an email address.");
+        };
+        let purpose = match body.get("for").map(Value::as_str) {
+            None => CodeFor::Account,
+            Some(Some("bot")) => CodeFor::Bot,
+            Some(_) => return self.refuse(400, "That request could not be read."),
         };
         let (Some(pepper), Some(mail_key)) =
             (self.secret("ACCOUNT_PEPPER"), self.secret("MAIL_KEY"))
@@ -295,7 +335,7 @@ impl Accounts<'_> {
         let Some(code) = account::code(&random::<32>()?) else {
             return self.refuse(503, "A code could not be made. Try again.");
         };
-        let hash = account::code_hash(pepper.as_bytes(), &email, &code);
+        let hash = account::code_hash(pepper.as_bytes(), purpose, &email, &code);
         // The count and the new code are one statement: requests that arrive together cannot
         // each see room for one more.
         let kept = self
@@ -321,7 +361,7 @@ impl Accounts<'_> {
                 "That address was sent three codes this hour. Use the newest one, or try again later.",
             );
         }
-        if !self.mail(&mail_key, &email, &code).await {
+        if !self.mail(&mail_key, &email, &letter(purpose, &code)).await {
             // A code nobody received is not one of the hour's three.
             self.db
                 .prepare("DELETE FROM account_codes WHERE email_key = ?1 AND code_hash = ?2")
@@ -333,9 +373,8 @@ impl Accounts<'_> {
         self.ok(&json!({ "sent": true, "minutes": account::CODE_SECONDS / 60 }))
     }
 
-    /// Sends the code by the mail service (Resend's API). The code is in the subject too, so it
-    /// can be read from a notification.
-    async fn mail(&self, key: &str, email: &str, code: &str) -> bool {
+    /// Sends a code's letter by the mail service (Resend's API).
+    async fn mail(&self, key: &str, email: &str, (subject, body): &(String, String)) -> bool {
         let from = self
             .env
             .var("MAIL_FROM")
@@ -344,11 +383,8 @@ impl Accounts<'_> {
         let message = json!({
             "from": from,
             "to": [email],
-            "subject": format!("{code} is your Ghost code"),
-            "text": format!(
-                "Your Ghost code is {code}\n\nType it into Ghost to sign in. It works for {} minutes.\n\nIf you did not ask for it, you can ignore this email: nobody can sign in without the code.\n",
-                account::CODE_SECONDS / 60
-            ),
+            "subject": subject,
+            "text": body,
         });
         let headers = Headers::new();
         if headers
@@ -371,9 +407,16 @@ impl Accounts<'_> {
             .is_ok_and(|response| (200..300).contains(&response.status_code()))
     }
 
-    /// Whether `typed` is a code this address was sent and can still use. Every try, right or
-    /// wrong, counts against every code the address has out; a right one uses them all up.
-    async fn code_passes(&self, pepper: &[u8], email: &str, typed: &str) -> Result<bool> {
+    /// Whether `typed` is a code this address was sent for `purpose` and can still use. Every
+    /// try, right or wrong, counts against every code the address has out; a right one uses them
+    /// all up.
+    async fn code_passes(
+        &self,
+        pepper: &[u8],
+        purpose: CodeFor,
+        email: &str,
+        typed: &str,
+    ) -> Result<bool> {
         let key = account::email_key(pepper, email);
         // The try is spent first, in the statement that hands back the codes to compare with:
         // however many requests arrive together, only as many as there are tries left get any
@@ -394,7 +437,7 @@ impl Accounts<'_> {
             .filter_map(|row| row.get("code_hash").and_then(Value::as_str))
             .map(str::to_owned)
             .collect();
-        if !account::code_matches(&kept, pepper, email, typed) {
+        if !account::code_matches(&kept, pepper, purpose, email, typed) {
             return Ok(false);
         }
         self.db
@@ -407,18 +450,20 @@ impl Accounts<'_> {
 
     /// Signs in with the code: the account is made if the address has none, and a session opens.
     async fn verify(&self, body: &Value) -> Result<Response> {
-        const WRONG: &str = "That code is not right, or it has run out. Ask for a new one.";
         let (Some(email), Some(typed)) = (
             field(body, "email").and_then(account::email),
             field(body, "code").and_then(account::typed_code),
         ) else {
-            return self.refuse(400, WRONG);
+            return self.refuse(400, WRONG_CODE);
         };
         let Some(pepper) = self.secret("ACCOUNT_PEPPER") else {
             return self.refuse(503, "Signing in is not set up on this site yet.");
         };
-        if !self.code_passes(pepper.as_bytes(), &email, &typed).await? {
-            return self.refuse(401, WRONG);
+        if !self
+            .code_passes(pepper.as_bytes(), CodeFor::Account, &email, &typed)
+            .await?
+        {
+            return self.refuse(401, WRONG_CODE);
         }
         let id = account::token(&random::<16>()?);
         self.db
@@ -455,6 +500,45 @@ impl Accounts<'_> {
         self.ok(&summary)
     }
 
+    /// Says whose computers a bot may ask, for the relay's page: a person who types the code that
+    /// `start` mailed them for a bot has the account of that address. Signed for the one request
+    /// `for` names, good for ten minutes, and nothing else: no session opens, no account is made,
+    /// and which computers the account has is not said, because the site does not know them.
+    async fn who(&self, body: &Value) -> Result<Response> {
+        let (Some(email), Some(typed), Some(request)) = (
+            field(body, "email").and_then(account::email),
+            field(body, "code").and_then(account::typed_code),
+            field(body, "for").and_then(account::request_tag),
+        ) else {
+            return self.refuse(400, WRONG_CODE);
+        };
+        let (Some(pepper), Some((key_id, key)), Ok(env)) = (
+            self.secret("ACCOUNT_PEPPER"),
+            self.secret("PLAN_SIGNING_KEY")
+                .as_deref()
+                .and_then(account::signing_key),
+            self.env.var("PLAN_ENV").map(|value| value.to_string()),
+        ) else {
+            return self.refuse(503, "Signing in is not set up on this site yet.");
+        };
+        if !self
+            .code_passes(pepper.as_bytes(), CodeFor::Bot, &email, &typed)
+            .await?
+        {
+            return self.refuse(401, WRONG_CODE);
+        }
+        // Said only to somebody who reads this address's mail.
+        let Some(row) = self.by("email", &email).await? else {
+            return self.refuse(
+                403,
+                "That address has no Ghost account. Use the one you signed in with in Ghost, or type the code from Ghost instead.",
+            );
+        };
+        let input = account::statement(&env, &key_id, &row.id, request, self.now);
+        let signature = sign(&key, input.as_bytes()).await?;
+        self.ok(&json!({ "who": account::entitlement(&input, &signature) }))
+    }
+
     async fn by(&self, column: &str, value: &str) -> Result<Option<AccountRow>> {
         // `column` is one of this file's own words, never a caller's.
         self.db
@@ -482,15 +566,35 @@ impl Accounts<'_> {
             .await
     }
 
-    async fn sign_out(&self, header: Option<&str>) -> Result<Response> {
-        if let Some(token) = account::bearer(header) {
-            self.db
-                .prepare("DELETE FROM account_sessions WHERE token_hash = ?1")
-                .bind(&[text(&account::kept(token))])?
-                .run()
-                .await?;
+    /// Ends the session, and takes the computer it was for off the list when the app names it. The
+    /// app does once the relay has given that computer's place back; while it has not, the
+    /// computer stays listed, so it can be removed on another one.
+    async fn sign_out(
+        &self,
+        row: &AccountRow,
+        header: Option<&str>,
+        body: &Value,
+    ) -> Result<Response> {
+        let mut done = Vec::new();
+        if let Some(tag) = field(body, "computer").and_then(account::computer_tag) {
+            done.push(self.off_the_list(row, tag)?);
         }
+        if let Some(token) = account::bearer(header) {
+            done.push(
+                self.db
+                    .prepare("DELETE FROM account_sessions WHERE token_hash = ?1")
+                    .bind(&[text(&account::kept(token))])?,
+            );
+        }
+        self.db.batch(done).await?;
         self.ok(&json!({ "signedOut": true }))
+    }
+
+    /// The statement that takes one computer off an account's list.
+    fn off_the_list(&self, row: &AccountRow, tag: &str) -> Result<D1PreparedStatement> {
+        self.db
+            .prepare("DELETE FROM account_computers WHERE account_id = ?1 AND rid = ?2")
+            .bind(&[text(&row.id), text(tag)])
     }
 
     // ------------------------------------------------------------------------------ the account
@@ -557,34 +661,48 @@ impl Accounts<'_> {
         };
         let known = self
             .db
-            .prepare("SELECT rid FROM account_computers WHERE account_id = ?1")
+            .prepare("SELECT rid, last_seen FROM account_computers WHERE account_id = ?1")
             .bind(&[text(&row.id)])?
             .all()
             .await?
-            .results::<Value>()?;
-        let listed = known
-            .iter()
-            .any(|one| one.get("rid").and_then(Value::as_str) == Some(tag));
-        if !listed && known.len() >= account::MAX_COMPUTERS {
-            return self.refuse(
-                409,
-                "This account is on five computers already. Remove one in Settings, Account, then try again.",
+            .results::<ComputerRow>()?;
+        let mut noted = Vec::new();
+        if !known.iter().any(|one| one.rid == tag) {
+            let seen: Vec<i64> = known.iter().map(|one| one.last_seen as i64).collect();
+            if !account::room_for_computer(&seen, self.now) {
+                return self.refuse(
+                    409,
+                    &format!(
+                        "This account is signed in on {} computers already. Remove one in Settings, \
+                         Remote access, then try again.",
+                        account::MAX_COMPUTERS
+                    ),
+                );
+            }
+            // One that was not heard from for as long as a sign-in lasts is signed out by now.
+            noted.push(
+                self.db
+                    .prepare(
+                        "DELETE FROM account_computers WHERE account_id = ?1 AND last_seen <= ?2",
+                    )
+                    .bind(&[text(&row.id), int(self.now - account::SESSION_SECONDS)])?,
             );
         }
-        self.db
-            .prepare(
-                "INSERT INTO account_computers (account_id, rid, name, first_seen, last_seen) \
-                 VALUES (?1, ?2, ?3, ?4, ?4) \
-                 ON CONFLICT (account_id, rid) DO UPDATE SET name = ?3, last_seen = ?4",
-            )
-            .bind(&[
-                text(&row.id),
-                text(tag),
-                text(&account::computer_name(field(body, "name"))),
-                int(self.now),
-            ])?
-            .run()
-            .await?;
+        noted.push(
+            self.db
+                .prepare(
+                    "INSERT INTO account_computers (account_id, rid, name, first_seen, last_seen) \
+                     VALUES (?1, ?2, ?3, ?4, ?4) \
+                     ON CONFLICT (account_id, rid) DO UPDATE SET name = ?3, last_seen = ?4",
+                )
+                .bind(&[
+                    text(&row.id),
+                    text(tag),
+                    text(&account::computer_name(field(body, "name"))),
+                    int(self.now),
+                ])?,
+        );
+        self.db.batch(noted).await?;
         // What is kept of the subscription mends itself: if no webhook has refreshed it for a
         // while, it is read from Stripe again before anything is signed. Stripe not answering
         // changes nothing, and what was kept is signed.
@@ -664,16 +782,13 @@ impl Accounts<'_> {
         }))
     }
 
-    /// Takes a computer off the account, which frees its place among the five.
+    /// Takes a computer off the account's list. The app that asked tells the relay, which gives
+    /// the computer's place back.
     async fn forget(&self, row: &AccountRow, body: &Value) -> Result<Response> {
         let Some(tag) = field(body, "computer").and_then(account::computer_tag) else {
             return self.refuse(400, "That computer could not be read.");
         };
-        self.db
-            .prepare("DELETE FROM account_computers WHERE account_id = ?1 AND rid = ?2")
-            .bind(&[text(&row.id), text(tag)])?
-            .run()
-            .await?;
+        self.off_the_list(row, tag)?.run().await?;
         self.me(row).await
     }
 
@@ -978,13 +1093,10 @@ impl Accounts<'_> {
             return self.refuse(503, "Signing in is not set up on this site yet.");
         };
         if !self
-            .code_passes(pepper.as_bytes(), &row.email, &typed)
+            .code_passes(pepper.as_bytes(), CodeFor::Account, &row.email, &typed)
             .await?
         {
-            return self.refuse(
-                401,
-                "That code is not right, or it has run out. Ask for a new one.",
-            );
+            return self.refuse(401, WRONG_CODE);
         }
         if let Some(customer) = row
             .stripe_customer

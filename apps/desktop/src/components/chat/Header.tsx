@@ -5,11 +5,13 @@ import {
   Gamepad2,
   Globe,
   MessageSquare,
+  MessagesSquare,
   Play,
   Smartphone,
   Square,
   SquareTerminal,
   Terminal as TerminalIcon,
+  X,
 } from "lucide-react";
 import type { AgentEntry, ChatSummary } from "../../bindings";
 import { chatActivity } from "../../lib/chat/activity";
@@ -25,11 +27,19 @@ import { hasProcess } from "../../lib/chat/transcript";
 import type { ChatInterface } from "../../lib/chatInterface";
 import { agentVersion, builtInPath } from "../../lib/format";
 import { inTauri } from "../../lib/ipc";
+import { type LooseAct, looseActs } from "../../lib/looseChats";
 import { steady } from "../../lib/steady";
 import { projectName } from "./ChatList";
 import { FolderContext } from "./FolderContext";
 import { commandKey, Keys } from "./Keys";
 import { closePopover, Popover } from "./Popover";
+
+/** What a chat without a folder can become, in its More menu. */
+export interface LooseMenu {
+  /** How many projects it could move to. */
+  readonly projects: number;
+  readonly onAct: (what: LooseAct) => void;
+}
 
 /**
  * What the header says to screen readers alone. A chat at rest has nothing to say; one at work says so
@@ -50,6 +60,7 @@ function ChatHeader({
   listed = null,
   project = null,
   folderLabel = null,
+  loose,
   onProject,
   onVariables,
   agent,
@@ -63,11 +74,18 @@ function ChatHeader({
   onGit,
   onTools,
   terminal,
+  onChecks,
+  extensionMenu,
   onExport,
   onDebug,
+  onSetAside,
+  closeBeside,
+  onBeside,
+  onBringBack,
   changesOpen = false,
   run,
   view,
+  side,
   browser,
   device,
   game,
@@ -86,6 +104,8 @@ function ChatHeader({
   readonly project?: string | null;
   /** Rust's selected folder label retains the managed worktree's branch and source. */
   readonly folderLabel?: string | null;
+  /** The chat runs without a folder: the ways it turns into real work, and its files. */
+  readonly loose?: LooseMenu;
   /** Opens the project's page: the project's name beside the title is its button. */
   readonly onProject?: () => void;
   /** Opens the project's variables and secrets, from the More menu. */
@@ -125,14 +145,23 @@ function ChatHeader({
     readonly agent: string | null;
     readonly onToggle: () => void;
   };
+  readonly extensionMenu?: readonly import("./CommandPalette").PaletteCommand[];
+  readonly onChecks?: () => void;
   readonly onExport?: () => void;
   readonly onDebug?: () => void;
+  /** Asks until when the chat is set aside. */
+  readonly closeBeside?: () => void;
+  readonly onBeside?: () => void;
+  readonly onSetAside?: () => void;
+  /** Brings the chat back that is set aside; there only while it is. */
+  readonly onBringBack?: () => void;
   readonly changesOpen?: boolean;
   /**
    * The browser beside the chat (the Browser plugin), in Chat view while the plugin is on. The
    * header's opener for it, where the panel button was (owner, 9 November 2026).
    */
   readonly browser?: { readonly open: boolean; readonly onToggle: () => void };
+  readonly side?: { readonly open: boolean; readonly onToggle: () => void };
   /** Opens the Game pane from the More menu, in chats that have no game yet. */
   readonly onGame?: () => void;
   /** The game beside the chat (the Game plugin), in Chat view, in chats that have a game. */
@@ -305,6 +334,35 @@ function ChatHeader({
             })}
           </fieldset>
         ) : null}
+        {closeBeside ? (
+          <button
+            type="button"
+            className="g-button g-button-ghost g-button-icon g-button-28"
+            aria-label="Close this pane"
+            title="Close this pane"
+            onClick={closeBeside}
+          >
+            <X size={16} />
+          </button>
+        ) : null}
+        {side ? (
+          <button
+            type="button"
+            className="g-button g-button-ghost g-button-icon g-button-28 chat-browser-toggle"
+            aria-label="Side chat"
+            title={`Side chat (${commandKey()} Shift S)`}
+            aria-keyshortcuts="Control+Shift+S Meta+Shift+S"
+            aria-expanded={side.open}
+            data-testid="chat-side"
+            data-tour="side-chat"
+            onClick={(event) => {
+              event.currentTarget.focus();
+              side.onToggle();
+            }}
+          >
+            <MessagesSquare size={16} />
+          </button>
+        ) : null}
         {browser ? (
           <button
             type="button"
@@ -439,6 +497,7 @@ function ChatHeader({
           label="Chat details and controls"
           tip="More"
           className="chat-header-menu"
+          round
           trigger={<Ellipsis size={16} data-tour="chat-more" />}
         >
           <div className="chat-session-info">
@@ -451,6 +510,21 @@ function ChatHeader({
               </span>
             ) : null}
           </div>
+          {loose ? (
+            <div className="chat-header-actions">
+              {looseActs(loose.projects).map(({ act, label }) => (
+                <button
+                  key={act}
+                  type="button"
+                  className="g-menu-item"
+                  data-testid={`chat-loose-${act}`}
+                  onClick={item(() => loose.onAct(act))}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          ) : null}
           {onGit || tools || onHistory || compact || onGame || onVariables ? (
             <div className="chat-header-actions">
               {onVariables ? (
@@ -504,6 +578,22 @@ function ChatHeader({
             </div>
           ) : null}
           <div className="chat-header-actions">
+            {extensionMenu?.map((command) => (
+              <button
+                key={command.id}
+                className="g-menu-item"
+                type="button"
+                title={command.detail}
+                onClick={item(command.run)}
+              >
+                {command.title}
+              </button>
+            ))}
+            {onChecks ? (
+              <button type="button" className="g-menu-item" onClick={item(onChecks)}>
+                Checks
+              </button>
+            ) : null}
             {files && onExport ? (
               <button type="button" className="g-menu-item" onClick={item(onExport)}>
                 Export chat
@@ -524,6 +614,27 @@ function ChatHeader({
             </button>
           </div>
           <div className="chat-header-actions">
+            {onBeside ? (
+              <button
+                type="button"
+                className="g-menu-item"
+                data-testid="chat-beside"
+                data-tour="open-beside"
+                onClick={item(() => onBeside())}
+              >
+                {closeBeside ? "Close other pane" : "Open beside"}
+              </button>
+            ) : null}
+            {onSetAside || onBringBack ? (
+              <button
+                type="button"
+                className="g-menu-item"
+                data-testid="chat-set-aside-menu"
+                onClick={item(() => (onBringBack ?? onSetAside)?.())}
+              >
+                {onBringBack ? "Bring back" : "Set aside…"}
+              </button>
+            ) : null}
             {live ? (
               <button
                 type="button"
