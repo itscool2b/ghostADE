@@ -291,6 +291,6 @@ mod tests {
         std::fs::remove_file(&entry).unwrap();
         symlink(second, &entry).unwrap();
         assert_ne!(before, fingerprint(&specs, &[], &env, &Default::default()));
-        assert_eq!(paths(&specs[0], &env, false).0[0].path, entry);
+        assert_eq!(paths(specs[0], &env, false).0[0].path, entry);
     }
 }

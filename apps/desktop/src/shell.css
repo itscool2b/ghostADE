@@ -2043,11 +2043,14 @@ details.setup-install-review[open] > summary::before {
     .chat-remote-light,
     .chat-popover > summary
   )[data-tip]::after {
-  top: 50%;
+  /* WebKit counts the tip before a transform in the window's scroll height. Centre it in layout. */
+  top: 0;
   right: auto;
-  bottom: auto;
+  bottom: 0;
   left: calc(100% + var(--g-space-8));
-  transform: translateY(-50%);
+  height: max-content;
+  margin-block: auto;
+  transform: none;
 }
 
 .chat-app[data-sidebar-collapsed="true"]
