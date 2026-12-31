@@ -1,0 +1,2 @@
+bb4e8a60c433c17d64ab06d826d7551bc692ec37b6701cd357da85a3bd213961  ghost-serve_0.32.0_linux_arm64.tar.gz
+05d08f4a7befaacb6139512529a06e138f7db57b3252442b6b5b60e952bdef7d  ghost-serve_0.32.0_linux_x64.tar.gz

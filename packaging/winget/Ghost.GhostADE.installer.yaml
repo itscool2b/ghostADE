@@ -2,7 +2,7 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
 
 PackageIdentifier: Ghost.GhostADE
-PackageVersion: 0.31.0
+PackageVersion: 0.32.0
 MinimumOSVersion: 10.0.0.0
 InstallerType: nullsoft
 Scope: user
@@ -13,7 +13,7 @@ InstallModes:
 UpgradeBehavior: install
 RequireExplicitUpgrade: true
 ProductCode: Ghost
-ReleaseDate: 2026-12-30
+ReleaseDate: 2026-12-31
 AppsAndFeaturesEntries:
   - DisplayName: Ghost
     Publisher: Ghost
@@ -22,10 +22,10 @@ InstallationMetadata:
   DefaultInstallLocation: '%LocalAppData%\Ghost'
 Installers:
   - Architecture: x64
-    InstallerUrl: https://github.com/itscool2b/ghostADE/releases/download/v0.31.0/Ghost_0.31.0_x64-setup.exe
-    InstallerSha256: 2EBC40992527A28012326DBEA6B6D666D8E7FC59E6C44287FD2B38ADA59E9338
+    InstallerUrl: https://github.com/itscool2b/ghostADE/releases/download/v0.32.0/Ghost_0.32.0_x64-setup.exe
+    InstallerSha256: BE7ECBB40A750DCD3E4DA5C24E19B52F679FADCB9A2E65F1D880AC2F2B4C1C09
   - Architecture: arm64
-    InstallerUrl: https://github.com/itscool2b/ghostADE/releases/download/v0.31.0/Ghost_0.31.0_arm64-setup.exe
-    InstallerSha256: FB356932BEAD504DAE1F36C8635820D8CB94922CAF3558E9670AB14F88F008A8
+    InstallerUrl: https://github.com/itscool2b/ghostADE/releases/download/v0.32.0/Ghost_0.32.0_arm64-setup.exe
+    InstallerSha256: 92BDE3166B9792DC52989DCB42DE094770DA212AF03C488F62C791F0854A8014
 ManifestType: installer
 ManifestVersion: 1.28.0

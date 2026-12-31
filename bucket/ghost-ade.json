@@ -1,6 +1,6 @@
 {
   "##": "Made by .github/scripts/package-manifests.mjs from the files of the last release.",
-  "version": "0.31.0",
+  "version": "0.32.0",
   "description": "One home for all your coding agents.",
   "homepage": "https://onghost.dev",
   "license": "MIT",
@@ -11,12 +11,12 @@
   ],
   "architecture": {
     "64bit": {
-      "url": "https://github.com/itscool2b/ghostADE/releases/download/v0.31.0/Ghost_0.31.0_x64-setup.exe",
-      "hash": "2ebc40992527a28012326dbea6b6d666d8e7fc59e6c44287fd2b38ada59e9338"
+      "url": "https://github.com/itscool2b/ghostADE/releases/download/v0.32.0/Ghost_0.32.0_x64-setup.exe",
+      "hash": "be7ecbb40a750dcd3e4da5c24e19b52f679fadcb9a2e65f1d880ac2f2b4c1c09"
     },
     "arm64": {
-      "url": "https://github.com/itscool2b/ghostADE/releases/download/v0.31.0/Ghost_0.31.0_arm64-setup.exe",
-      "hash": "fb356932bead504dae1f36c8635820d8cb94922caf3558e9670ab14f88f008a8"
+      "url": "https://github.com/itscool2b/ghostADE/releases/download/v0.32.0/Ghost_0.32.0_arm64-setup.exe",
+      "hash": "92bde3166b9792dc52989dcb42de094770da212af03c488f62c791f0854a8014"
     }
   },
   "pre_install": "if ($global) { abort 'Ghost is installed for one person. Install it without --global.' }",

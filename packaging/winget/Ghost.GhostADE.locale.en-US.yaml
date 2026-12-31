@@ -2,7 +2,7 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
 
 PackageIdentifier: Ghost.GhostADE
-PackageVersion: 0.31.0
+PackageVersion: 0.32.0
 PackageLocale: en-US
 Publisher: Ghost
 PublisherUrl: https://onghost.dev
@@ -22,7 +22,7 @@ Tags:
   - coding
   - developer-tools
   - git
-ReleaseNotesUrl: https://github.com/itscool2b/ghostADE/releases/tag/v0.31.0
+ReleaseNotesUrl: https://github.com/itscool2b/ghostADE/releases/tag/v0.32.0
 InstallationNotes: Ghost updates itself, so 'winget upgrade --all' passes over it.
 ManifestType: defaultLocale
 ManifestVersion: 1.28.0

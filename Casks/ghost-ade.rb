@@ -1,9 +1,9 @@
 # Made by .github/scripts/package-manifests.mjs from the files of the last release.
 cask "ghost-ade" do
-  version "0.31.0"
-  sha256 arm:          "fd1f4af6e8db6730dfc2c5415a1bc36f26904e32563049fca91d6a2378e279ee",
-         intel:        "fd1f4af6e8db6730dfc2c5415a1bc36f26904e32563049fca91d6a2378e279ee",
-         x86_64_linux: "100e545def2ae92b86369ae7bf2e42e2cdb74ccf6d40b08b1f60174cb5dc1df4"
+  version "0.32.0"
+  sha256 arm:          "36ad5acb3c4b197bd1b42c4968ae969258f4b114f8e5d10d8e778625b13ecf35",
+         intel:        "36ad5acb3c4b197bd1b42c4968ae969258f4b114f8e5d10d8e778625b13ecf35",
+         x86_64_linux: "0ab34d92d2f3dc645cfa0868c80909b83eb0eb1a20e9e33bf456e6f5debfbfb6"
 
   on_macos do
     url "https://github.com/itscool2b/ghostADE/releases/download/v#{version}/Ghost_#{version}_universal.dmg"
