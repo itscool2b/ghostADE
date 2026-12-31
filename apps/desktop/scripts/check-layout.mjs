@@ -1168,22 +1168,24 @@ try {
             reducedMotion: "reduce",
             colorScheme: theme,
           });
-          const page = await context.newPage();
-          patience(page);
-          // GitHub's Macs have transparency switched off, most computers do not: say which it is.
-          const system = engine === "chromium" ? await context.newCDPSession(page) : null;
-          const transparency = (reduced) =>
-            system?.send("Emulation.setEmulatedMedia", {
-              features: [
-                {
-                  name: "prefers-reduced-transparency",
-                  value: reduced ? "reduce" : "no-preference",
-                },
-                { name: "prefers-reduced-motion", value: "reduce" },
-                { name: "prefers-color-scheme", value: theme },
-              ],
-            });
           for (const mode of modes) {
+            // A view gets a fresh document and tab. No pending font work or focus
+            // handlers from the last navigation can hold this one up.
+            const page = await context.newPage();
+            patience(page);
+            // GitHub's Macs have transparency switched off, most computers do not: say which it is.
+            const system = engine === "chromium" ? await context.newCDPSession(page) : null;
+            const transparency = (reduced) =>
+              system?.send("Emulation.setEmulatedMedia", {
+                features: [
+                  {
+                    name: "prefers-reduced-transparency",
+                    value: reduced ? "reduce" : "no-preference",
+                  },
+                  { name: "prefers-reduced-motion", value: "reduce" },
+                  { name: "prefers-color-scheme", value: theme },
+                ],
+              });
             const [preview, view] = mode.split("#");
             await transparency(false);
             // A fixture with its own page (an .html file) is opened by name.
@@ -1193,16 +1195,21 @@ try {
                 : `${url}/?preview=${preview}&theme=${theme}${values.glass ? `&glass=acrylic&backdrop=${values.glass}` : ""}`,
             );
             await page.waitForLoadState("networkidle").catch(() => {});
-            // Ask for layout in this document before checking its fonts. A pending
-            // fonts.ready promise has held an entire run across page changes. The
-            // page timeout applies to waitForFunction, not to a promise in evaluate.
-            await page.waitForFunction(() => {
-              document.documentElement.getBoundingClientRect();
-              for (const face of document.fonts) {
-                if (face.status === "error") throw new Error(`Font failed to load: ${face.family}`);
-              }
-              return document.fonts.status === "loaded";
-            });
+            // Check the faces used after layout. The set's ready event can lag
+            // the actual fonts, and a failed font must never pass as a fallback.
+            await page.waitForFunction(
+              () => {
+                document.documentElement.getBoundingClientRect();
+                for (const face of document.fonts) {
+                  if (face.status === "error")
+                    throw new Error(`Font failed to load: ${face.family}`);
+                  if (face.status === "loading") return false;
+                }
+                return true;
+              },
+              undefined,
+              { polling: 50 },
+            );
             await page.waitForTimeout(900);
             if (view) {
               await OPENERS[view](page);
@@ -1218,6 +1225,7 @@ try {
               await transparency(false);
             }
             const focus = await walkFocus(page);
+            await page.close();
             const findings = [...found, ...focus.findings];
             report.push({
               mode,
