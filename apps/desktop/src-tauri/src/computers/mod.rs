@@ -163,6 +163,7 @@ pub enum ComputersEvent {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Loaded {
     Yes,
+    #[cfg(any(windows, target_os = "linux"))]
     No,
 }
 
@@ -397,6 +398,7 @@ impl Service {
                 drop(inner);
                 self.changed.notify_waiters();
             }
+            #[cfg(any(windows, target_os = "linux"))]
             Loaded::No => self.landed(id, opening, Page::Unreached),
         }
     }

@@ -75,19 +75,28 @@ fn socket_in(table: &str, ends: Ends) -> Option<u64> {
     })
 }
 
-/// The processes `lsof -Fp` lists besides `own`. Ghost holds one end itself, so a list without it
-/// is not of this connection and says nothing.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn listed(lsof: &str, own: u32) -> Vec<u32> {
-    let all: Vec<u32> = lsof
-        .lines()
-        .filter_map(|line| line.strip_prefix('p')?.trim().parse().ok())
-        .collect();
-    if all.contains(&own) {
-        all.into_iter().filter(|pid| *pid != own).collect()
-    } else {
-        Vec::new()
+/// Read both directed socket names. Ghost can hold both ends, and a local port alone does
+/// not distinguish connections to different destinations.
+#[cfg(any(test, target_os = "macos"))]
+fn listed(lsof: &str, own: u32, ends: Ends) -> Vec<u32> {
+    let accepted = format!("{}->{}", ends.here, ends.there);
+    let calling = format!("{}->{}", ends.there, ends.here);
+    let mut pid = None;
+    let mut ours = false;
+    let mut callers = Vec::new();
+    for line in lsof.lines() {
+        if let Some(process) = line.strip_prefix('p') {
+            pid = process.parse::<u32>().ok().filter(|id| *id != 0);
+        } else if let (Some(id), Some(name)) = (pid, line.strip_prefix('n')) {
+            let name = name.strip_suffix(" (ESTABLISHED)").unwrap_or(name);
+            if id == own && name == accepted {
+                ours = true;
+            } else if name == calling {
+                callers.push(id);
+            }
+        }
     }
+    if ours { callers } else { Vec::new() }
 }
 
 #[cfg(windows)]
@@ -218,7 +227,7 @@ mod system {
     pub(super) fn holder(ends: Ends) -> io::Result<Vec<u32>> {
         // The caller's own port names the connection; `-nP` keeps it from asking for names.
         let out = Command::new("/usr/sbin/lsof")
-            .args(["-nP", "-a", "-sTCP:ESTABLISHED", "-Fp"])
+            .args(["-nP", "-a", "-sTCP:ESTABLISHED", "-Fpn"])
             .arg(format!("-iTCP@{}:{}", ends.there.ip(), ends.there.port()))
             .stdin(Stdio::null())
             .stderr(Stdio::null())
@@ -226,6 +235,7 @@ mod system {
         Ok(listed(
             &String::from_utf8_lossy(&out.stdout),
             std::process::id(),
+            ends,
         ))
     }
 }
@@ -268,10 +278,26 @@ mod tests {
     }
 
     #[test]
-    fn a_list_without_ghost_itself_is_not_of_this_connection() {
-        assert_eq!(listed("p70\nf12\np81\nf3\n", 70), [81]);
-        assert_eq!(listed("p81\n", 70), Vec::<u32>::new());
-        assert_eq!(listed("p70\n", 70), Vec::<u32>::new());
-        assert_eq!(listed("", 70), Vec::<u32>::new());
+    fn a_local_caller_may_be_ghost_itself_or_another_process() {
+        let pair = ends(5000, 40001);
+        let own = "p70\nf10\nn127.0.0.1:5000->127.0.0.1:40001\n";
+        let client = "f11\nn127.0.0.1:40001->127.0.0.1:5000\n";
+        assert_eq!(listed(&format!("{own}{client}"), 70, pair), [70]);
+        assert_eq!(listed(&format!("p81\n{client}{own}"), 70, pair), [81]);
+        let shared = format!("{own}p81\n{client}p90\n{client}");
+        assert_eq!(listed(&shared, 70, pair), [81, 90]);
+    }
+
+    #[test]
+    fn a_missing_end_or_another_connection_says_nothing() {
+        let pair = ends(5000, 40001);
+        let own = "p70\nn127.0.0.1:5000->127.0.0.1:40001\n";
+        let client = "p81\nn127.0.0.1:40001->127.0.0.1:5000\n";
+        assert!(listed(own, 70, pair).is_empty());
+        assert!(listed(client, 70, pair).is_empty());
+        assert!(listed(&format!("{own}{client}"), 99, pair).is_empty());
+        let other = client.replace(":5000", ":5001");
+        assert!(listed(&format!("{own}{other}"), 70, pair).is_empty());
+        assert!(listed("", 70, pair).is_empty());
     }
 }
