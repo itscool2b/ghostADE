@@ -118,14 +118,13 @@ private struct SchedulesSheet: View {
                 Text("Last run · \(seen(last.replacingOccurrences(of: "_", with: " ")))")
                     .ghostFont(.meta).foregroundStyle(style.fg3)
             }
-            HStack {
-                Button("Run now") { confirm = item }
+            Beside(stackedSpacing: 8) {
+                AnswerButton(title: "Run now", acts: false) { confirm = item }
                     .disabled(!["ask", "auto_edit", "full_auto"].contains(item.access))
                 if item.enabled {
-                    Button("Turn off") { Task { await change(item, run: false) } }
+                    AnswerButton(title: "Turn off", acts: false) { Task { await change(item, run: false) } }
                 }
             }
-            .buttonStyle(.borderless)
         }
     }
 

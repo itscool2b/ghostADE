@@ -111,11 +111,12 @@ extension View {
 /// Things beside one another that stand under one another in large text, where they have no room.
 struct Beside<Content: View>: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    var stackedSpacing: CGFloat = 0
     @ViewBuilder var content: Content
 
     var body: some View {
         let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: stackedSpacing))
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
         layout { content }
     }

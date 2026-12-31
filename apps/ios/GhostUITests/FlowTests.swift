@@ -32,7 +32,11 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["Schedules"].firstMatch.waitForExistence(timeout: 5))
         app.buttons["Schedules"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Daily checks"].waitForExistence(timeout: 5))
-        app.buttons["Turn off"].firstMatch.tap()
+        let run = app.buttons["Run now"].firstMatch
+        let off = app.buttons["Turn off"].firstMatch
+        XCTAssertTrue(run.isHittable && off.isHittable)
+        XCTAssertFalse(run.frame.intersects(off.frame))
+        off.tap()
         XCTAssertTrue(app.staticTexts["Off"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Turn off"].firstMatch.exists)
     }
