@@ -420,7 +420,11 @@ async fn the_projects_own_folder_on_the_branch_is_said_to_have_it() {
         .await
         .expect("review")
     {
-        PullChatPlan::Taken { path, .. } => assert!(same_folder(&path, &rig.work)),
+        // Git expands Windows short names in the temporary folder.
+        PullChatPlan::Taken { path, .. } => assert_eq!(
+            path.canonicalize().unwrap(),
+            rig.work.canonicalize().unwrap()
+        ),
         PullChatPlan::Worktree(_) => panic!("a branch can't be in two folders"),
     }
 }

@@ -339,10 +339,9 @@ async fn a_rename_allows_nothing_and_another_command_is_known_from_the_start() {
     close(&rig).await;
 }
 
-/// Whoever adds a check to a large repository does not wait until it is looked through, and is not
-/// asked about what stood there either.
+/// Saving finishes even when the read times out. An unverified command then needs a person.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_folder_that_takes_long_to_read_keeps_nobody_waiting() {
+async fn a_read_timeout_does_not_block_saving_or_authorize_a_command() {
     let (driver, handle) = agent("native", 1);
     let knobs = Knobs {
         check_read: Duration::ZERO,
@@ -351,13 +350,19 @@ async fn a_folder_that_takes_long_to_read_keeps_nobody_waiting() {
     let rig = bench(vec![driver], knobs).await;
     let chat = chat(&rig).await;
     let project = project_of(&rig, &chat).await;
-    write(&rig, "ci.sh", SCRIPT);
-    write_state(&rig, "0");
+    write(&rig, "ci.sh", OURS);
     // It is written down behind the save, which `add` waits for.
     add(&rig, &project, check("Tests", "sh ci.sh")).await;
     turn(&rig, &handle, &chat, 1, || write(&rig, "other", "work")).await;
     let run = runs(&rig, &chat, 1).await.remove(0);
-    assert_eq!(run.state, CheckState::Passed, "{run:#?}");
+    assert_eq!(asks(&run), (true, vec![]));
+    assert!(run.needs && !run.sent);
+    assert!(
+        run.note
+            .as_deref()
+            .is_some_and(|note| note.starts_with("Ghost cannot tell"))
+    );
+    assert!(!ran(&rig));
     close(&rig).await;
 }
 

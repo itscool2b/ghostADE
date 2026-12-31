@@ -564,16 +564,18 @@ impl SessionManager {
     }
 
     async fn checks_known(&self, found: &Found, spot: &Spot) -> Option<Known> {
+        let budget = self.shared().knobs.check_read;
+        // A ready task can win a zero-duration Tokio timeout. An expired read cannot establish trust.
+        if budget.is_zero() {
+            return None;
+        }
         let (found, spot) = (found.clone(), spot.clone());
         let hide = Arc::clone(&self.deps().redactor);
         let read = self
             .deps()
             .rt
             .spawn_blocking(move || Known::read(&found, &spot, &hide));
-        tokio::time::timeout(self.shared().knobs.check_read, read)
-            .await
-            .ok()?
-            .ok()?
+        tokio::time::timeout(budget, read).await.ok()?.ok()?
     }
 
     /// The chats whose agent is at work where the repository at `root` is, or left commands running

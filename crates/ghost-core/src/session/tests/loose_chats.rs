@@ -910,7 +910,10 @@ async fn in_the_agents_terminal_it_shares_no_memory_and_does_not_move() {
     assert_eq!(moved.project_id, website.id);
     // Now it is one of the project's chats, there as in Chat.
     let opened = rig.manager.open_terminal(id).await.unwrap();
-    assert_eq!(opened.spec.folder, rig.folder);
+    assert_eq!(
+        opened.spec.folder.canonicalize().unwrap(),
+        rig.folder.canonicalize().unwrap()
+    );
     assert!(shares_memory(&opened), "{:?}", argv(&opened));
     rig.manager.terminal_ended(id, opened.generation);
     rig.manager.shutdown_all(Duration::from_secs(5)).await;

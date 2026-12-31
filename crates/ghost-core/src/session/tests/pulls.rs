@@ -3,7 +3,7 @@
 
 use super::worktree_guards::enable_worktree_fixture;
 use super::*;
-use crate::gitworkspaces::{pull_reference, same_folder};
+use crate::gitworkspaces::pull_reference;
 use crate::pulls::shape::Repository;
 use crate::pulls::tests as service;
 use crate::pulls::trouble::Trouble;
@@ -812,7 +812,10 @@ async fn a_pull_request_that_can_not_be_worked_on_says_why() {
     else {
         panic!("the folder has the branch");
     };
-    assert!(same_folder(Path::new(&folder), &here.rig.folder));
+    assert_eq!(
+        Path::new(&folder).canonicalize().unwrap(),
+        here.rig.folder.canonicalize().unwrap()
+    );
     assert_eq!(
         message,
         "topic is checked out in the project's own folder, so the chat works there."
@@ -961,6 +964,8 @@ async fn a_folder_that_does_not_answer_never_holds_up_the_page() {
     );
     let share = here.rig.folder.with_file_name("share");
     std::fs::create_dir(&share).expect("share");
+    // Match the stored project path even under a short Windows or /var temp directory.
+    let share = crate::fsutil::plain_path(&share.canonicalize().unwrap());
     here.manager()
         .project_create(ProjectCreate {
             project: ProjectInput {
@@ -983,6 +988,7 @@ async fn a_folder_that_does_not_answer_never_holds_up_the_page() {
     );
     assert_eq!(page.repositories.len(), 1, "the other project is there");
     let asked = reads.load(Ordering::SeqCst);
+    assert!(asked > 0, "the slow folder was asked");
     here.manager().pulls_page().await.expect("page");
     here.manager().forget_places();
     here.manager().pulls_page().await.expect("page");
