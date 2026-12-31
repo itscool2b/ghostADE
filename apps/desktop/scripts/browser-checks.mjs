@@ -211,7 +211,13 @@ export function share(jobs, machines) {
   for (const job of longest) {
     const install = (one) => (one.engines.includes(job.engine) ? 0 : INSTALL);
     const after = (one) => Math.min(...one.lanes) + install(one) + job.seconds;
-    const least = shares.reduce((best, one) => (after(one) < after(best) ? one : best));
+    // Break ties by the busier lane. Otherwise the first machine starts both long
+    // WebKit layout walks at once while the rest are still empty.
+    const least = shares.reduce((best, one) => {
+      const difference = after(one) - after(best);
+      if (difference !== 0) return difference < 0 ? one : best;
+      return Math.max(...one.lanes) < Math.max(...best.lanes) ? one : best;
+    });
     least.lanes = least.lanes.map((seconds) => seconds + install(least));
     least.lanes[least.lanes.indexOf(Math.min(...least.lanes))] += job.seconds;
     least.jobs.push(job);

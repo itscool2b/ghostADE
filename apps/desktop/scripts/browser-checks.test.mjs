@@ -217,6 +217,11 @@ test("the machines share every check between them, once, and end at about the sa
   );
 });
 
+test("long layout walks use separate machines when they can finish just as soon", () => {
+  const layout = choose(jobs, { names: ["layout-*"] });
+  for (const machine of share(layout, layout.length)) assert.equal(machine.jobs.length, 1);
+});
+
 test("a machine keeps to the engines it has where that costs nothing", () => {
   const of = (key, seconds) => ({ key, engine: key.split(":")[1], seconds });
   const shares = share(
