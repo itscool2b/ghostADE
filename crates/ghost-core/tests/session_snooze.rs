@@ -143,11 +143,14 @@ async fn a_while() {
 
 #[tokio::test(start_paused = true)]
 async fn a_chat_leaves_when_it_is_set_aside_and_its_agent_goes_on() {
-    let h = Harness::new(vec![answering("a", 2)]);
+    let (driver, handle) = working("a");
+    let h = Harness::new(vec![driver]);
     let chat = h.chat().await;
     h.status(&chat.id, SessionStatus::Ready).await;
     h.manager.send(&chat.id, "one".into()).await.expect("send");
     h.status(&chat.id, SessionStatus::Running).await;
+    // Keep both turns under our control. Paused Tokio time can advance during a store read.
+    let turn_id = prompt_turn(&handle).await;
     let until = tomorrow();
     let before = listed(&h, &chat.id).await.updated_at;
     let answer = h
@@ -164,6 +167,7 @@ async fn a_chat_leaves_when_it_is_set_aside_and_its_agent_goes_on() {
         "whoever listens hears of it without asking"
     );
     // Its agent is done. The person said when they want to look.
+    handle.emit(ended(&turn_id, StopReason::EndTurn));
     h.status(&chat.id, SessionStatus::Ready).await;
     a_while().await;
     assert_eq!(snoozed(&h, &chat.id).await, answer.chat.snoozed);
@@ -172,6 +176,9 @@ async fn a_chat_leaves_when_it_is_set_aside_and_its_agent_goes_on() {
         .send_from(&chat.id, "It is nine.".into(), PromptOrigin::Schedule)
         .await
         .expect("send");
+    let turn_id = prompt_turn(&handle).await;
+    handle.emit(ended(&turn_id, StopReason::EndTurn));
+    h.status(&chat.id, SessionStatus::Ready).await;
     a_while().await;
     assert_eq!(snoozed(&h, &chat.id).await, answer.chat.snoozed);
 }
